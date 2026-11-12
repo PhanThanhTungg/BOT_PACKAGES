@@ -1,0 +1,100 @@
+# 04 — Mô hình ML (D2)
+
+## Mục đích
+
+Luật bắt từng dấu hiệu rõ ràng. Mô hình bắt **tổ hợp nhiều dấu hiệu yếu** mà luật bỏ sót (bot stealth: không có tín hiệu nào vượt ngưỡng, nhưng mọi giá trị đều "hơi lạ"). Mô hình là **một tín hiệu** trong bảng điểm, không thay thế luật ([00 §9](00-scope.md#9-quyết-định-đã-chốt-trong-tài-liệu-này)).
+
+**Phân chia:**
+
+| Phần | Nằm ở |
+|---|---|
+| `toVector`, `FEATURE_NAMES`, `FEATURE_VERSION`, `predict` (§2, §4) | `bot-server` |
+| Mô hình mặc định | Kèm trong `bot-server`, train từ dữ liệu app Shopify. Bên dùng ghi đè bằng option `mlModel` (object JSON của §3) |
+| Export dataset, train Python, model card (§1, §3) | Nội bộ, chạy trên dữ liệu `features` + `labels` của app Shopify; không phát hành trong package |
+
+## 1. Dữ liệu
+
+### Nguồn
+
+`features` ([MVP2 06 §3](../mvp2/06-labels-and-data.md#3-nhật-ký-đặc-trưng-features)) nối với `labels` ([MVP2 06 §1](../mvp2/06-labels-and-data.md#1-nguồn-nhãn)) theo `sessionId`. Session có nhiều nhãn thì dùng nhãn mới nhất của nguồn tin cậy nhất.
+
+| Lớp | Nguồn | Trọng số mẫu |
+|---|---|---|
+| Bot (1) | `synthetic`, `merchant` (bot), `honeypot` | 1,0 |
+| Người (0) | `internal-human`, `merchant` (human) | 1,0 |
+| Người (0), yếu | `completed-order` | 0,3 |
+| Không dùng | `fraud`, session không nhãn | — |
+
+- Nhân thêm `1 / sampleRate` để bù cho việc lấy mẫu session `human` ở MVP2.
+- **Chống đầu độc nhãn `merchant`:** mỗi site (shop) đóng góp tối đa 5% số nhãn `merchant` của tập train.
+
+### Đầu vào: giá trị thô, không phải tín hiệu
+
+Đầu vào là các **giá trị thô** (giá trị client, bộ đếm hành vi, `bx`, bitmap header, `asnKind`, chênh lệch timezone, bộ đếm commerce (chỉ có ở Shopify, site khác để `NaN`), họ trình duyệt / hệ điều hành / mobile), **không** phải id tín hiệu của luật.
+
+- Lý do: nhãn `honeypot` sinh ra từ luật. Nếu cho `honeypot.link` vào làm đầu vào thì mô hình chỉ học lại luật (rò rỉ nhãn).
+- Không dùng `xshop.*` và `ml.*` làm đầu vào (tín hiệu dẫn xuất, [06 §2](06-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất)).
+
+## 2. Trích đặc trưng: một hàm dùng cho cả train lẫn chạy
+
+- `bot-server` (`src/ml/features.js`): `toVector(doc) → number[]` (thứ tự cột cố định), kèm `FEATURE_NAMES` và `FEATURE_VERSION`. Đầu vào là bản ghi session / `features`.
+- `scripts/export-dataset.js` (nội bộ): đọc `features` + `labels`, gọi **đúng** `toVector` import từ `bot-server`, xuất CSV (`label`, `weight`, `siteId`, `createdAt`, các cột đặc trưng).
+- Python **không** tự trích đặc trưng, chỉ đọc CSV. Nhờ vậy train và chạy luôn khớp nhau.
+- Thiếu giá trị → `NaN` (LightGBM xử lý được giá trị thiếu).
+
+## 3. Mô hình & train
+
+Thư mục `ml/` (Python, chạy offline, không deploy).
+
+- LightGBM nhị phân: ≤ 200 cây, `max_depth ≤ 6`, ≤ 100 đặc trưng.
+- **Chia tập theo site và theo thời gian:** tuần mới nhất làm test; giữ hẳn 10% số site cho test. Một đợt bot thường dính tới một site / một khoảng thời gian, chia ngẫu nhiên sẽ cho điểm ảo.
+- Xuất `booster.dump_model()` → `packages/bot-server/models/<version>.json`, kèm **model card** `<version>.md` cùng thư mục (không đưa model card vào bản publish): khoảng ngày của dữ liệu, số mẫu theo nguồn, `FEATURE_VERSION`, các chỉ số, ngưỡng đã chọn.
+
+### Chỉ số và chọn ngưỡng
+
+| Chỉ số | Đo trên |
+|---|---|
+| FPR (tỷ lệ gắn nhầm) | Tập test `human` mạnh, **tách theo** họ trình duyệt, iOS, in-app browser |
+| Recall | Tập test `bot`, tách riêng nhóm **luật bỏ sót** (session `synthetic` mà luật chỉ cho `human` / `suspicious`) |
+
+- `T1` = ngưỡng cho FPR ≤ 0,5% → `ml.high`.
+- `T2` = ngưỡng cho FPR ≤ 0,05% → `ml.very-high`.
+- Không nhóm nào (Safari iOS, in-app…) có FPR lớn hơn 2 lần FPR chung; có thì không phát hành, xem lại dữ liệu.
+
+## 4. Chạy trong `bot-server`
+
+- `src/ml/gbdt.js`: `predict(model, vector) → p ∈ [0, 1]`. Duyệt cây theo định dạng `dump_model` của LightGBM (cả nhánh mặc định cho giá trị thiếu), cộng điểm lá, qua sigmoid. Không dùng thư viện native.
+- Test khớp: 1.000 dòng fixture xuất từ Python kèm `p` do LightGBM tính, chênh lệch < 1e-6.
+- Chạy sau mỗi lần cập nhật session (bước 2 của [MVP2 07 §2](../mvp2/07-infra-scale.md#2-ghi-session-nguyên-tử)). Lưu `session.ml = { p, modelVersion }`.
+- Package kèm bản mặc định và **một bản trước đó**; option `mlModelVersion` chọn bản, `mlModel` truyền bản riêng. Rollback = đổi option, không cần nâng package. Không có mô hình hợp lệ → không có `ml.*`.
+- `FEATURE_VERSION` của mô hình khác `FEATURE_VERSION` của code → không chạy mô hình, log lỗi (fail open).
+
+## 5. Bật dần & tiêu chí go-live
+
+1. **Shadow 4 tuần:** tính và lưu `p`, trọng số `ml.*` = 0.
+2. So sánh trong shadow:
+   - FPR thực tế trên đơn có nhãn `merchant` `human` (app Shopify): `ml.very-high` ≤ 0,1%.
+   - Lợi ích: ≥ 30% session `synthetic` stealth mà luật bỏ sót đạt `ml.high`.
+   - FPR theo từng nhóm trình duyệt đạt điều kiện §3.
+3. Đạt → bật `ml.high` (40). Sau 4 tuần không tăng tỷ lệ "Không phải bot" → bật `ml.very-high` (70).
+4. Không đạt → ghi kết quả vào model card, train lại khi có thêm nhãn.
+
+## 6. Vòng đời
+
+- Train lại hằng tháng bằng cùng pipeline; mỗi lần phát hành vẫn qua 1 tuần shadow (chạy song song bản cũ, so sánh `p`).
+- Theo dõi hằng tuần (thêm vào `scripts/weekly-metrics.js` của app Shopify): phân bố `p` theo nhóm trình duyệt; tỷ lệ `ml.high` trên `human` có tương tác thật. Tỷ lệ tăng gấp đôi so với tuần phát hành → rollback và điều tra.
+- Câu mô tả cho chủ website: chung chung ("Mô hình đánh giá tổng thể hành vi bất thường"). Không giải thích từng đặc trưng.
+
+## Test case
+
+| Tình huống | Kỳ vọng |
+|---|---|
+| `export-dataset` chạy hai lần trên cùng dữ liệu | CSV giống hệt nhau |
+| `toVector` trên bản ghi thiếu trường | `NaN` ở cột đó, không lỗi |
+| `gbdt.js` so với LightGBM Python (1.000 dòng) | Chênh lệch < 1e-6 |
+| Mô hình có `FEATURE_VERSION` lệch code | Không chạy, log lỗi, session vẫn được chấm theo luật |
+| Đổi `mlModelVersion` về bản cũ | Có hiệu lực không cần nâng package |
+| `bot-server` không có mô hình hợp lệ | Không `ml.*`, không lỗi |
+| Dataset: một site chiếm 30% nhãn `merchant` | Bị cắt còn 5% |
+| Đầu vào mô hình | Không chứa id tín hiệu `honeypot.*`, `xshop.*`, `ml.*` |
+| `bot-server` chạy mô hình | p95 vẫn < 20 ms |

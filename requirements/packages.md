@@ -1,0 +1,208 @@
+# Packages — `bot-client` & `bot-server`
+
+> Đặc tả API công khai của hai package. Kỹ thuật phát hiện chi tiết nằm ở [mvp1/](mvp1/00-scope.md), [mvp2/](mvp2/00-scope.md), [mvp3/](mvp3/00-scope.md). Cách app Shopify dùng hai package này: [shopify/00-integration.md](shopify/00-integration.md).
+
+## 1. Mục đích
+
+Hai package npm cho **mọi website**, không riêng Shopify:
+
+| Package | Chạy ở | Làm gì |
+|---|---|---|
+| `@tung/bot-client` | Trình duyệt | Thu tín hiệu client, sinh ID, gửi beacon về backend của site, chèn link bẫy |
+| `@tung/bot-server` | Backend Node của site | Nhận beacon, chạy tín hiệu server, chấm điểm session, trả nhãn bot |
+
+App Shopify là **một bên dùng** hai package này, không phải nơi chứa logic phát hiện.
+
+## 2. Mô hình triển khai: tự host
+
+```
+Trình duyệt ─ bot-client ─ POST <endpoint> (cùng domain hoặc CORS) ─► Backend của site
+             └ link bẫy ẩn ─ GET <trapPath> ───────────────────────►   └ bot-server
+                                                                         ├ signals → score
+                                                                         ├ store (bên dùng cung cấp)
+                                                                         └ hook → DB / dashboard của bên dùng
+```
+
+- Mỗi site tự chạy `bot-server` trong backend của mình. Không có server trung tâm.
+- Hỗ trợ **Node ≥ 22**. Backend viết bằng ngôn ngữ khác thì chạy `bot-server` thành một service nhỏ bên cạnh, backend reverse-proxy `<endpoint>` và `<trapPath>` sang.
+- Không chạy trên edge runtime (Cloudflare Workers, Vercel Edge): xác thực DNS ([mvp1/04 §3](mvp1/04-server-signals.md#3-xác-thực-bot-tốt-bằng-dns)) cần `node:dns`.
+
+## 3. Phân phối: private
+
+- Publish lên **registry private** (GitHub Packages hoặc npm org private). `package.json`: `"license": "UNLICENSED"`, `publishConfig.registry` trỏ về registry private.
+- Bên dùng cần token đọc, khai trong `.npmrc`:
+  ```
+  @tung:registry=https://<registry>
+  //<registry>/:_authToken=${NPM_TOKEN}
+  ```
+  Cấp token theo từng bên dùng để thu hồi được.
+- **Private chỉ giấu được mã server**: luật, trọng số, ngưỡng, hồ sơ header, mô hình ML. Mã client sau khi build chạy trong trình duyệt nên ai cũng tải về đọc được. Vì vậy:
+  - Client chỉ gửi **giá trị thô**, server mới quy ra tín hiệu và trọng số ([mvp1/02](mvp1/02-client-signals.md)). Đọc client không biết luật.
+  - Bản build client vẫn minify và làm rối ([mvp2/02](mvp2/02-anti-forgery.md)). Không đưa source map của client lên production.
+- License phụ thuộc đều cho phép đóng gói thương mại ([overview §6](overview.md#6-thư-viện--dịch-vụ-tham-khảo)).
+
+## 4. `@tung/bot-client`
+
+### Nạp
+
+Qua bundler:
+
+```js
+import { init } from '@tung/bot-client'
+
+const bot = init({ endpoint: '/bot/collect', siteId: 'site_123', trapPath: '/bot/t' })
+```
+
+Qua thẻ script (bản IIFE, site tự host file trong `dist/`):
+
+```html
+<script src="/assets/bot-client.js" data-endpoint="/bot/collect" data-site="site_123" data-trap="/bot/t" defer></script>
+```
+
+### Tuỳ chọn
+
+| Tuỳ chọn | Bắt buộc | Mặc định | Ý nghĩa |
+|---|---|---|---|
+| `endpoint` | ✅ | — | URL nhận beacon. Khác domain thì server phải bật CORS |
+| `siteId` | ✅ | — | Định danh site, gửi trong payload |
+| `trapPath` | | không chèn bẫy | Đường dẫn gốc của link bẫy ([mvp1/05](mvp1/05-honeypot.md)) |
+| `consent` | | `() => true` | Trả `false` thì không lưu ID bền ([mvp1/01 §5](mvp1/01-storefront-script.md#5-consent-quyền-riêng-tư)) |
+| `requireConsent` | | `false` | `true`: chỉ chạy khi `consent()` trả `true` |
+| `token` | | — | MVP2 — token có ký do backend in vào trang (`data-token` với bản IIFE) ([mvp2/02](mvp2/02-anti-forgery.md)) |
+
+### Trả về
+
+| Thuộc tính | Ý nghĩa |
+|---|---|
+| `bot.sessionId`, `bot.visitorId` | ID hiện tại, để site gắn vào đơn hàng / form của mình rồi hỏi `getVerdict()` |
+| `bot.headers()` | MVP2 — `{ 'X-Bot-Session': sessionId }` để gắn vào `fetch` tới API của site ([§7](#7-lộ-trình-package)) |
+
+### Build
+
+- Hai bản: ESM (`import`) và IIFE (thẻ script). Không phụ thuộc runtime.
+- ≤ 10 KB gzip. Hành vi, hiệu năng, test case: [mvp1/01](mvp1/01-storefront-script.md), [mvp1/02](mvp1/02-client-signals.md).
+
+## 5. `@tung/bot-server`
+
+### Lõi (không phụ thuộc framework)
+
+```js
+import { createBotServer, memoryStore } from '@tung/bot-server'
+
+const bot = createBotServer({
+  store: memoryStore(),
+  resolveSite: async (siteId) => ({ origins: ['https://example.com'] }), // null = bỏ beacon
+  onSessionChange: (session, prevType) => {},
+  onTrapHit: (hit) => {},
+})
+
+await bot.collect({ body, headers, ip })            // body là chuỗi thô; luôn resolve, không throw
+await bot.trapHit({ siteId, ip, ua })
+await bot.getVerdict({ siteId, sessionId })         // hoặc { siteId, visitorId } → { type, score, reasons } | null
+```
+
+### Adapter Express
+
+```js
+import { expressHandlers } from '@tung/bot-server/express'
+
+const h = expressHandlers(bot)                       // dùng req.ip → bên dùng tự cấu hình `trust proxy`
+app.post('/bot/collect', h.collect)                  // tự đọc body text ≤ 8 KB, trả 204, CORS theo resolveSite
+app.get('/bot/t/:siteId/:token', h.trap)             // ghi bẫy, trả 404 rỗng
+```
+
+Framework khác tự gọi các hàm lõi, adapter chỉ khoảng chục dòng. Chưa làm adapter cho framework khác cho tới khi có bên dùng cần.
+
+### Tuỳ chọn
+
+| Tuỳ chọn | Mặc định | Ý nghĩa |
+|---|---|---|
+| `store` | — (bắt buộc) | Nơi lưu session, xem dưới |
+| `resolveSite(siteId)` | — (bắt buộc) | Trả `{ origins }` nếu site hợp lệ, `null` thì bỏ beacon. Site đơn lẻ trả cố định |
+| `onSessionChange(session, prevType)` | — | Gọi khi `type` của session đổi. Bên dùng cập nhật thống kê, gắn cờ đơn… ở đây |
+| `onTrapHit({ siteId, ip, ua, verified, verifiedBot })` | — | Gọi mỗi lượt vào bẫy. Bên dùng lưu lại để báo cáo crawler |
+| `onError(err)` | — | Lỗi trong xử lý sau, kể cả lỗi từ store / hook của bên dùng. Package nuốt lỗi, không làm sập process |
+| `weights` | bảng ở [mvp1/06](mvp1/06-scoring.md) | Ghi đè trọng số theo id tín hiệu |
+| `thresholds` | `{ bot: 70, suspicious: 40 }` | Ngưỡng phân loại |
+| `maxBodyBytes` | `8192` | |
+| `rateLimitPerIp` | `600` / phút | Quá thì bỏ beacon ([mvp1/03](mvp1/03-ingest-api.md)) |
+
+### Store
+
+Package **không sở hữu DB**. Bên dùng truyền vào một object có 3 hàm:
+
+| Hàm | Ý nghĩa |
+|---|---|
+| `getSession(siteId, sessionId)` | Trả `Session` hoặc `null` |
+| `saveSession(session)` | Upsert. Muốn ghi theo lô thì store tự gom |
+| `findLatestByVisitor(siteId, visitorId, sinceMs)` | Session gần nhất của visitor, dùng cho `getVerdict({ visitorId })` |
+
+`memoryStore()` có sẵn: `lru-cache` giới hạn số entry, TTL 24 giờ. Chỉ hợp cho dev / site nhỏ một instance; restart là mất.
+
+Cờ tạm (bộ đếm tần suất, cờ bẫy, cache DNS) nằm trong RAM của package, không qua store ([mvp1/00 §6](mvp1/00-scope.md#6-dữ-liệu-lưu)). Nhiều instance thì truyền Redis vào ([mvp2/07](mvp2/07-infra-scale.md)).
+
+### `Session`
+
+```
+{ siteId, sessionId, visitorId, ip, ua, signals: { [id]: count }, score, type,
+  verifiedBot?, pageviews, firstSeen, lastSeen }
+```
+
+`type` ∈ `human` · `suspicious` · `declared-bot` · `good-bot` · `bot` ([mvp1/06](mvp1/06-scoring.md)).
+
+MVP2–3 thêm trường: `asn`, `asnOrg`, `country`, `tz`, `typeRank`, `headerSig`, `fp`, `bx`, `ml`, `baseScore`. Bên dùng lưu nguyên object, không cần hiểu từng trường.
+
+### Bổ sung ở MVP2 / MVP3
+
+Đặc tả chi tiết nằm ở file được trỏ tới; bảng này chỉ để tra API.
+
+| API / tuỳ chọn | Giai đoạn | Ý nghĩa | Chi tiết |
+|---|---|---|---|
+| `bot.middleware()` | MVP2 | Gắn `req.bot = { type, score, reasons }` cho request API có `X-Bot-Session`. Chỉ gắn nhãn, site tự quyết chặn | [mvp2/00](mvp2/00-scope.md) |
+| `bot.addSignals({ siteId, sessionId, signals })` | MVP2 | Bên dùng nạp tín hiệu tự tính từ nguồn ngoài package (app Shopify dùng cho `commerce.*` từ web pixel), chấm lại điểm như beacon | [mvp2/08](mvp2/08-scoring.md), [shopify/mvp2-commerce-signals](shopify/mvp2-commerce-signals.md) |
+| `bot.issueToken(siteId)`, option `getTokenSecrets(siteId)` | MVP2 | Phát token có ký để backend in vào trang | [mvp2/02](mvp2/02-anti-forgery.md) |
+| Client `bot.protectForms(selector, { mode })` | MVP2 | Bẫy trong form | [mvp2/04](mvp2/04-form-honeypot.md) |
+| `geoip: { asnPath, countryPath }`, `cacheDir` | MVP2 | File GeoLite2 do bên dùng tải; thư mục cache danh sách Tor | [mvp2/01](mvp2/01-ip-reputation.md) |
+| `redis` | MVP2 | Bộ đếm và cờ dùng chung giữa nhiều instance; `ioredis` là peer dependency tuỳ chọn | [mvp2/07](mvp2/07-infra-scale.md) |
+| Store: `mergeSession`, `raiseType` (tuỳ chọn) | MVP2 | Ghi nguyên tử khi chạy nhiều instance | [mvp2/07](mvp2/07-infra-scale.md) |
+| `bot.close()` | MVP2 | Xả hàng đợi khi tắt process (SIGTERM) | [mvp2/07](mvp2/07-infra-scale.md) |
+| `toFeatures(session)` | MVP2 | Hàm thuần trích đặc trưng không PII cho dữ liệu train. Bên dùng tự gọi khi coi session đã kết thúc | [mvp2/06](mvp2/06-labels-and-data.md) |
+| `collect({ ..., rawHeaders })` | MVP2 | Header theo thứ tự gốc, để ghi `headerSig` | [mvp2/06](mvp2/06-labels-and-data.md), [mvp3/03](mvp3/03-header-order.md) |
+| `crossSite`, `fpPepper`; `resolveSite()` trả thêm `networkSharing` | MVP3 | Chỉ cho bên vận hành nhiều site | [mvp3/01](mvp3/01-cross-shop.md) |
+| `headerOrder` (mặc định `false`), `headerProfiles` | MVP3 | Luật thứ tự header, hồ sơ mặc định kèm package | [mvp3/03](mvp3/03-header-order.md) |
+| `mlModel`, `mlModelVersion` | MVP3 | Ghi đè mô hình mặc định kèm package | [mvp3/04](mvp3/04-ml-model.md) |
+
+## 6. Phiên bản
+
+- Hai package phát hành **cùng số phiên bản** từ một monorepo.
+- Payload có `v`. Server đọc được phiên bản client hiện tại và **2 bản minor trước**, vì script client thường bị cache lâu.
+- Đổi payload không tương thích = tăng major cả hai.
+
+## 7. Lộ trình package
+
+| Giai đoạn | Thêm vào package |
+|---|---|
+| MVP1 | Client ([mvp1/01](mvp1/01-storefront-script.md), [02](mvp1/02-client-signals.md)), server lõi + adapter Express + `memoryStore` ([03](mvp1/03-ingest-api.md)–[06](mvp1/06-scoring.md)), site demo không phải Shopify |
+| MVP2 | `bot.middleware()` + `bot.headers()`: middleware gắn `req.bot = { type, score, reasons }` cho request API của site, để site **chặn** ở login / đăng ký / thêm giỏ · Redis ([mvp2/07](mvp2/07-infra-scale.md)) · `protectForms()` ([mvp2/04](mvp2/04-form-honeypot.md)) · `issueToken()` ([mvp2/02](mvp2/02-anti-forgery.md)) · GeoIP ([mvp2/01](mvp2/01-ip-reputation.md)) · `addSignals()` · `toFeatures()` ([mvp2/06](mvp2/06-labels-and-data.md)) |
+| MVP3 | Fingerprint, hành vi chi tiết, thứ tự header, mô hình ML ([mvp3/](mvp3/00-scope.md)) |
+
+## 8. Ngoài package
+
+Bên dùng tự làm, package chỉ cung cấp hook và `getVerdict()`:
+
+- DB, schema, thống kê theo ngày, dashboard.
+- Gắn cờ đơn hàng, chặn request, quy trình xử lý bot.
+- Quản lý nhiều site (`siteId`, danh sách domain), quyền riêng tư / GDPR.
+- Mọi thứ riêng của Shopify: [shopify/](shopify/00-integration.md).
+
+## 9. Cấu trúc repo
+
+```
+packages/
+  bot-client/        src/, dist/ (esm + iife)
+  bot-server/        src/ (core, signals/, scoring, schema, store/memory, express)
+examples/
+  express-demo/      site demo HTML + Express, dùng cho ma trận test không phải Shopify
+```
+
+Dùng npm workspaces. Build client bằng `esbuild`. App Shopify nằm ở repo riêng hoặc `apps/shopify/`, cài hai package như mọi bên dùng khác.

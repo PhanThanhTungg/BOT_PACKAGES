@@ -1,0 +1,68 @@
+# 03 — `bot-server`: nhận beacon (ingest)
+
+> Package: `@tung/bot-server`, hàm `collect()` và adapter `expressHandlers().collect`. API: [../packages.md §5](../packages.md#5-tungbot-server).
+
+## Mục đích
+
+Nhận beacon từ client ([01](01-storefront-script.md)). Đây là cửa ngõ của dữ liệu không đáng tin, và với bên dùng nhiều site (app Shopify) là chỗ chịu tải lớn nhất.
+
+## Endpoint
+
+Đường dẫn do bên dùng chọn khi mount (ví dụ `POST /bot/collect`). Adapter Express làm bước 1–2 và 7; hàm lõi `collect({ body, headers, ip })` làm bước 3–6 và 8.
+
+| Bước | Làm gì | Nếu sai |
+|---|---|---|
+| 1. CORS | Chỉ khi request có `Origin` khác domain của endpoint: trả `Access-Control-Allow-Origin` nếu `Origin` thuộc `origins` của site (`resolveSite`), trả lời preflight `OPTIONS`. Không dùng cookie nên không cần `Allow-Credentials`. Cùng domain thì bỏ qua bước này | — |
+| 2. Giới hạn kích thước | Body tối đa `maxBodyBytes` (mặc định 8 KB), đọc dạng text (vì client gửi `text/plain`) rồi `JSON.parse` | `413` / bỏ |
+| 3. Giới hạn tần suất theo IP | `rate-limiter-flexible` bản memory: quá `rateLimitPerIp` beacon / phút / IP (mặc định 600) thì **bỏ beacon**, chỉ tăng một bộ đếm "bị bỏ" để thống kê | Bỏ im lặng, vẫn trả `204` |
+| 4. Validate schema | `ajv` với JSON Schema compile một lần khi khởi động; bật `removeAdditional` để bỏ trường lạ. Đúng các trường ở [01 §6](01-storefront-script.md#6-payload); kiểu dữ liệu, độ dài chuỗi, ID đúng dạng UUID; `v` nằm trong các phiên bản server còn đọc được ([../packages.md §6](../packages.md#6-phiên-bản)) | Bỏ, trả `204` |
+| 5. Kiểm tra site | `resolveSite(siteId)` của bên dùng trả `{ origins }`. Kết quả cache trong RAM vài phút. Site đơn lẻ trả cố định | `null` → bỏ, trả `204` |
+| 6. Kiểm tra Origin | `Origin` thuộc `origins` của site. Request cùng domain vẫn mang `Origin` với `POST` | Không bỏ; gắn tín hiệu `server.origin-mismatch` ([04](04-server-signals.md)) |
+| 7. Trả lời | `204 No Content` ngay | — |
+| 8. Xử lý sau | Hàng đợi trong process: tín hiệu server ([04](04-server-signals.md)) → `store.getSession` → cộng tín hiệu → chấm điểm ([06](06-scoring.md)) → `store.saveSession` → `onSessionChange` nếu `type` đổi | Lỗi (kể cả lỗi từ store / hook của bên dùng) thì nuốt và báo qua `onError` nếu có, không ảnh hưởng client |
+
+**Luôn trả `204`, kể cả khi bỏ beacon:** không cho kẻ dò biết beacon nào bị loại và vì sao.
+
+## Vì sao không có chữ ký / xác thực
+
+Beacon đến từ trình duyệt của khách bất kỳ, nên không có bí mật nào giấu được trong script. Hệ quả:
+
+- Ai cũng gửi được beacon giả cho một site. Bước 3–6 giới hạn thiệt hại: bị giới hạn tần suất, phải đúng schema, phải là site thật.
+- Beacon giả "trông như người" chỉ làm bot đó **tránh bị đếm**, không ảnh hưởng người khác.
+- Beacon giả "trông như bot" cho `visitorId` của người khác → có thể làm bẩn số liệu. Rủi ro chấp nhận ở MVP1, vì `visitorId` ngẫu nhiên và không lộ ra ngoài trình duyệt của chủ nó.
+- MVP2: token ngắn hạn có ký, backend của site in vào trang bằng `issueToken()` ([../mvp2/02](../mvp2/02-anti-forgery.md)).
+
+## Lấy IP
+
+- Hàm lõi nhận `ip` từ bên dùng, không tự đọc header.
+- Adapter Express dùng `req.ip`. Bên dùng đứng sau load balancer / CDN thì phải cấu hình `trust proxy` đúng số hop; tài liệu package ghi rõ điều này, vì cấu hình sai thì mọi beacon có chung IP của load balancer.
+- Chuẩn hoá `::ffff:1.2.3.4` → `1.2.3.4`.
+- IP nằm trong `Session` (bên dùng lưu, gợi ý TTL 30 ngày) và cờ RAM.
+
+## Ghi dữ liệu
+
+Package gọi `store.saveSession` mỗi lần session đổi. Việc ghi theo lô là của store:
+
+- `memoryStore()` ghi thẳng vào RAM, không cần lô.
+- Store lưu DB của bên dùng có lưu lượng lớn (app Shopify) nên gom thay đổi theo `sessionId` trong một khoảng ngắn (ví dụ 1 giây) rồi bulk upsert; index theo (`siteId`, `sessionId`) unique; TTL theo `firstSeen`.
+- Thống kê theo ngày cập nhật trong `onSessionChange` (trừ ở loại cũ, cộng ở loại mới), để dashboard không phải quét session.
+
+## Giới hạn MVP1
+
+- Hàng đợi trong RAM: process chết thì mất các beacon chưa xử lý. Chấp nhận được với dữ liệu thống kê.
+- Cờ tạm trong RAM theo từng instance (xem [00 §6](00-scope.md#6-dữ-liệu-lưu)).
+
+## Test case
+
+| Tình huống | Kỳ vọng |
+|---|---|
+| Beacon hợp lệ | `204`, `saveSession` được gọi với session đúng |
+| Body > 8 KB | Bị bỏ |
+| JSON lỗi / thiếu trường / ID sai dạng / `v` quá cũ | `204`, không gọi store |
+| `resolveSite` trả `null` | `204`, không gọi store |
+| IP gửi quá giới hạn | Beacon thừa bị bỏ, bộ đếm "bị bỏ" tăng |
+| Preflight `OPTIONS` từ origin hợp lệ | Trả đúng header CORS |
+| Cùng domain | Không có header CORS thừa, beacon vẫn được xử lý |
+| `Origin` không thuộc site | Ghi với tín hiệu `server.origin-mismatch` |
+| `store.saveSession` / hook throw | Vẫn `204`, process không sập, `onError` được gọi |
+| 1000 beacon / giây với `memoryStore` (load test) | p95 < 20 ms |

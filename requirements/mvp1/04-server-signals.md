@@ -1,0 +1,109 @@
+# 04 — Tín hiệu phía server
+
+> Package: `@tung/bot-server`.
+
+## Mục đích
+
+Đối chiếu "lời khai" của script ([02](02-client-signals.md)) với những gì server tự thấy từ request beacon: UA, header, IP. Vì beacon gửi thẳng tới `bot-server` ([00 §3](00-scope.md#3-kiến-trúc)), server thấy đủ header gốc.
+
+Các luật áp lên **request beacon** (POST từ `sendBeacon` / `fetch`), không phải request trang.
+
+## 1. User-Agent
+
+Xét theo thứ tự, dừng ở dòng đầu tiên khớp; mỗi beacon có tối đa một tín hiệu UA.
+
+| Thứ tự | Loại | Điều kiện | Tín hiệu | Trọng số |
+|---|---|---|---|---|
+| 1 | `tool` | UA thiếu / rỗng | `ua.empty` | 80 |
+| 2 | `tool` | `HeadlessChrome`, `PhantomJS` | `ua.headless` | 100 |
+| 3 | `tool` | Thư viện HTTP: `curl`, `python-requests`, `aiohttp`, `axios`, `node-fetch`, `undici`, `Go-http-client`, `okhttp`, `Java/`, `Scrapy`… | `ua.http-library` | 100 |
+| 4 | `claimed-good-bot` | Token bot tốt (bảng ở mục 3) | — (chờ xác thực DNS) | — |
+| 5 | `declared-bot` | `isbot(ua)` trả `true` | `ua.known-bot` | 0 — chỉ để gắn nhãn `declared-bot` ([06](06-scoring.md)) |
+| 6 | `browser` | Còn lại | — | — |
+
+- Dùng package `isbot` (cộng đồng cập nhật) thay vì tự giữ danh sách crawler. Regex compile một lần.
+- Tách phiên bản / nền tảng từ UA bằng vài regex (mục 2). **Không** dùng `ua-parser-js` bản 2.x vì đã đổi sang AGPL-3.0; nếu thật cần parser đầy đủ thì dùng `bowser` (MIT).
+- `ua.http-library` trên beacon nghĩa là có ai đó **gửi beacon giả bằng script** — rất đáng ngờ.
+- App Electron (có chữ `Electron`) là người thật → không đưa vào mẫu headless.
+
+## 2. Header thiếu / mâu thuẫn (chỉ loại `browser`)
+
+Beacon `sendBeacon` / `fetch` từ trình duyệt thật luôn mang các header dưới đây, qua HTTPS.
+
+| id | Điều kiện | Trọng số |
+|---|---|---|
+| `header.no-accept-language` | Thiếu `Accept-Language` | 30 |
+| `header.no-accept-encoding` | Thiếu `Accept-Encoding` | 30 |
+| `header.no-sec-fetch` | UA Chrome / Edge / Firefox bản ≥ 100 mà thiếu cả `Sec-Fetch-Site` lẫn `Sec-Fetch-Mode` | 40 |
+| `header.no-client-hints` | UA Chromium bản ≥ 100 mà thiếu `sec-ch-ua` | 40 |
+| `header.ch-mismatch` | `sec-ch-ua*` lệch UA: phiên bản chính, nền tảng hoặc mobile | 50 |
+| `header.ch-on-non-chromium` | UA Firefox / Safari mà có `sec-ch-ua` | 50 |
+| `server.origin-mismatch` | `Origin` không thuộc `origins` của site ([03](03-ingest-api.md)) | 40 |
+
+Cách triển khai:
+
+- Tách UA bằng regex: `Chrome/(\d+)`, `Firefox/(\d+)`; nền tảng `Windows NT` / `Macintosh` / `Android` (xét trước Linux) / `CrOS` / `Linux`; mobile = có `Mobile`.
+- Tách `sec-ch-ua` bằng `"([^"]+)";v="(\d+)"`, bỏ brand rác bắt đầu bằng `Not`, lấy version của `Chromium` (hoặc `Google Chrome` / `Microsoft Edge`).
+- **Ngoại lệ** — không áp `no-client-hints` và `no-sec-fetch`: UA iOS (`CriOS`, `EdgiOS`, `FxiOS`), Android WebView (`; wv)`). Chrome Android ở chế độ "trang web cho máy tính" (UA `Linux`, platform `"Android"`) coi như khớp nền tảng.
+- Header cross-origin của Client Hints có thể bị chính sách quyền (`Permissions-Policy`) của site / theme chặn → **xác nhận bằng fixture header thật thu từ beacon trên `express-demo` (cùng domain) và dev store Shopify (cross-origin)** trước khi bật luật; nếu không ổn định thì đặt trọng số 0.
+
+Mọi tín hiệu header đều < 70 → một mình chỉ ra `suspicious`. Trình duyệt bị extension sửa UA sẽ không bị gắn `bot` chỉ vì header.
+
+## 3. Xác thực bot tốt bằng DNS
+
+Googlebot render trang bằng Chrome nên **có chạy script và gửi beacon**. Cần tách Googlebot thật ra (`good-bot`) và bắt kẻ giả danh.
+
+| `verifiedBot` | Token trong UA | Đuôi hostname hợp lệ |
+|---|---|---|
+| `googlebot` | `Googlebot`, `Google-InspectionTool`, `GoogleOther`, `Storebot-Google`, `AdsBot-Google` | `googlebot.com`, `google.com` |
+| `bingbot` | `bingbot`, `adidxbot` | `search.msn.com` |
+| `applebot` | `Applebot` | `applebot.apple.com` |
+| `yandexbot` | `YandexBot`… | `yandex.ru`, `yandex.net`, `yandex.com` |
+| `baiduspider` | `Baiduspider` | `baidu.com`, `baidu.jp` |
+
+Kiểm tra lại tài liệu chính thức của từng bên khi code. **Không** chấp nhận `googleusercontent.com`: VM Google Cloud cũng có hostname dạng này.
+
+Cách làm:
+
+1. `dns.promises.Resolver` có timeout (1500 ms).
+2. `reverse(ip)` → hostname phải là `đuôi` hoặc kết thúc bằng `.` + `đuôi`.
+3. `resolve4` / `resolve6` hostname đó → phải chứa đúng IP gốc. Bước này bắt buộc vì chủ IP tự đặt được bản ghi PTR bất kỳ.
+4. Cache bằng `lru-cache` theo `ip + tên bot`: thành công / thất bại 24 giờ; lỗi mạng / timeout 1 phút. Nhiều beacon song song cùng IP thì dùng chung một promise đang chạy.
+
+| Kết quả | Tác động |
+|---|---|
+| `verified` | Session là `good-bot`, `verifiedBot = <tên>` |
+| `failed` | `ua.fake-good-bot` (100) |
+| `unknown` (timeout, lỗi) | `verify.unknown` (0) → `declared-bot` |
+
+Xác thực chạy trong bước "xử lý sau" của ingest ([03](03-ingest-api.md)) nên không làm chậm response.
+
+## 4. Tần suất
+
+| id | Điều kiện | Trọng số |
+|---|---|---|
+| `rate.pageviews-high` | Session có > 30 page view / phút | 40 |
+| `rate.pageviews-very-high` | > 90 page view / phút (thay cho dòng trên) | 80 |
+| `rate.sessions-per-ip` | Một IP có > 50 session mới / 10 phút trên cùng site | 40 |
+
+- Đếm bằng `rate-limiter-flexible` bản memory (cửa sổ cố định), chỉ dùng để **đếm** — vượt ngưỡng thì cộng tín hiệu, không chặn. Số mặc định là điểm xuất phát, hiệu chỉnh từ dữ liệu thật.
+- `sessions-per-ip`: bot mở tab / context mới liên tục để có session sạch. Văn phòng / mạng di động chung IP có thể chạm ngưỡng → trọng số 40.
+
+## 5. Cờ bẫy
+
+Nếu IP + UA của beacon đang có cờ từ link bẫy ([05](05-honeypot.md)) → `honeypot.link` (100).
+
+## Test case
+
+| Tình huống | Kỳ vọng |
+|---|---|
+| Beacon từ Chrome / Firefox / Safari thật (fixture từ `express-demo` và dev store) | Không tín hiệu server |
+| Beacon giả bằng `curl` | `ua.http-library` |
+| Beacon giả bằng `python-requests` với UA Chrome | `no-accept-language` + `no-sec-fetch` + `no-client-hints` |
+| UA Chrome 124 + `sec-ch-ua` version 120 | `header.ch-mismatch` |
+| UA Googlebot, DNS giả trả đúng `crawl-…googlebot.com` và forward khớp | `good-bot` |
+| UA Googlebot từ IP có PTR tự đặt nhưng forward không khớp | `ua.fake-good-bot` |
+| DNS timeout | `verify.unknown`, `declared-bot` |
+| 10 beacon song song cùng IP Googlebot | Resolver chỉ bị gọi 1 lần |
+| 100 page view / phút trong một session | `rate.pageviews-very-high` |
+| Beacon từ IP + UA đã dính bẫy | `honeypot.link` |
