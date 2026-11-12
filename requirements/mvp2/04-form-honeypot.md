@@ -60,10 +60,11 @@ Listener `submit` (capture) trên `document`:
 | id | Điều kiện | Trọng số |
 |---|---|---|
 | `form.honeypot` | `hp = true` | 100 |
-| `form.fast-submit` | `fillMs < 1500` và `filled ≥ 2` | 40 |
+| `form.fast-submit` | `fillMs < 1500` và `filled ≥ 2` | 40, **môi trường** |
 | `form.untrusted-fill` | `filled ≥ 2` và `trusted = 0` | 50 |
 
 - **Form đăng nhập (`formType = login`, Shopify `customer_login`) chỉ áp `form.honeypot`.** Trình quản lý mật khẩu điền và gửi ngay, có khi còn ẩn giá trị cho tới khi người dùng thao tác, nên hai luật còn lại dễ gắn nhầm.
+- `fast-submit` là nhóm môi trường: Chrome autofill điền 3 ô bằng một cú click rồi bấm gửi dễ dưới 1,5 giây. Nó chỉ góp điểm khi đã có bằng chứng trực tiếp khác (`untrusted-fill`, `honeypot`).
 - Tất cả tín hiệu được cộng vào session như bình thường.
 
 ## 5. Báo cáo

@@ -41,6 +41,7 @@ Cách gửi:
 - Body là JSON nhưng gửi với kiểu `text/plain`. Lý do: khi `endpoint` khác domain, `sendBeacon` không chạy được CORS preflight, nên chỉ dùng được kiểu nội dung "đơn giản". Cùng domain thì không cần, nhưng giữ một kiểu cho đơn giản.
 - Không retry. Mất một beacon thì bỏ qua.
 - **Prerender** (Speculation Rules): `document.prerendering === true` thì chưa làm gì, đợi sự kiện `prerenderingchange`. Trang prerender mà người dùng không mở thì không có beacon, không tính page view.
+- **bfcache:** quay lại bằng Back / Forward khôi phục trang mà không chạy lại script. Bắt `pageshow` với `event.persisted === true`: coi như page view mới — sinh `pageviewId` mới, reset cờ "đã gửi `leave`", gửi `load` (chỉ phần tín hiệu rẻ, không chạy lại WebGL). Không làm thì mỗi lần Back mất cả page view lẫn `leave`, làm lệch `rate.pageviews-*` và `behavior.no-leave`.
 
 **SPA (đổi trang không tải lại):** MVP1 chỉ tính page view theo lần tải trang. Site SPA sẽ có ít page view hơn thực tế, ảnh hưởng `rate.pageviews-*` và `behavior.no-interaction`. Thêm `bot.pageview()` khi có bên dùng SPA cần.
 
@@ -93,6 +94,7 @@ Chạy trên `express-demo` và dev store Shopify ([00 §9](00-scope.md#9-kiểm
 | Trang bị đóng / chuyển đi < 1 giây sau khi tải | Vẫn có 1 beacon `load-leave` |
 | Trang được prerender, người dùng không mở | Không gửi gì |
 | Trang prerender rồi người dùng mở | Beacon `load` gửi sau khi mở |
+| Đi tới trang khác rồi bấm Back (bfcache) | Trang khôi phục có thêm 1 `load` với `pageviewId` mới, rời đi lại có `leave` |
 | URL có `?email=...` | `path` gửi đi không có query string |
 | Lighthouse bật / tắt client | Chênh lệch điểm không đáng kể |
 | Kích thước build | ≤ 10 KB gzip, cả bản ESM lẫn IIFE |

@@ -91,6 +91,7 @@ Chrome trên Windows quy múi giờ hệ điều hành về một tên IANA đ�
 Nhiều bên công bố dải IP của crawler dưới dạng JSON: Google (Googlebot, crawler đặc biệt, fetcher do người dùng kích hoạt), Bing, Apple, OpenAI (GPTBot, OAI-SearchBot, ChatGPT-User), Perplexity (PerplexityBot, Perplexity-User). **Kiểm tra URL và danh sách bên công bố khi code.** OpenAI và Perplexity không có reverse DNS, nên đây là cách duy nhất xác thực AI crawler.
 
 - Tải lúc khởi động và mỗi 24 giờ, giữ trong RAM bằng `net.BlockList` của Node (`addSubnet`, `check`; không thêm thư viện). Lỗi tải → dùng bản trong `cacheDir`; không có thì bỏ qua bước này.
+- Mọi lượt tải ra ngoài (Tor list, dải IP bot) đi qua option `lists: { tor, botRanges }` để bên dùng đổi URL (mirror nội bộ), hoặc `lists: false` để tắt hẳn trong môi trường chặn egress — khi đó chỉ đọc file trong `cacheDir` do bên dùng tự cập nhật. Một thư viện tự gọi ra Internet mà không có công tắc là điều bên dùng doanh nghiệp không chấp nhận.
 - Xác thực ([MVP1 04 §3](../mvp1/04-server-signals.md#3-xác-thực-bot-tốt-bằng-dns)) xét dải IP **trước** DNS:
 
 | Trường hợp | Kết quả |

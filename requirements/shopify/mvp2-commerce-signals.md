@@ -34,11 +34,14 @@ App embed không chạy trong checkout, còn web pixel thì có. Web pixel **th�
 | `commerce.atc-fast` | `atc` đầu tiên < 3 giây sau beacon `load` đầu tiên của session | 40 |
 | `commerce.atc-burst` | > 20 `atc` / phút trong một session | 60 |
 | `commerce.checkout-fast` | Đơn tạo (`created_at` của webhook) < 15 giây sau beacon `load` đầu tiên của session | 30 |
-| `commerce.checkouts-per-ip` | > 5 `checkout_started` / IP / 10 phút / shop | 40 |
-| `commerce.payment-attempts` | > 4 `payment_submitted` trong 10 phút, đếm theo session **hoặc** theo IP + shop | 60 |
+| `commerce.checkouts-per-ip` | > 5 `checkout_started` / IP / 10 phút / shop | 40, **môi trường** |
+| `commerce.payment-attempts` | > 4 `payment_submitted` trong 10 phút **theo session** | 60 |
+| `commerce.payment-attempts-high` | > 10 `payment_submitted` trong 10 phút theo session (thay cho dòng trên, họ `payment`) | 80 |
+| `commerce.payment-attempts-ip` | > 15 `payment_submitted` / IP / 10 phút / shop | 40, **môi trường** |
 | `commerce.no-storefront` | Session pixel có `checkout_started` nhưng không có beacon storefront nào của `visitorId` / `sessionId` trong 24 giờ | 20 |
 
 - Đếm bằng `rate-limiter-flexible` bản Redis ([07](../mvp2/07-infra-scale.md)), cửa sổ cố định, chỉ để **đếm**.
+- **Mọi bộ đếm theo IP là nhóm môi trường**, cùng lý do với `rate.sessions-per-ip`: flash sale với khách mobile sau CGNAT là hàng trăm người chung một IP, vượt 5 checkout / 10 phút là chuyện thường. Xếp trực tiếp thì `checkouts-per-ip` 40 + `checkout-fast` 30 của khách Shop Pay thành `bot`, Flow giữ fulfillment đúng đơn của khách tốt nhất. Thử thẻ thật đi theo session (hàng chục lần từ một checkout) nên bộ đếm theo session mới là trực tiếp; bộ đếm theo IP chỉ là bằng chứng phụ với ngưỡng cao.
 - `checkout-fast` đặt 30 (dưới 40) vì người mua bằng Shop Pay có thể đặt xong trong vài giây; tín hiệu này chỉ có tác dụng khi cộng với tín hiệu khác, và một mình không đủ mở khoá `bot` kể cả khi khách dùng VPN ([../mvp1/06](../mvp1/06-scoring.md#nhóm-tín-hiệu)).
 - `atc-fast` và `checkout-fast` cùng **họ `buy-speed`** ([../mvp1/06](../mvp1/06-scoring.md#họ-tín-hiệu)): cả hai đo một sự việc là "khách mua nhanh", chỉ tính tín hiệu nặng nhất. Không gộp thì khách vào từ quảng cáo, thêm giỏ ngay rồi trả bằng Shop Pay có 40 + 30 = 70 → `bot`.
 - `no-storefront` chỉ xét khi shop đã bật app embed (checklist của MVP1 đã xong) **và** chế độ consent cho phép lưu ID. Cart permalink, Buy Button, link trong email đều hợp lệ nên trọng số thấp và thuộc nhóm môi trường ([../mvp1/06](../mvp1/06-scoring.md#nhóm-tín-hiệu)).
@@ -87,8 +90,11 @@ Khối mới **"Hoạt động mua hàng bất thường"**: số session có `c
 | Như trên, khách dùng VPN thương mại (`ip.datacenter`, `client.tz-mismatch`) | 90 nhưng trực tiếp 30 → `suspicious`, không ghi `HIGH` |
 | Khách thêm giỏ sau 2 giây, đặt hàng sau 14 giây | `atc-fast` + `checkout-fast` → 40 (họ `buy-speed`) → `suspicious` |
 | Đơn không có `_bds` từ IP AWS, đã bật app embed | `checkRequest` → `ip.datacenter`, `commerce.no-storefront` → `suspicious` |
-| 6 `checkout_started` từ một IP trong 10 phút | `commerce.checkouts-per-ip` |
-| 5 lần `payment_info_submitted` trong một checkout | `commerce.payment-attempts` |
+| 6 `checkout_started` từ một IP trong 10 phút | `commerce.checkouts-per-ip` (môi trường) → một mình `suspicious` |
+| 8 khách mobile sau CGNAT trả bằng Shop Pay trong 10 phút | `checkouts-per-ip` + `checkout-fast` = 70 nhưng một họ trực tiếp → `suspicious`, không `HIGH` |
+| 5 lần `payment_info_submitted` trong một checkout | `commerce.payment-attempts` (60) → `suspicious` |
+| 12 lần `payment_info_submitted` trong một checkout | `commerce.payment-attempts-high` (80) → `bot` |
+| 20 lần `payment_info_submitted` từ một IP, rải trên 10 session | `commerce.payment-attempts-ip` (môi trường) cho các session đó |
 | Checkout qua cart permalink, không có beacon storefront | `commerce.no-storefront` (20) → `human` |
 | Sự kiện `payment_submitted` về sau webhook vài giây | Vẫn được tính trước khi quyết định mức rủi ro |
 | Admin API trả `THROTTLED` | Job retry, cuối cùng `done` |

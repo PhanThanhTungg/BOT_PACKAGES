@@ -102,7 +102,7 @@ await bot.getVerdict({ siteId, sessionId })         // hoặc { siteId, visitorI
 await bot.checkRequest({ siteId, ip, ua, headers, signals })  // không trạng thái → { type, score, reasons }
 ```
 
-`checkRequest` chạy luật UA, xác thực bot tốt (MVP1), luật header khi có `headers`, uy tín IP khi có GeoIP (MVP2) trên **một request / một đơn**, cộng thêm `signals` bên dùng truyền vào, rồi phân loại như [mvp1/06](mvp1/06-scoring.md). Không đọc / ghi store. Dùng khi không có session: đơn hàng không gắn được session (app Shopify dùng `browser_ip` / `client_details` của đơn), và là bước 1 của `middleware()` (MVP2).
+`checkRequest` chạy luật UA, xác thực bot tốt (MVP1), luật header khi có `headers`, uy tín IP khi có GeoIP (MVP2) trên **một request / một đơn**, cộng thêm `signals` bên dùng truyền vào, rồi phân loại như [mvp1/06](mvp1/06-scoring.md). Không đọc / ghi store. `signals` là chỗ nạp dữ liệu mà package cố ý không làm: site đứng sau Cloudflare đưa `cf-bot-score` / JA4 vào đây theo trọng số tự chọn (README có ví dụ), thay cho A4 / A10 ở [overview](overview.md#4-các-kỹ-thuật-và-chỗ-chạy). Dùng khi không có session: đơn hàng không gắn được session (app Shopify dùng `browser_ip` / `client_details` của đơn), và là bước 1 của `middleware()` (MVP2).
 
 ### Adapter Express
 
@@ -127,9 +127,9 @@ Framework khác tự gọi các hàm lõi, adapter chỉ khoảng chục dòng. 
 | `onRateLimit({ ip, ua })` | — | Gọi khi một IP vượt `rateLimitPerIp`, tối đa 1 lần / IP / phút ([mvp1/03](mvp1/03-ingest-api.md#endpoint)) |
 | `onError(err)` | — | Lỗi trong xử lý sau, kể cả lỗi từ store / hook của bên dùng. Package nuốt lỗi, không làm sập process |
 | `weights` | bảng ở [mvp1/06](mvp1/06-scoring.md) | Ghi đè trọng số theo id tín hiệu |
-| `thresholds` | `{ bot: 70, suspicious: 40, direct: 40 }` | Ngưỡng phân loại; `direct` là tổng trọng số tín hiệu trực tiếp tối thiểu để thành `bot` ([mvp1/06](mvp1/06-scoring.md#nhóm-tín-hiệu)) |
+| `thresholds` | `{ bot: 70, suspicious: 40, direct: 40, directFamilies: 2 }` | Ngưỡng phân loại; `direct` là tổng trọng số tín hiệu trực tiếp tối thiểu để thành `bot`, `directFamilies` là số họ trực tiếp tối thiểu (một tín hiệu trực tiếp ≥ 70 luôn đủ) ([mvp1/06](mvp1/06-scoring.md#nhóm-tín-hiệu)) |
 | `maxBodyBytes` | `8192` | |
-| `rateLimitPerIp` | `600` / phút | Quá thì bỏ beacon ([mvp1/03](mvp1/03-ingest-api.md)) |
+| `rateLimitPerIp` | `600` / phút / site | Khoá `ip + siteId`; quá thì bỏ beacon ([mvp1/03](mvp1/03-ingest-api.md)) |
 | `maxQueue` | `10000` | Số beacon chờ xử lý tối đa; đầy thì bỏ beacon mới, tăng bộ đếm "bị bỏ" ([mvp1/03](mvp1/03-ingest-api.md)) |
 
 ### Store
@@ -167,7 +167,9 @@ MVP2–3 thêm trường: `asn`, `asns`, `asnOrg`, `country`, `tz`, `headerSig`,
 | API / tuỳ chọn | Giai đoạn | Ý nghĩa | Chi tiết |
 |---|---|---|---|
 | `bot.middleware({ skip })` | MVP2 | Luôn gắn `req.bot = { type, score, reasons }` cho request API: nhãn session từ header `X-Bot-Session` hoặc cookie `_bds` (chỉ khi cùng UA / ASN) cộng `checkRequest()` và tần suất trên chính request. Không có session hợp lệ → `type: 'unknown'`. `skip(req)` trả `true` (webhook, app mobile có xác thực riêng) → `type: 'skipped'`. Chỉ gắn nhãn, site tự quyết chặn | [mvp2/00](mvp2/00-scope.md#botmiddleware) |
-| `apiRateLimit` | MVP2 | Ngưỡng `api.burst` của `middleware()`: mặc định 30 / phút / route / session, 120 / phút / route / IP | [mvp2/00](mvp2/00-scope.md#botmiddleware) |
+| `apiRateLimit` | MVP2 | Ngưỡng `api.burst` của `middleware()`: object `{ session, ip }` hoặc hàm `(req) => ({ session, ip }) \| null` theo route; mặc định 120 / phút / route / session, 600 / phút / route / IP; `null` = không đếm route đó | [mvp2/00](mvp2/00-scope.md#botmiddleware) |
+| `bot.middleware({ html: true })` | MVP2 | Gắn lên route HTML của site tự host: đếm trang tải mà không có beacon theo IP + UA, báo qua `onNoScriptTraffic`, không chặn | [mvp2/00](mvp2/00-scope.md#middleware-trên-route-html) |
+| `lists: { tor, botRanges } \| false` | MVP2 | URL danh sách Tor / dải IP bot mà `bot-server` tự tải; `false` tắt mọi lượt gọi mạng ra ngoài (môi trường chặn egress), chỉ dùng file trong `cacheDir` | [mvp2/01](mvp2/01-ip-reputation.md) |
 | `bot.addSignals({ siteId, sessionId, signals })` | MVP2 | Bên dùng nạp tín hiệu tự tính từ nguồn ngoài package (app Shopify dùng cho `commerce.*` từ web pixel), chấm lại điểm như beacon | [mvp2/08](mvp2/08-scoring.md), [shopify/mvp2-commerce-signals](shopify/mvp2-commerce-signals.md) |
 | Client `bot.protectForms(selector, { mode })` | MVP2 | Bẫy trong form | [mvp2/04](mvp2/04-form-honeypot.md) |
 | `geoip: { asnPath, countryPath }`, `cacheDir` | MVP2 | File GeoLite2 do bên dùng tải; thư mục cache danh sách Tor và dải IP bot công bố | [mvp2/01](mvp2/01-ip-reputation.md) |

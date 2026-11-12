@@ -146,7 +146,8 @@ App Shopify ở repo riêng hoặc `apps/shopify/`, cài hai package như mọi 
 - Beacon gửi thẳng tới `bot-server`, không qua proxy làm mất header.
 - Một session = một `sessionId` trong `sessionStorage` (một tab, tới khi đóng tab).
 - Cờ tạm để trong RAM; dữ liệu bền vững do bên dùng lưu.
-- Muốn thành `bot` thì tổng trọng số tín hiệu trực tiếp phải ≥ 40; chỉ có tín hiệu môi trường / mạng, hoặc cộng thêm một tín hiệu trực tiếp yếu, thì tối đa `suspicious` ([06](06-scoring.md#nhóm-tín-hiệu)). Tín hiệu cùng một sự việc (họ) chỉ tính tín hiệu nặng nhất ([06](06-scoring.md#họ-tín-hiệu)).
+- Muốn thành `bot` thì tổng trọng số tín hiệu trực tiếp phải ≥ 40 **và** đến từ ≥ 2 họ trực tiếp (hoặc một tín hiệu trực tiếp ≥ 70); tín hiệu môi trường / mạng không bao giờ là thứ mở khoá `bot` ([06](06-scoring.md#nhóm-tín-hiệu)). Tín hiệu cùng một sự việc (họ) chỉ tính tín hiệu nặng nhất ([06](06-scoring.md#họ-tín-hiệu)).
+- `behavior.no-leave` chỉ xét khi beacon `load` cuối đã cũ ≥ 60 giây, vì Ctrl+click sao chép `sessionStorage` sang tab mới ([02](02-client-signals.md#c5--tóm-tắt-hành-vi-beacon-leave)).
 - Store ghi nguyên tử ngay từ MVP1: một interface cho cả một lẫn nhiều instance.
 - Cờ đơn hàng ở MVP1 chỉ cho `bot` (`HIGH`); `suspicious` chỉ hiện ở dashboard.
 

@@ -37,7 +37,7 @@ Chi tiết ràng buộc của Shopify (app proxy xoá cookie, pixel chạy trong
 | Nguyên tắc | Vì sao |
 |---|---|
 | Chấm điểm, không phán quyết bằng một tín hiệu | Không tín hiệu đơn lẻ nào chắc chắn; nhiều tín hiệu yếu cộng lại đáng tin hơn |
-| Tín hiệu môi trường / mạng một mình không đủ thành `bot` | VPN, VDI, máy ảo, DevTools đang mở, IP dùng chung đều có ở người thật; muốn thành `bot` thì tổng bằng chứng trực tiếp phải ≥ 40 ([mvp1/06](mvp1/06-scoring.md#nhóm-tín-hiệu)) |
+| Tín hiệu môi trường / mạng không bao giờ mở khoá `bot` | VPN, VDI, máy ảo, DevTools đang mở, IP dùng chung đều có ở người thật; muốn thành `bot` thì bằng chứng trực tiếp phải ≥ 40 **và** đến từ ≥ 2 họ, hoặc một tín hiệu trực tiếp ≥ 70 ([mvp1/06](mvp1/06-scoring.md#nhóm-tín-hiệu)). Bộ đếm theo IP (session, checkout, thanh toán) luôn là môi trường |
 | Một sự việc chỉ tính một lần | Các tín hiệu cùng nguồn (UA bị sửa, khách mua nhanh) gộp thành họ, chỉ lấy tín hiệu nặng nhất ([mvp1/06](mvp1/06-scoring.md#họ-tín-hiệu)) |
 | Không thấy dữ liệu ≠ sạch | Bot chặn script là hết beacon. Chỗ cần chặn (API của site) coi "không có session" là `unknown`, không phải `human` ([mvp2/00](mvp2/00-scope.md#botmiddleware)) |
 | Tín hiệu khó giả nặng ký hơn tín hiệu dễ giả | UA ai cũng sửa được; dính bẫy, DNS của IP, dấu vết CDP thì khó |

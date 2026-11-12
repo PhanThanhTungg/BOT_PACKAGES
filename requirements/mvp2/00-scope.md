@@ -33,6 +33,7 @@ MVP2 coi là thành công khi:
 | Gắn session với trình duyệt tạo ra nó; mã hoá chuỗi automation (ưu tiên thấp) | Chống giả payload | server + build client | [02-anti-forgery.md](02-anti-forgery.md) |
 | Bẫy trong form | B2 | client | [04-form-honeypot.md](04-form-honeypot.md) |
 | `bot.middleware()` + `bot.headers()` + cookie `_bds`: chặn ở API của site | — | server + client | [§4](#botmiddleware), [packages §7](../packages.md#7-lộ-trình-package) |
+| `bot.middleware({ html: true })`: thấy scraper không chạy JS trên site tự host (A8 / A9 rút gọn, chỉ báo cáo) | A8, A9 | server | [§4](#middleware-trên-route-html) |
 | Thu nhãn và dữ liệu đặc trưng cho MVP3 | Chuẩn bị D2, A4 | server (`toFeatures`) + bên dùng | [06-labels-and-data.md](06-labels-and-data.md) |
 | Redis tuỳ chọn, ghi session nguyên tử | Hạ tầng | server | [07-infra-scale.md](07-infra-scale.md) |
 | Bảng tín hiệu mới, quy tắc cộng điểm | D1 | server | [08-scoring.md](08-scoring.md) |
@@ -77,7 +78,7 @@ Mối đe doạ chính ở API (dò mật khẩu, tạo tài khoản hàng loạ
 - `bot-server`: `app.use('/api', bot.middleware({ skip }))`, với mỗi request:
   0. **Bỏ qua:** `skip(req)` trả `true` → `req.bot = { type: 'skipped', score: 0, reasons: [] }`, không xét gì thêm.
   1. **Luật trên request** (không trạng thái, cỡ micro-giây): `checkRequest()` ([packages §5](../packages.md#5-tungbot-server)) — luật UA ([MVP1 04 §1](../mvp1/04-server-signals.md#1-user-agent)), header ([MVP1 04 §2](../mvp1/04-server-signals.md#2-header-thiếu--mâu-thuẫn-chỉ-loại-browser)), uy tín IP ([01](01-ip-reputation.md)) chạy trên request API, cùng trọng số.
-  2. **Tần suất theo route** (`rate-limiter-flexible`, Redis nếu có): `api.burst` khi một session gọi cùng route > 30 lần / phút hoặc một IP > 120 lần / phút (option `apiRateLimit`).
+  2. **Tần suất theo route** (`rate-limiter-flexible`, Redis nếu có): `api.burst` khi một session gọi cùng route > 120 lần / phút hoặc một IP > 600 lần / phút (option `apiRateLimit`). Mặc định cố ý cao: autocomplete tìm kiếm, cập nhật giỏ, polling đều vượt 30 / phút ở người thật. `apiRateLimit` nhận hàm theo `req` để đặt ngưỡng chặt cho `/api/login` (ví dụ 10 / phút / session) và `null` cho route gọi dồn dập. README bắt buộc nêu điều này ngay cạnh ví dụ mount.
   3. **Session:** đọc header `X-Bot-Session`, không có thì cookie `_bds`; `store.getSession`. Session chỉ được dùng khi **cùng UA** với request (và cùng ASN nếu có GeoIP, [02 §1](02-anti-forgery.md#1-gắn-session-với-trình-duyệt-tạo-ra-nó)). Lệch → coi như không có session, reason `api.session-mismatch`.
   4. Gắn `req.bot = { type, score, reasons }`: điểm = tín hiệu của session + tín hiệu của request (mỗi id tính một lần, gộp họ), phân loại như [MVP1 06](../mvp1/06-scoring.md#phân-loại-type). Không có session hợp lệ mà không thành `bot` → `type: 'unknown'`, reason `api.no-session`. **`req.bot` không bao giờ là `null`.**
 - Tín hiệu của request **chỉ nằm trong `req.bot`**, không ghi vào session: không đếm trùng với beacon, và một request lẻ không làm hỏng nhãn của session.
@@ -93,6 +94,16 @@ Mối đe doạ chính ở API (dò mật khẩu, tạo tài khoản hàng loạ
 `unknown` gồm cả người thật gọi API trong ~1–2 giây đầu sau khi tải trang (beacon chưa xử lý xong, [MVP1 00 §7](../mvp1/00-scope.md#7-yêu-cầu-phi-chức-năng)), nên chỉ challenge, không chặn.
 
 **Giới hạn:** bot đủ công phu vẫn tạo được session "sạch" bằng beacon giả (giá trị client và bộ đếm hành vi đều do client tự khai) rồi gọi API cùng UA, cùng mạng. Middleware nâng chi phí (phải tải trang, giả đủ header, giữ tần suất thấp), không loại bỏ hoàn toàn; challenge ở route nhạy cảm vẫn là lớp cuối.
+
+### `middleware()` trên route HTML
+
+Lấp lỗ lớn nhất của site tự host: scraper HTTP không chạy JS, không vào link bẫy, hiện vô hình nên "% traffic là bot" trên dashboard thiếu hẳn nhóm này. Rẻ vì đã có `middleware()` và cookie `_bds`.
+
+- `app.use(bot.middleware({ html: true, skip }))` mount lên route trả HTML. Chỉ xét request có `Accept` chứa `text/html` và method `GET`; còn lại bỏ qua.
+- Mỗi request tăng bộ đếm `html:<ip>:<uaHash>` (cửa sổ 10 phút, `rate-limiter-flexible`); mỗi beacon `load` của IP + UA đó tăng bộ đếm `beacon:<ip>:<uaHash>` (ingest làm, không tốn thêm store).
+- IP + UA có ≥ 20 trang HTML trong cửa sổ mà bộ đếm beacon = 0 → gọi `onNoScriptTraffic({ siteId, ip, ua, pages })` tối đa 1 lần / IP + UA / 10 phút, và gắn `req.bot.reasons` thêm `html.no-beacon` (trọng số 0). **Không ghi session, không chặn**: người tắt JS, chặn script hay dùng ad-blocker chặn `<endpoint>` cũng dính. Bên dùng lưu lại để báo cáo "crawler không chạy JS" cùng khối link bẫy.
+- Request có cookie `_bds` hợp lệ (session đang tồn tại, cùng UA) không tính vào bộ đếm HTML — đó là khách đã có beacon.
+- Không áp cho Shopify (request trang không qua server app).
 
 ## 5. Dữ liệu (thêm / đổi)
 
@@ -156,14 +167,16 @@ Giai đoạn 2.1–2.3 có thể đổi thứ tự theo ưu tiên của người
 | T2.16 | Mở rộng ma trận test, chạy DoD | §8 | Tất cả | 3 | DoD §8 đạt |
 | T2.17 | `bot.middleware()` + `bot.headers()` + option `cookie`: `checkRequest()`, `api.burst`, đọc header hoặc cookie, dùng session chỉ khi cùng UA / ASN, `type: 'unknown'`, `skip` | [§4](#botmiddleware) | T2.2, T2.8 | 5 | `express-demo`: `/api/login` trả `403` cho Puppeteer và `python-requests`, challenge khi không có session, `200` cho trình duyệt thật cả khi login bằng form POST; webhook giả lập trong `skip` không bị xét |
 | T2.18 | Dải IP bot công bố (Google, Bing, Apple, OpenAI, Perplexity): xác thực không cần DNS, AI crawler | [01 §5](01-ip-reputation.md#5-dải-ip-bot-công-bố-mở-rộng-a5) | — | 2 | Test case 01 §5 đạt |
-| | **Tổng** | | | **~45** | |
+| T2.19 | `middleware({ html: true })` + `onNoScriptTraffic`: bộ đếm HTML / beacon theo IP + UA | [§4](#middleware-trên-route-html) | T2.17 | 2 | `express-demo`: `wget -r` 30 trang → hook gọi 1 lần; trình duyệt thật 30 trang → không gọi; người tắt JS → gọi nhưng không bị chặn |
+| | **Tổng** | | | **~47** | |
 
 ## 8. Kiểm thử & Definition of Done
 
 - **Unit test** (`node:test`): mọi tín hiệu mới, xác thực token, bảng offset timezone, chuyển trạng thái `typeRank`, `middleware()`, `toFeatures()`; (Shopify) API auth.
 - **Ma trận người thật (bổ sung MVP1 §9).** Kỳ vọng `human`, trừ các ca có ghi chú: người Việt Nam dùng Chrome Windows; người dùng iCloud Private Relay; người dùng VPN thương mại (NordVPN / Proton) server nước khác (**tối đa `suspicious`**); Tor Browser (**tối đa `suspicious`**); VDI / cloud desktop doanh nghiệp (Azure Virtual Desktop, Windows 365, Citrix, AWS WorkSpaces) (**tối đa `suspicious`**); dev mở DevTools trên VPN (**tối đa `suspicious`**); người dùng extension đổi UA (**tối đa `suspicious`**); (Shopify) khách mua nhanh bằng Shop Pay, kể cả khi dùng VPN (**tối đa `suspicious`**); điền form bằng autofill / 1Password / Bitwarden; gõ tiếng Việt bằng Unikey / EVKey; (`express-demo`) login bằng form POST có cookie `_bds` → nhận nhãn session, không bị challenge.
 - **Ma trận bot (bổ sung).** Kỳ vọng `bot`: Puppeteer trên AWS / GCP; bot điền form chạy JS; beacon giả bằng `curl` có payload đúng schema; (`express-demo`) Puppeteer và `python-requests` (không có session) gọi `/api/login` bị `403`; `curl_cffi` giả đủ header Chrome, không có session → `unknown` → challenge; dùng lại `X-Bot-Session` của trình duyệt thật từ UA khác → không nhận nhãn của session đó; UA `GPTBot` từ IP ngoài dải OpenAI → `ua.fake-good-bot`; bot xoay proxy dân cư theo request → có `ip.asn-hopping`; (Shopify) bot thêm giỏ hàng loạt, bot thử thẻ (nhiều `payment_info_submitted`), bot checkout qua cart permalink từ IP cloud (không có `_bds`) → đơn có tín hiệu từ `checkRequest()`.
-- **Không chặn nhầm:** (`express-demo`) webhook giả lập (UA `Stripe/1.0`) và client mobile (UA `okhttp`) trên route nằm trong `skip` → `type: 'skipped'`.
+- **Không chặn nhầm:** (`express-demo`) webhook giả lập (UA `Stripe/1.0`) và client mobile (UA `okhttp`) trên route nằm trong `skip` → `type: 'skipped'`; trình duyệt thật gõ autocomplete 40 request / phút vào `/api/search` → không `api.burst` với ngưỡng mặc định.
+- **Scraper không chạy JS** (`express-demo`): `wget -r` / `python-requests` tải 30 trang HTML → `onNoScriptTraffic` được gọi, không request nào bị chặn.
 - **Load test:** 2 instance `bot-server` (app Shopify: `ingest`) sau load balancer, có `redis`, 1000 beacon/giây: p95 < 20 ms, không mất tín hiệu, `dailyStats` khớp.
 
 **Definition of Done**
@@ -193,6 +206,9 @@ Giai đoạn 2.1–2.3 có thể đổi thứ tự theo ưu tiên của người
 - Không thêm message queue. (Shopify) Job đơn hàng dùng trạng thái lưu trong Mongo.
 - (Shopify) Không xây webhook riêng. Chủ shop cần đẩy dữ liệu ra ngoài thì dùng Flow "Send HTTP request".
 - Không cộng điểm hai lần cho cùng một sự việc (ví dụ timezone `UTC` không đồng thời bị tính là lệch quốc gia) ([08 §2](08-scoring.md#2-quy-tắc-mới)).
+- Mọi bộ đếm theo IP (`checkouts-per-ip`, `payment-attempts-ip`) là nhóm môi trường; chỉ bộ đếm theo session mới là trực tiếp ([08 §2](08-scoring.md#2-quy-tắc-mới)).
+- `api.burst` mặc định cao (120 / 600 mỗi phút mỗi route) và cấu hình được theo route; site tự siết ở login ([§4](#botmiddleware)).
+- `middleware({ html: true })` chỉ báo cáo scraper không chạy JS qua hook, không bao giờ chặn ([§4](#middleware-trên-route-html)).
 - Thu dữ liệu cho MVP3 ngay từ giai đoạn 2.0, kể cả chữ ký thứ tự header (chỉ làm dữ liệu; A4 không làm luật).
 
 ## 10. Rủi ro
@@ -211,4 +227,4 @@ Giai đoạn 2.1–2.3 có thể đổi thứ tự theo ưu tiên của người
 - CrowdSec CTI / dịch vụ phát hiện residential proxy (trả phí): proxy dân cư giữ cố định IP (sticky) vẫn vượt qua được A6; loại xoay IP theo request đã có `ip.asn-hopping`. Đánh giá chi phí sau khi có số liệu `ip.*` thật.
 - Chỉnh độ nhạy theo site: package đã có option `thresholds`; (Shopify) giao diện cho chủ shop tự chỉnh — chờ số liệu FP thật.
 - **AI agent mua hộ người** (trình duyệt agent, agent mua hàng): hiện hoặc thành `bot` (đơn khách trả tiền thật bị cờ `HIGH`), hoặc `good-bot` khi xác thực được (không cờ). Cần quyết định sản phẩm: tách loại riêng hay không, có gắn cờ đơn không. Xem thêm xác thực bằng chữ ký HTTP (Web Bot Auth, header `Signature-Agent`) bên cạnh dải IP — kiểm tra hiện trạng chuẩn khi code.
-- **(Tự host) Trang HTML tải mà không có beacon** (A8 / A9 rút gọn): có cookie `_bds` thì `middleware()` gắn lên route HTML thấy được IP + UA tải ≥ N trang mà không có beacon nào / không gửi lại cookie → scraper HTTP không chạy JS, kể cả loại không đi vào link bẫy. Người tắt JS / chặn script cũng dính → chỉ báo cáo qua hook, không chặn. Làm sau khi middleware chạy ổn.
+- ~~(Tự host) Trang HTML tải mà không có beacon~~ — đã đưa vào phạm vi: [§4 `middleware()` trên route HTML](#middleware-trên-route-html), task T2.19.

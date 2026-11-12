@@ -39,6 +39,7 @@ Beacon `sendBeacon` / `fetch` từ trình duyệt thật luôn mang các header 
 | `header.no-client-hints` | UA Chromium bản ≥ 100 mà thiếu `sec-ch-ua` | 40 |
 | `header.ch-mismatch` | `sec-ch-ua*` lệch UA: phiên bản chính, nền tảng hoặc mobile | 50 |
 | `header.ch-on-non-chromium` | UA Firefox / Safari mà có `sec-ch-ua` | 50 |
+| `header.sec-fetch-invalid` | Có `Sec-Fetch-*` nhưng giá trị không phải của beacon: `Sec-Fetch-Dest` ≠ `empty`, hoặc `Sec-Fetch-Mode` ∉ {`cors`, `no-cors`}. Client giả chép hồ sơ điều hướng (`navigate` / `document`) dính ngay | 50 |
 | `server.origin-mismatch` | `Origin` không thuộc `origins` của site ([03](03-ingest-api.md)) | 40 |
 
 Cách triển khai:
@@ -46,7 +47,7 @@ Cách triển khai:
 - Tách UA bằng regex: `Chrome/(\d+)`, `Firefox/(\d+)`; nền tảng `Windows NT` / `Macintosh` / `Android` (xét trước Linux) / `CrOS` / `Linux`; mobile = có `Mobile`.
 - Tách `sec-ch-ua` bằng `"([^"]+)";v="(\d+)"`, bỏ brand rác bắt đầu bằng `Not`, lấy version của `Chromium` (hoặc `Google Chrome` / `Microsoft Edge`).
 - **Ngoại lệ** — không áp `no-client-hints` và `no-sec-fetch`: UA iOS (`CriOS`, `EdgiOS`, `FxiOS`), Android WebView (`; wv)`). Chrome Android ở chế độ "trang web cho máy tính" (UA `Linux`, platform `"Android"`) coi như khớp nền tảng.
-- Header cross-origin của Client Hints có thể bị chính sách quyền (`Permissions-Policy`) của site / theme chặn → **xác nhận bằng fixture header thật thu từ beacon trên `express-demo` (cùng domain) và dev store Shopify (cross-origin)** trước khi bật luật; nếu không ổn định thì đặt trọng số 0.
+- Header cross-origin của Client Hints có thể bị chính sách quyền (`Permissions-Policy`) của site / theme chặn → **xác nhận bằng fixture header thật thu từ beacon trên `express-demo` (cùng domain) và dev store Shopify (cross-origin)** trước khi bật luật; nếu không ổn định thì đặt trọng số 0. Áp cùng cách cho **mọi** luật header, nhất là `no-accept-encoding`: một số CDN / proxy xoá hoặc chuẩn hoá `Accept-Encoding` khi chuyển tiếp — fixture phải thu **sau** lớp CDN của bên dùng, lệch thì trọng số 0.
 
 Mọi tín hiệu header đều < 70 → một mình chỉ ra `suspicious`. `header.ch-mismatch` và `header.ch-on-non-chromium` thuộc **họ `ua`** cùng `client.ua-mismatch` / `client.platform-mismatch` ([06](06-scoring.md#họ-tín-hiệu)): trình duyệt bị extension sửa UA sinh ra vài tín hiệu trong họ này cùng lúc, nhưng chỉ tính tín hiệu nặng nhất → tối đa `suspicious`.
 Tín hiệu header và `server.origin-mismatch` thuộc nhóm **trực tiếp** ([06](06-scoring.md#nhóm-tín-hiệu)): trình duyệt thật hiếm khi sinh ra chúng, thường chỉ request bị giả hoặc bị sửa mới có. Fixture header phải có cả các trình duyệt Chromium mang brand riêng: Cốc Cốc, Brave, Opera, Samsung Internet, Edge (lấy version theo brand `Chromium`).
@@ -88,10 +89,12 @@ Xác thực chạy trong bước "xử lý sau" của ingest ([03](03-ingest-api
 | `rate.pageviews-high` | Session có > 30 page view / phút | 40 |
 | `rate.pageviews-very-high` | > 90 page view / phút (thay cho dòng trên) | 80 |
 | `rate.sessions-per-ip` | Một IP có > 50 session mới / 10 phút trên cùng site | 40 |
+| `rate.single-page-sessions` | Một IP + UA có > 20 session mới / 10 phút trên cùng site **và** 0 beacon `leave` / `load-leave` từ IP + UA đó trong cửa sổ | 40, **trực tiếp** |
 | `rate.ip-flood` | IP + UA của beacon từng bị giới hạn tần suất ở ingest trong 1 giờ qua ([03](03-ingest-api.md)) | 40 |
 
 - Đếm bằng `rate-limiter-flexible` bản memory (cửa sổ cố định), chỉ dùng để **đếm** — vượt ngưỡng thì cộng tín hiệu, không chặn. Số mặc định là điểm xuất phát, hiệu chỉnh từ dữ liệu thật.
 - `sessions-per-ip`: bot mở tab / context mới liên tục để có session sạch. Văn phòng / mạng di động chung IP có thể chạm ngưỡng → trọng số 40, nhóm môi trường.
+- `single-page-sessions`: nhắm vào mô hình scraper phổ biến nhất — **mỗi trang một context mới**: mỗi session chỉ có 1 `load`, không bao giờ đủ 3 page view cho `no-interaction` / `no-leave`. Người thật chung IP (CGNAT, văn phòng) vẫn sinh `leave`, nên "0 leave trên toàn IP + UA" tách được bot khỏi IP dùng chung → nhóm trực tiếp. Hai bộ đếm theo `ip + hash(ua)`: session mới và beacon `leave`. Tín hiệu gắn cho mọi session mới của IP + UA đó trong cửa sổ.
 - `ip-flood`: beacon vượt giới hạn bị bỏ, nên không có cờ này thì bot càng nhanh càng vô hình. CGNAT lớn chung một UA phổ biến có thể chạm ngưỡng → nhóm môi trường.
 
 ## 5. Cờ bẫy
@@ -114,6 +117,9 @@ Xác thực chạy trong bước "xử lý sau" của ingest ([03](03-ingest-api
 | DNS timeout | `verify.unknown`, `declared-bot` |
 | 10 beacon song song cùng IP Googlebot | Resolver chỉ bị gọi 1 lần |
 | 100 page view / phút trong một session | `rate.pageviews-very-high` |
+| Playwright mỗi trang một context mới, 30 trang / 10 phút, cùng IP + UA | Các session mới có `rate.single-page-sessions` |
+| Văn phòng 60 người cùng IP + cùng bản Chrome, có `leave` bình thường | `rate.sessions-per-ip`, **không** `rate.single-page-sessions` |
+| Beacon giả có `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document` | `header.sec-fetch-invalid` |
 | Session có link bẫy JS của chính nó bị gọi | `honeypot.link` |
 | Session khác, cùng IP + UA với một lượt vào bẫy | `honeypot.ip-ua` → tối đa `suspicious` |
 | UA `GPTBot` (chưa xác thực theo dải IP) | `ua.ai-crawler` → `declared-bot` |

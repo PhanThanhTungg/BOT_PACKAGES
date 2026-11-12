@@ -20,7 +20,7 @@ Gộp mọi tín hiệu của một session (nhiều beacon, nhiều trang) thà
 2. `score = min(100, tổng trọng số sau khi gộp họ)`.
 3. `directScore` = như bước 2 nhưng chỉ tính tín hiệu nhóm **trực tiếp** ([§Nhóm tín hiệu](#nhóm-tín-hiệu)).
 4. Trọng số lấy từ bảng dưới; cho phép ghi đè bằng tuỳ chọn `weights` (không cần phát hành lại client).
-5. `behavior.no-interaction` chỉ được xét khi session đủ điều kiện ([02 §C5](02-client-signals.md#c5--tóm-tắt-hành-vi-beacon-leave)).
+5. `behavior.no-interaction` chỉ được xét khi session đủ điều kiện ([02 §C5](02-client-signals.md#c5--tóm-tắt-hành-vi-beacon-leave)). `behavior.no-leave` phụ thuộc thời gian: xét lại ở mỗi beacon **và** ở `getVerdict()`, chỉ khi beacon `load` cuối đã cũ ≥ 60 giây — `getVerdict()` vì thế có thể nâng nhãn (qua `store.raiseType`) chứ không chỉ đọc.
 
 ## Nhóm tín hiệu
 
@@ -31,7 +31,9 @@ Mỗi tín hiệu thuộc một trong hai nhóm (cột "Nhóm" ở bảng dướ
 | **trực tiếp** | Bằng chứng trình duyệt bị điều khiển, request bị giả / sửa, hành vi máy, dính bẫy của chính session, tốc độ bất thường | Hiếm |
 | **môi trường** | Đặc điểm của máy / mạng: máy ảo, không GPU, VPN, IP dùng chung, DevTools đang mở | VDI doanh nghiệp: `ip.datacenter` + `client.headless-renderer` = 80. Dev mở DevTools trên VPN: `client.cdp` + `ip.datacenter` = 100 |
 
-**Quy tắc:** muốn thành `bot` thì `directScore ≥ 40` (tuỳ chọn `thresholds.direct`). Chỉ có tín hiệu môi trường, hoặc môi trường cộng một tín hiệu trực tiếp yếu (30), thì tối đa là `suspicious`, dù điểm ≥ 70. Ví dụ (MVP2): khách dùng VPN mua nhanh bằng Shop Pay có `ip.datacenter` 40 + `client.tz-mismatch` 20 + `commerce.checkout-fast` 30 = 90, nhưng `directScore` = 30 → `suspicious`. Một luật này thay cho mọi "trần" riêng theo nhóm, và áp cho cả tín hiệu của MVP2–3.
+**Quy tắc:** muốn thành `bot` thì `directScore ≥ 40` (tuỳ chọn `thresholds.direct`) **và** bằng chứng trực tiếp phải đến từ **≥ 2 họ** khác nhau (tuỳ chọn `thresholds.directFamilies`, mặc định 2) **hoặc** từ một tín hiệu trực tiếp có trọng số ≥ 70. Tín hiệu không nằm trong bảng họ là một họ riêng. Hệ quả: tín hiệu môi trường chỉ góp vào `score`, không bao giờ là thứ "mở khoá" `bot` — một tín hiệu trực tiếp 40–60 cộng VPN / VDI / DevTools vẫn chỉ là `suspicious`. Ví dụ (MVP2): khách dùng VPN mua nhanh bằng Shop Pay có `ip.datacenter` 40 + `client.tz-mismatch` 20 + `commerce.checkout-fast` 30 = 90, `directScore` = 30 → `suspicious`; khách mobile trên VPN vào một trang mà theme tự gọi `el.click()` có `ip.datacenter` 40 + `behavior.click-without-pointer` 50 = 90, một họ trực tiếp → `suspicious`. Một luật này thay cho mọi "trần" riêng theo nhóm, và áp cho cả tín hiệu của MVP2–3.
+
+Cái giá chấp nhận: bot stealth chỉ để lại **một** dấu vết trực tiếp dưới 70 (ví dụ `client.cdp` + `click-without-pointer`) là `suspicious`, không phải `bot`. Bù lại bằng tín hiệu thứ hai (`no-leave`, `single-page-sessions`, C5b ở MVP3) chứ không hạ ngưỡng.
 
 ## Họ tín hiệu
 
@@ -39,9 +41,12 @@ Vài tín hiệu khác nhau thật ra sinh ra từ **một** sự việc; cộng
 
 | Họ | Tín hiệu | Sự việc chung |
 |---|---|---|
-| `ua` | `client.ua-mismatch`, `client.platform-mismatch`, `header.ch-mismatch`, `header.ch-on-non-chromium` | UA bị sửa. Extension đổi UA của dev / tester sinh ra 2–3 tín hiệu này cùng lúc |
+| `ua` | `client.ua-mismatch`, `client.platform-mismatch`, `client.uach-mismatch`, `header.ch-mismatch`, `header.ch-on-non-chromium` | UA bị sửa. Extension đổi UA của dev / tester sinh ra 2–3 tín hiệu này cùng lúc |
+| `pageviews` | `rate.pageviews-high`, `rate.pageviews-very-high` | Cùng một session lướt nhanh; vượt ngưỡng sau thay ngưỡng trước |
 | `buy-speed` (MVP2) | `commerce.atc-fast`, `commerce.checkout-fast` | Khách mua nhanh |
 | `tz` (MVP2) | `client.tz-utc`, `client.tz-mismatch` | Máy để múi giờ khác nơi truy cập |
+| `payment` (MVP2) | `commerce.payment-attempts`, `commerce.payment-attempts-high` | Cùng một đợt gửi thanh toán |
+| `ml` (MVP3) | `ml.high`, `ml.very-high` | Cùng một dự đoán của mô hình |
 
 - Không gộp các tín hiệu header thiếu (`header.no-*`): mỗi header thiếu là một bằng chứng độc lập rằng request không do trình duyệt gửi.
 - Tín hiệu mới cùng nguồn với một họ đã có thì đưa vào họ đó.
@@ -62,6 +67,9 @@ Vài tín hiệu khác nhau thật ra sinh ra từ **một** sự việc; cộng
 | `client.platform-mismatch` | 40 | trực tiếp | [02](02-client-signals.md) |
 | `client.no-languages` | 30 | môi trường | [02](02-client-signals.md) |
 | `client.no-plugins` | 30 | môi trường | [02](02-client-signals.md) |
+| `client.no-browser-ui` | 30 | môi trường | [02](02-client-signals.md) |
+| `client.notification-mismatch` | 30 | môi trường | [02](02-client-signals.md) |
+| `client.uach-mismatch` | 50 | trực tiếp | [02](02-client-signals.md) |
 | `behavior.untrusted-events` | 80 | trực tiếp | [02](02-client-signals.md) |
 | `behavior.click-without-pointer` | 50 | trực tiếp | [02](02-client-signals.md) |
 | `behavior.no-interaction` | 40 | trực tiếp | [02](02-client-signals.md) |
@@ -79,10 +87,12 @@ Vài tín hiệu khác nhau thật ra sinh ra từ **một** sự việc; cộng
 | `header.no-client-hints` | 40 | trực tiếp | [04](04-server-signals.md) |
 | `header.ch-mismatch` | 50 | trực tiếp | [04](04-server-signals.md) |
 | `header.ch-on-non-chromium` | 50 | trực tiếp | [04](04-server-signals.md) |
+| `header.sec-fetch-invalid` | 50 | trực tiếp | [04](04-server-signals.md) |
 | `server.origin-mismatch` | 40 | trực tiếp | [04](04-server-signals.md) |
 | `rate.pageviews-high` | 40 | trực tiếp | [04](04-server-signals.md) |
 | `rate.pageviews-very-high` | 80 | trực tiếp | [04](04-server-signals.md) |
 | `rate.sessions-per-ip` | 40 | môi trường (IP dùng chung) | [04](04-server-signals.md) |
+| `rate.single-page-sessions` | 40 | trực tiếp | [04](04-server-signals.md) |
 | `rate.ip-flood` | 40 | môi trường (IP + UA dùng chung) | [03](03-ingest-api.md), [04](04-server-signals.md) |
 | `honeypot.link` | 100 | trực tiếp | [05](05-honeypot.md) |
 | `honeypot.ip-ua` | 40 | môi trường (IP + UA dùng chung) | [05](05-honeypot.md) |
@@ -91,7 +101,7 @@ Vài tín hiệu khác nhau thật ra sinh ra từ **một** sự việc; cộng
 
 - **100:** gần như chắc chắn — một mình đủ thành `bot`.
 - **70–99:** rất mạnh, ngoại lệ hiếm — một mình vẫn thành `bot`.
-- **Dưới 70:** một mình chỉ ra `suspicious`; cần thêm tín hiệu khác. Đây là tầng chống gắn nhầm người thật (DevTools mở, extension sửa UA, máy ảo không GPU…).
+- **Dưới 70:** một mình chỉ ra `suspicious`; cần thêm một tín hiệu **trực tiếp thuộc họ khác** — tín hiệu môi trường không đủ. Đây là tầng chống gắn nhầm người thật (DevTools mở, extension sửa UA, máy ảo không GPU, VPN…).
 - **Tín hiệu trực tiếp 30** (`header.no-accept-*`, `commerce.checkout-fast`): đi cùng tín hiệu môi trường không đủ thành `bot`; cần thêm tín hiệu trực tiếp khác.
 
 ## Phân loại `type`
@@ -101,7 +111,7 @@ Xét theo thứ tự, dừng ở dòng đầu tiên khớp:
 | # | Điều kiện | `type` |
 |---|---|---|
 | 1 | Xác thực thành công (DNS; MVP2 thêm dải IP công bố) | `good-bot` |
-| 2 | `score ≥ 70` **và** `directScore ≥ 40` ([§Nhóm tín hiệu](#nhóm-tín-hiệu)) | `bot` |
+| 2 | `score ≥ 70` **và** `directScore ≥ 40` **và** (≥ 2 họ trực tiếp hoặc một tín hiệu trực tiếp ≥ 70) ([§Nhóm tín hiệu](#nhóm-tín-hiệu)) | `bot` |
 | 3 | Có `ua.known-bot`, `ua.ai-crawler` hoặc `verify.unknown` | `declared-bot` |
 | 4 | `score ≥ 40` | `suspicious` |
 | 5 | Còn lại | `human` |
@@ -124,9 +134,12 @@ Ngưỡng 70 / 40 là tuỳ chọn `thresholds`, hiệu chỉnh sau giai đoạn
 | Chrome thật, DevTools mở | `client.cdp` | 60 | `suspicious` |
 | Puppeteer headless mặc định | `client.webdriver`, `client.headless-renderer` | 100 | `bot` |
 | Selenium + ChromeDriver | `client.webdriver`, `client.automation-globals` | 100 | `bot` |
-| Puppeteer + stealth, gọi `el.click()` trong trang, không tương tác | `client.cdp`, `behavior.click-without-pointer` | 100 | `bot` |
+| Puppeteer + stealth, gọi `el.click()` trong trang, không tương tác | `client.cdp`, `behavior.click-without-pointer` | 100 (một họ trực tiếp) | `suspicious` |
 | Puppeteer + stealth, dùng `page.click()` | `client.cdp` (lệnh click của Puppeteer di chuột trusted trước, nên không có tín hiệu hành vi) | 60 | `suspicious` |
-| Puppeteer + stealth, chỉ xem trang | `client.cdp`, có thể `behavior.no-interaction` | 60–100 | `suspicious` / `bot` |
+| Puppeteer + stealth, xem ≥ 3 trang rồi đóng context | `client.cdp`, `behavior.no-interaction`, `behavior.no-leave` | 100 (hai họ trực tiếp) | `bot` |
+| Playwright mỗi trang một context mới, 30 trang trong 10 phút | `rate.single-page-sessions`, `rate.sessions-per-ip`, `client.headless-renderer` | 100 (một họ trực tiếp) | `suspicious`; thêm `client.cdp` hay `header.*` nào nữa cũng vẫn một họ — cần tín hiệu trực tiếp thứ hai |
+| Khách mở 3 tab sản phẩm bằng Ctrl+click, chưa đóng tab nào | — (`no-leave` chưa được xét vì beacon `load` cuối chưa đủ 60 giây) | 0 | `human` |
+| Khách mobile trên VPN vào 1 trang, theme tự gọi `el.click()`, không chạm | `ip.datacenter`, `behavior.click-without-pointer` (MVP2) | 90 (một họ trực tiếp) | `suspicious` |
 | Googlebot thật | — | — | `good-bot` |
 | UA Googlebot từ VPS | `ua.fake-good-bot` | 100 | `bot` |
 | Beacon giả bằng `curl` | `ua.http-library` | 100 | `bot` |
@@ -142,6 +155,10 @@ Ngưỡng 70 / 40 là tuỳ chọn `thresholds`, hiệu chỉnh sau giai đoạn
 - Toàn bộ bảng ví dụ thành test case.
 - Họ `ua`: `client.ua-mismatch` + `header.ch-mismatch` → điểm 60 (lấy max), không phải 110; `reasons` vẫn có cả hai.
 - Tín hiệu môi trường tổng 80 + một tín hiệu trực tiếp 30 → `suspicious`.
+- Tín hiệu môi trường 40 + một tín hiệu trực tiếp 50 → `suspicious` (một họ trực tiếp); + thêm tín hiệu trực tiếp 40 họ khác → `bot`.
+- Một tín hiệu trực tiếp 80 (`behavior.untrusted-events`) → `bot` dù chỉ một họ.
+- `rate.pageviews-high` rồi `rate.pageviews-very-high` trong cùng session → điểm 80 (họ `pageviews`), không phải 120.
+- `thresholds.directFamilies = 1` → quay về luật cũ (một tín hiệu trực tiếp ≥ 40 cộng môi trường là `bot`).
 - Session mới, lần phân loại đầu ra `human` → `onSessionChange(session, null)` đúng một lần.
 - Cùng tín hiệu xuất hiện ở 5 beacon → chỉ cộng 1 lần.
 - Nhãn không hạ: session `bot` nhận thêm beacon sạch vẫn là `bot`.

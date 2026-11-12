@@ -52,10 +52,13 @@ Script trả về **tên** các biến tìm thấy (để `reasons` rõ ràng), 
 | `client.no-languages` | `navigator.languages.length` | Bằng 0 | 30 |
 | `client.no-plugins` | `navigator.plugins.length` | UA Chrome / Edge / Firefox desktop bản ≥ 100 mà bằng 0 (các bản này luôn có plugin PDF dựng sẵn) | 30 |
 | `client.platform-mismatch` | `navigator.platform` | Lệch hệ điều hành trong UA (ví dụ UA Windows, platform `Linux x86_64`) | 40 |
+| `client.no-browser-ui` | `innerWidth`, `innerHeight` (cùng `outerWidth`, `outerHeight` ở trên) | UA desktop mà `outerWidth === innerWidth` **và** `outerHeight === innerHeight`: không có thanh địa chỉ / tab. Headless mới và `patchright` headless đều như vậy; người thật chỉ dính khi F11 / kiosk | 30 |
+| `client.uach-mismatch` | `navigator.userAgentData` (`brands`, `platform`, `mobile`), nếu có | Lệch header `sec-ch-ua*` của chính beacon: bot ghi đè UA ở JS mà không đổi header, hoặc ngược lại (đối xứng với `ua-mismatch`) | 50 |
+| `client.notification-mismatch` | `Notification.permission` và kết quả `permissions.query({ name: 'notifications' })` | `permission === 'denied'` mà query trả `prompt` — dấu vết headless kinh điển | 30 |
 
-Ngoại lệ (không áp `no-window-chrome`, `no-plugins`): trình duyệt mobile, iOS (`CriOS`, `FxiOS`, `EdgiOS`), Android WebView (`; wv)`), in-app browser. Máy ảo / VDI / Linux không có GPU có thể dính `headless-renderer`; Chrome bật "tải PDF thay vì mở" có `plugins` rỗng → trọng số thấp có chủ đích, và mọi tín hiệu C3 trừ `ua-mismatch` / `platform-mismatch` thuộc **nhóm môi trường** ([06](06-scoring.md#nhóm-tín-hiệu)).
+Ngoại lệ (không áp `no-window-chrome`, `no-plugins`, `no-browser-ui`): trình duyệt mobile, iOS (`CriOS`, `FxiOS`, `EdgiOS`), Android WebView (`; wv)`), in-app browser. Ba kiểm tra mới đều có trong BotD; thêm vì `rebrowser-patches` / `patchright` chỉ vá lỗ CDP chứ không đổi hình dạng cửa sổ hay quyền. Máy ảo / VDI / Linux không có GPU có thể dính `headless-renderer`; Chrome bật "tải PDF thay vì mở" có `plugins` rỗng → trọng số thấp có chủ đích, và mọi tín hiệu C3 trừ `ua-mismatch` / `platform-mismatch` thuộc **nhóm môi trường** ([06](06-scoring.md#nhóm-tín-hiệu)).
 
-`ua-mismatch` và `platform-mismatch` thuộc **họ `ua`** cùng `header.ch-*` ([06](06-scoring.md#họ-tín-hiệu)): extension đổi UA sinh ra vài tín hiệu này cùng lúc nhưng chỉ tính tín hiệu nặng nhất → tối đa `suspicious`.
+`ua-mismatch`, `platform-mismatch` và `uach-mismatch` thuộc **họ `ua`** cùng `header.ch-*` ([06](06-scoring.md#họ-tín-hiệu)): extension đổi UA sinh ra vài tín hiệu này cùng lúc nhưng chỉ tính tín hiệu nặng nhất → tối đa `suspicious`.
 
 ## C5 — Tóm tắt hành vi (beacon `leave`)
 
@@ -73,7 +76,7 @@ Script **chỉ đếm**, không lưu toạ độ hay nội dung phím.
 | `behavior.untrusted-events` | Số event giả ở trên > 0 **và** page view không có tương tác trusted nào | 80 |
 | `behavior.click-without-pointer` | Page view có `click` không trusted mà **cả page view** không có tương tác nào | 50 |
 | `behavior.no-interaction` | **Ở cấp session:** ≥ 3 page view, mỗi trang hiển thị ≥ 2 giây, mà tổng tương tác = 0 | 40 |
-| `behavior.no-leave` | **Ở cấp session:** ≥ 3 beacon `load` mà 0 beacon `leave` / `load-leave`. Trình duyệt thật gần như luôn bắn `pagehide` / `visibilitychange` khi rời trang; bot đóng context thẳng thì không | 40 |
+| `behavior.no-leave` | **Ở cấp session:** ≥ 3 beacon `load` mà 0 beacon `leave` / `load-leave`, **và** beacon `load` cuối đã cũ ≥ 60 giây. Trình duyệt thật gần như luôn bắn `pagehide` / `visibilitychange` khi rời trang; bot đóng context thẳng thì không. Điều kiện 60 giây vì Chrome và Firefox sao chép `sessionStorage` sang tab mở bằng Ctrl+click: khách mở 3 tab sản phẩm từ trang collection là 3 `load` cùng `sessionId` và 0 `leave` ngay lúc đó (kiểm chứng thêm trên Safari). Xét lại ở beacon kế tiếp và ở `getVerdict()` ([06](06-scoring.md#tổng-hợp-điểm)) | 40 |
 
 `no-interaction`, `no-leave` tính ở cấp session ([06](06-scoring.md)), không tính theo từng trang: người thật có thể mở một trang rồi rời đi mà không động vào gì.
 
@@ -107,6 +110,10 @@ Script **chỉ đếm**, không lưu toạ độ hay nội dung phím.
 | Screen reader (NVDA browse mode, VoiceOver iOS) đi ≥ 3 trang, kích hoạt link | Không tín hiệu hành vi |
 | Puppeteer `page.click()` (di chuột trusted trước khi click) | Không `click-without-pointer` — ghi lại để không kỳ vọng sai |
 | Bot cuộn bằng `window.scrollTo`, không chuột / phím, ≥ 3 trang | `behavior.no-interaction` |
-| Bot mở ≥ 3 trang, đóng context thẳng không bắn `pagehide` | `behavior.no-leave` |
+| Bot mở ≥ 3 trang, đóng context thẳng không bắn `pagehide`, rồi ≥ 60 giây sau gọi `getVerdict()` | `behavior.no-leave` |
+| Người thật Ctrl+click mở 3 tab sản phẩm, gọi `getVerdict()` ngay | Không `behavior.no-leave` |
+| Chrome `--headless=new` hoặc `patchright` headless, UA desktop | `client.no-browser-ui` |
+| Chrome thật bật F11 | `client.no-browser-ui` → tối đa `suspicious` |
+| `page.setUserAgent()` đổi UA JS, header `sec-ch-ua` vẫn bản gốc | `client.uach-mismatch` (họ `ua`) |
 | Bot sửa `navigator.userAgent` nhưng không sửa header | `client.ua-mismatch` |
 | Camoufox, `nodriver`, SeleniumBase UC | Ghi lại tín hiệu còn bắt được |

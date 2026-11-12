@@ -25,7 +25,7 @@ Trên Shopify đây là cách **duy nhất** thấy bot không chạy JS. Websit
 ## Xử lý ở server (`trapHit({ siteId, ip, ua, token })`)
 
 1. Adapter Express lấy `siteId`, `token` từ route, IP từ `req.ip` (cần `trust proxy` đúng như [03](03-ingest-api.md#lấy-ip)), UA từ header `User-Agent`. Không cần chữ ký: request đi thẳng vào backend của site.
-2. Request có header `Sec-Purpose` / `Purpose` chứa `prefetch` (trình duyệt prefetch / prerender theo Speculation Rules) → adapter trả `404`, không gọi `trapHit`. Bên dùng tự gọi `trapHit` thì tự làm bước này.
+2. Request có header `Sec-Purpose` / `Purpose` chứa `prefetch` (trình duyệt prefetch / prerender theo Speculation Rules), `X-Purpose: preview` (Safari Top Hit) hoặc `X-Moz: prefetch` (Firefox) → adapter trả `404`, không gọi `trapHit`. Bên dùng tự gọi `trapHit` thì tự làm bước này.
 3. `resolveSite(siteId)` trả `null` → trả `404`, không ghi.
 4. UA tự nhận bot tốt → xác thực như [04 §3](04-server-signals.md#3-xác-thực-bot-tốt-bằng-dns). Đã xác thực → gọi `onTrapHit` với `verified = true`, **không** gắn cờ.
 5. Còn lại: ghi cờ rồi gọi `onTrapHit({ siteId, ip, ua, verified: false })`.
@@ -75,7 +75,7 @@ Chạy trên `express-demo`; bản Shopify ở [../shopify/00-integration.md](..
 | Cùng bot mở session mới (tab / context mới), cùng IP + UA | Session mới có `honeypot.ip-ua` |
 | Người thật khác, cùng IP + cùng UA với crawler đã vào link tĩnh | `honeypot.ip-ua` (40) → tối đa `suspicious` |
 | `curl` gọi link bẫy với `sessionId` của người khác, UA khác | Session đó không bị gắn cờ |
-| Request có `Sec-Purpose: prefetch` | `404`, không ghi cờ |
+| Request có `Sec-Purpose: prefetch`, `X-Purpose: preview` hoặc `X-Moz: prefetch` | `404`, không ghi cờ |
 | Googlebot đã xác thực vào link bẫy | `onTrapHit` với `verified = true`, không gắn cờ |
 | Cờ bẫy ở site A, beacon cùng IP + UA ở site B | Site B không có `honeypot.*` |
 | Người dùng thật dùng bàn phím (Tab) đi hết trang | Không bao giờ focus vào link bẫy |
