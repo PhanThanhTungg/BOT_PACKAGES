@@ -1,6 +1,6 @@
 # 01 — `bot-client`: nạp, định danh, gửi beacon
 
-> Package: `@tung/bot-client`. API: [../packages.md §4](../packages.md#4-tungbot-client). Trên Shopify, script được nạp qua app embed block: [../shopify/00-integration.md](../shopify/00-integration.md).
+> Package: `@tung/bot-client`. API: [../packages.md §4](../packages.md#4-tungbot-client).
 
 ## Mục đích
 
@@ -57,7 +57,7 @@ Cách gửi:
 
 ## 5. Consent (quyền riêng tư)
 
-Package không biết site dùng banner consent nào. Site truyền vào `consent: () => boolean` (đọc từ CMP của site; trên Shopify là Customer Privacy API).
+Package không biết site dùng banner consent nào. Site truyền vào `consent: () => boolean` (đọc từ CMP của site).
 
 | Cấu hình | Hệ quả |
 |---|---|
@@ -78,7 +78,7 @@ Không gửi: tên, email, nội dung form, cookie, query string.
 
 ## 7. Test case
 
-Chạy trên `express-demo` và dev store Shopify ([00 §9](00-scope.md#9-kiểm-thử--definition-of-done)).
+Chạy trên `express-demo` ([00 §9](00-scope.md#9-kiểm-thử--definition-of-done)).
 
 | Tình huống | Kỳ vọng |
 |---|---|

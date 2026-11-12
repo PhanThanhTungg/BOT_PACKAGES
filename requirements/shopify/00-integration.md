@@ -1,11 +1,12 @@
 # Shopify — Tích hợp `bot-client` / `bot-server` vào app Shopify
 
-> App Shopify là **một bên dùng** hai package ([../packages.md](../packages.md)). Tài liệu này gom mọi phần chỉ có trên Shopify. Logic phát hiện nằm ở [../mvp1/](../mvp1/00-scope.md), không lặp lại ở đây.
+> App Shopify là **một bên dùng** hai package ([../packages.md](../packages.md)), **triển khai sau** khi package đạt DoD của MVP tương ứng ([01-roadmap.md](01-roadmap.md)). Folder này gom mọi phần chỉ có trên Shopify. Logic phát hiện nằm ở [../mvp1/](../mvp1/00-scope.md)–[../mvp3/](../mvp3/00-scope.md), dùng chung cho mọi website, không lặp lại ở đây.
 
 | File | Nội dung |
 |---|---|
+| [01-roadmap.md](01-roadmap.md) | Thứ tự triển khai S1–S3, task, dữ liệu, DoD, quyết định, rủi ro riêng của Shopify |
 | [mvp1-merchant-output.md](mvp1-merchant-output.md) | Dashboard, cờ rủi ro đơn hàng (E1), GDPR |
-| [mvp2-commerce-signals.md](mvp2-commerce-signals.md) | Tín hiệu giỏ hàng / checkout qua web pixel (E2) |
+| [mvp2-commerce-signals.md](mvp2-commerce-signals.md) | Tín hiệu giỏ hàng / checkout qua web pixel (E2), bảng điểm `commerce.*` |
 | [mvp2-flow-and-api.md](mvp2-flow-and-api.md) | Shopify Flow (E3); API đọc nhãn (hoãn) |
 | [mvp3-checkout-function.md](mvp3-checkout-function.md) | Chặn ở checkout bằng Shopify Function (E4) |
 
@@ -100,7 +101,7 @@ Index `sessions`: (`siteId`, `sessionId`) unique; (`siteId`, `visitorId`, `lastS
 
 ## 7. Test & Definition of Done (Shopify)
 
-Ma trận người thật / bot chạy trên dev store như [../mvp1/00 §9](../mvp1/00-scope.md#9-kiểm-thử--definition-of-done). Thêm:
+Ma trận người thật / bot của [../mvp1/00 §9](../mvp1/00-scope.md#9-kiểm-thử--definition-of-done) chạy lại trên dev store (theme và app cụ thể: [01-roadmap §2](01-roadmap.md#2-s1--trên-nền-mvp1)). Thêm:
 
 | Tình huống | Kỳ vọng |
 |---|---|
@@ -123,9 +124,24 @@ Ma trận người thật / bot chạy trên dev store như [../mvp1/00 §9](../
 | Việc | Cách làm trên Shopify | Đặc tả chung |
 |---|---|---|
 | Token có ký | **Không làm**: token chung cho mọi khách, tải một trang là có, không bao giờ là tín hiệu quyết định | [../mvp2/02 §2](../mvp2/02-anti-forgery.md#2-token-có-ký-không-làm) |
-| Bẫy form | Bản IIFE trong app embed gọi `protectForms('form:has(input[name="form_type"])')` khi merchant bật `formProtection`; `formType` = giá trị `form_type` | [../mvp2/04](../mvp2/04-form-honeypot.md) |
-| Tín hiệu `commerce.*` | Web pixel gửi sự kiện về `/v1/ce`; app tính tín hiệu rồi nạp vào `bot-server` bằng `bot.addSignals({ siteId: shop, sessionId, signals })` | [mvp2-commerce-signals.md](mvp2-commerce-signals.md), [../mvp2/08](../mvp2/08-scoring.md) |
+| Bẫy form | Bản IIFE trong app embed gọi `protectForms('form:has(input[name="form_type"])')` khi merchant bật `formProtection` (cài đặt `shops.settings.formProtection`, Liquid in giá trị `mode` cho script). Chi tiết ở dưới bảng | [../mvp2/04](../mvp2/04-form-honeypot.md) |
+| Tín hiệu `commerce.*` | Web pixel gửi sự kiện về `/v1/ce`; app tính tín hiệu rồi khai trong `extraSignals`, nạp vào `bot-server` bằng `bot.addSignals({ siteId: shop, sessionId, signals })` | [mvp2-commerce-signals.md](mvp2-commerce-signals.md), [../mvp2/08](../mvp2/08-scoring.md) |
 | Spike header qua app proxy | Kết quả ghi ở §4 | — |
+
+**Bẫy form trên form của theme.** Form của theme gửi về Shopify, không qua server app, nên chỉ làm được ở `bot-client`. Shopify đã có hCaptcha cho các form này; bẫy chỉ bổ sung khả năng nhìn thấy.
+
+- Nhận diện bằng `input[name="form_type"]` bên trong `<form>`, không dựa vào class của theme; `formType` = giá trị `form_type`:
+
+| `form_type` | Form |
+|---|---|
+| `contact` | Liên hệ |
+| `customer` | Đăng ký nhận tin |
+| `create_customer` | Tạo tài khoản |
+| `customer_login` | Đăng nhập (coi như `login`: chỉ áp `form.honeypot`) |
+| `recover_customer_password` | Quên mật khẩu |
+
+- Field bẫy nằm **ngoài** namespace `contact[...]` / `customer[...]` để Shopify không đưa giá trị vào email gửi chủ shop. **Spike:** xác nhận Shopify bỏ qua tham số lạ ở cấp ngoài cùng, không báo lỗi, không đưa vào email; ghi kết quả vào tài liệu này.
+- Dashboard thêm khối **"Form bị spam"**: số lần gửi form có tín hiệu `form.*`, chia theo `formType`; nếu bật `block` thì kèm số lượt đã chặn.
 
 ## 9. Còn để ngỏ
 

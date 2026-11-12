@@ -6,7 +6,7 @@ MVP3 (hiệu chỉnh trọng số, ML) cần **dữ liệu thật đã gắn nh�
 
 Hai thứ cần có: **nhãn** (session này đúng là bot / người) và **đặc trưng** (các giá trị thô của session, lưu lâu hơn TTL 30 ngày của `sessions`).
 
-**Phân chia:** `bot-server` lo phần gắn với session — ghi chữ ký thứ tự header vào session (§3.1) và hàm thuần `toFeatures(session)` trả về bản ghi đặc trưng (§3). Lưu `labels` / `features`, lấy mẫu, job, số liệu nội bộ là việc của **bên dùng**. App Shopify là bên dùng chính và là nơi tích dữ liệu cho MVP3; site tự host muốn đóng góp dữ liệu thì phải tự gửi về (chưa làm).
+**Phân chia:** `bot-server` lo phần gắn với session — ghi chữ ký thứ tự header vào session (§3.1) và hàm thuần `toFeatures(session)` trả về bản ghi đặc trưng (§3). Lưu `labels` / `features`, lấy mẫu, job, số liệu nội bộ là việc của **bên dùng**. Dữ liệu cho MVP3 tích ở `express-demo` và các site pilot; bên dùng ngoài muốn đóng góp dữ liệu thì phải tự gửi về (chưa làm).
 
 ## 1. Nguồn nhãn
 
@@ -14,32 +14,28 @@ Collection `labels` (của bên dùng): `{ siteId, sessionId, orderId?, label: "
 
 | `source` | Nhãn | Độ tin | Cách thu |
 |---|---|---|---|
-| `synthetic` | bot | Cao | Ma trận bot (MVP1 §9 + MVP2 §8) chạy theo lịch hằng ngày trên dev store và `express-demo`, **qua nhiều mạng** (vài region cloud, proxy dân cư, mạng di động) và nhiều kích thước cửa sổ / hệ điều hành; runner đọc `sessionId` ngay trong trang (`page.evaluate`) và ghi nhãn theo `sessionId`, không theo IP |
-| `internal-human` | human | Cao | Team QA duyệt dev store / `express-demo` bằng ma trận trình duyệt thật; mỗi máy QA khai báo `visitorId` của mình một lần, nhãn ghi theo `visitorId` (không theo IP văn phòng) |
-| `merchant` | bot / human | Trung bình – cao | (Shopify) Nút phản hồi trên đơn bị gắn cờ (§2) |
+| `synthetic` | bot | Cao | Ma trận bot (MVP1 §9 + MVP2 §8) chạy theo lịch hằng ngày trên `express-demo` và site pilot, **qua nhiều mạng** (vài region cloud, proxy dân cư, mạng di động) và nhiều kích thước cửa sổ / hệ điều hành; runner đọc `sessionId` ngay trong trang (`page.evaluate`) và ghi nhãn theo `sessionId`, không theo IP |
+| `internal-human` | human | Cao | Team QA duyệt `express-demo` / site pilot bằng ma trận trình duyệt thật; mỗi máy QA khai báo `visitorId` của mình một lần, nhãn ghi theo `visitorId` (không theo IP văn phòng) |
+| `merchant` | bot / human | Trung bình – cao | Chủ site phản hồi trên đơn / form bị gắn cờ (§2) |
 | `honeypot` | bot | Cao | Session có `honeypot.link` hoặc `form.honeypot` |
-| `cancel-fraud` | fraud | Thấp | (Shopify) Webhook `orders/cancelled` với `cancel_reason = "fraud"` (thêm topic này). Gian lận không đồng nghĩa với bot nên để nhãn riêng |
-| `completed-order` | human | **Yếu** | (Shopify) Đơn sau 30 ngày không bị huỷ / hoàn tiền / tranh chấp. Bot gom hàng vẫn trả tiền thật → `weight = 0.3` và loại các shop có dấu hiệu bị gom hàng |
+| `cancel-fraud` | fraud | Thấp | Đơn bị huỷ với lý do gian lận (bên dùng có hệ thống đơn hàng). Gian lận không đồng nghĩa với bot nên để nhãn riêng |
+| `completed-order` | human | **Yếu** | Đơn sau 30 ngày không bị huỷ / hoàn tiền / tranh chấp. Bot gom hàng vẫn trả tiền thật → `weight = 0.3` và loại các site có dấu hiệu bị gom hàng |
 
 **Lưu ý thiên lệch:** nhãn `honeypot` là sản phẩm của luật hiện tại. Mô hình học từ đó sẽ học lại luật. MVP3 xử lý bằng cách **không** cho tín hiệu dùng làm nhãn vào làm đầu vào ([MVP3 04](../mvp3/04-ml-model.md)).
 **Lưu ý rò nhãn qua môi trường chạy:** nếu ma trận bot chạy từ một dải IP cố định và QA ngồi một văn phòng, thì `asn`, `country`, `tzo`, kích thước cửa sổ… gắn chặt với nguồn nhãn. Mô hình sẽ học "ASN máy test = bot, ASN văn phòng = người" thay vì học bot. Vì vậy ma trận phải chạy qua nhiều mạng / cấu hình như bảng trên, và MVP3 không đưa đặc trưng mạng vào mô hình ([MVP3 04 §1](../mvp3/04-ml-model.md#1-dữ-liệu)).
 
-## 2. Phản hồi của merchant
+## 2. Phản hồi của chủ site
 
-> (Shopify) Phần này thuộc app Shopify ([../shopify/mvp1-merchant-output.md](../shopify/mvp1-merchant-output.md)). Site tự host có quy trình xử lý đơn riêng thì tự ghi nhãn tương đương.
+Package không có UI. Bên dùng có màn hình đơn / form bị gắn cờ thì thêm hai lựa chọn **"Đúng là bot"** / **"Không phải bot"** và ghi `labels` (`merchant`). Có thể đổi lựa chọn; bản ghi cuối cùng là bản có hiệu lực.
 
-- Trong danh sách "Đơn hàng bị gắn cờ" và "Đơn từ session đáng ngờ" của dashboard, mỗi đơn có hai nút: **"Đúng là bot"** / **"Không phải bot"**. Có thể đổi lựa chọn; bản ghi cuối cùng là bản có hiệu lực.
-- "Không phải bot":
-  - Ghi `labels` (`human`, `merchant`) và `orderRisks.feedback`.
-  - Tạo đánh giá rủi ro mới mức `NONE` với fact "Merchant xác nhận khách thật" để trang đơn không còn hiện cảnh báo. **Kiểm tra cách Shopify hiển thị nhiều đánh giá của cùng một app khi code.**
-  - **Không** sửa `type` của session (giữ lịch sử). Số liệu này là thước đo **tỷ lệ gắn nhầm** chính của sản phẩm.
-- Không làm màn hình gắn nhãn session (không có đơn): merchant không đủ ngữ cảnh để đánh giá.
+- "Không phải bot" **không** sửa `type` của session (giữ lịch sử). Số liệu này là thước đo **tỷ lệ gắn nhầm** chính của sản phẩm.
+- Không làm màn hình gắn nhãn session (không có đơn / form): chủ site không đủ ngữ cảnh để đánh giá.
 
 ## 3. Nhật ký đặc trưng (`features`)
 
 ### Khi nào ghi
 
-Job của bên dùng (app Shopify: tiến trình `admin`), chạy mỗi phút: lấy các session có `lastSeen < now − 30 phút` và chưa có `featuresLoggedAt`, gọi `toFeatures(session)`, ghi bản ghi trả về, đặt `featuresLoggedAt`. Cần index `(featuresLoggedAt, lastSeen)`.
+Job của bên dùng, chạy mỗi phút: lấy các session có `lastSeen < now − 30 phút` và chưa có `featuresLoggedAt`, gọi `toFeatures(session)`, ghi bản ghi trả về, đặt `featuresLoggedAt`. Cần index `(featuresLoggedAt, lastSeen)`.
 
 ### Lấy mẫu
 
@@ -60,7 +56,7 @@ Lưu `sampleRate` trong mỗi bản ghi để khi train có thể hiệu chỉnh
 | Mạng | `asn`, `asnKind` (hosting / không), `country` — **không lưu IP** |
 | Client | Các giá trị thô đã thu theo MVP1 02 và `tzo` (số / boolean, không chuỗi tự do) |
 | Hành vi | Tổng bộ đếm C5a, số page view, thời gian hiển thị |
-| Commerce | (Shopify) Bộ đếm `atc`, `checkout_started`, `payment_submitted`, có đơn hay không |
+| Bên dùng | Bộ đếm riêng bên dùng tự thêm vào bản ghi (ví dụ sự kiện giỏ hàng / thanh toán, có đơn hay không) |
 | Header | Bitmap header có / không; **chữ ký thứ tự header** (§3.1) |
 | Kết quả | `signals` (map id → count), `score`, `type` |
 
@@ -74,11 +70,11 @@ A4 không làm thành luật ([MVP3 03](../mvp3/03-header-order.md)); chữ ký 
 ### Giữ và xoá
 
 - TTL 13 tháng.
-- (Shopify) `shop/redact` → xoá theo shop. `customers/redact` → xoá `features` và `labels` của các session nối với đơn trong payload.
+- Yêu cầu xoá dữ liệu (GDPR): bên dùng xoá `features` và `labels` theo site, hoặc theo các session nối với người yêu cầu.
 
 ## 4. Số liệu nội bộ
 
-`scripts/weekly-metrics.js` (trong app Shopify) chạy các truy vấn aggregate trên Mongo rồi in bảng. Không làm dashboard nội bộ.
+Script của bên dùng chạy các truy vấn aggregate trên DB của mình rồi in bảng. Không làm dashboard nội bộ.
 
 | Số liệu | Dùng để |
 |---|---|
@@ -96,8 +92,8 @@ A4 không làm thành luật ([MVP3 03](../mvp3/03-header-order.md)); chữ ký 
 | Session `human` không có đơn | Khoảng 10% được ghi, `sampleRate = 0.1` |
 | Bản ghi `features` | Không có IP, `visitorId`, `path` |
 | Ma trận bot chạy theo lịch | `labels` có `synthetic` |
-| (Shopify) Chủ shop bấm "Không phải bot" | Có `labels` (`human`, `merchant`), có đánh giá `NONE` trên đơn, `type` của session không đổi |
-| (Shopify) Chủ shop đổi từ "Không phải bot" sang "Đúng là bot" | Nhãn có hiệu lực là nhãn mới nhất |
-| (Shopify) Webhook `orders/cancelled` với `fraud` | `labels` có `fraud`, `cancel-fraud` |
-| (Shopify) `customers/redact` | `features` và `labels` của các session nối với đơn bị xoá |
+| Chủ site đánh dấu "Không phải bot" | Có `labels` (`human`, `merchant`), `type` của session không đổi |
+| Chủ site đổi từ "Không phải bot" sang "Đúng là bot" | Nhãn có hiệu lực là nhãn mới nhất |
+| Đơn bị huỷ với lý do gian lận | `labels` có `fraud`, `cancel-fraud` |
+| Yêu cầu xoá dữ liệu của một người | `features` và `labels` của các session nối với người đó bị xoá |
 | Chữ ký header của beacon Chrome thật đi qua load balancer | Không chứa header của hạ tầng |

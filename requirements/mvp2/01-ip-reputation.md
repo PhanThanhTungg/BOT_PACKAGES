@@ -37,7 +37,7 @@ Mỗi phần tử: `{ asn, name, kind: "cloud" | "vps" | "vpn-host" }`. Danh sá
 
 Microsoft 8075 vừa là Azure vừa là dịch vụ khác. Theo dõi tỷ lệ `ip.datacenter` trên session có tương tác thật; nếu cao thì bỏ khỏi danh sách.
 
-Mỗi quý, chạy truy vấn trên dữ liệu `sessions` của bên dùng lớn nhất (app Shopify), gom theo `asnOrg` (tên chứa `Hosting`, `Cloud`, `Server`, `Data Center`) kèm tỷ lệ `bot` để đề xuất bổ sung. Danh sách vẫn do người review, không tự động thêm.
+Mỗi quý, chạy truy vấn trên dữ liệu `sessions` của bên dùng lớn nhất, gom theo `asnOrg` (tên chứa `Hosting`, `Cloud`, `Server`, `Data Center`) kèm tỷ lệ `bot` để đề xuất bổ sung. Danh sách vẫn do người review, không tự động thêm.
 
 ## 2. Tra cứu
 

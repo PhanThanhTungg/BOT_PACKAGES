@@ -15,7 +15,7 @@ Hai package npm private dùng cho **mọi website**:
 
 Chủ website dùng nhãn này để biết bao nhiêu phần trăm traffic là bot, vì sao bị coi là bot, đơn hàng / form nào do bot gửi; từ MVP2 thì chặn được ở API của chính họ.
 
-**App Shopify** là một bên dùng hai package: thêm app embed, app proxy, web pixel, cờ rủi ro đơn hàng, dashboard trong admin.
+**App Shopify** (triển khai sau, [shopify/01-roadmap.md](shopify/01-roadmap.md)) là một bên dùng hai package: thêm app embed, app proxy, web pixel, cờ rủi ro đơn hàng, dashboard trong admin.
 
 ## 2. Hai môi trường chạy
 
@@ -133,4 +133,6 @@ Các kỹ thuật A1–A7, C1, C3, C5, D1, D2 áp lên **beacon** ở cả hai m
 |---|---|---|---|
 | **MVP1** | Client (C1, C2, C3, C3b, C5a) · Server (A1, A2, A3, A5, A7, D1) · Link bẫy (B1) · Adapter Express, `memoryStore`, site demo | App embed, app proxy, dashboard, cờ đơn hàng (E1) qua cart attribute + webhook | [mvp1/](mvp1/00-scope.md) |
 | **MVP2** | A6, C3c · A5 theo dải IP (gồm AI crawler) · B2 · M1 middleware (+ cookie, `skip`) · gắn session với trình duyệt · Redis · hook dữ liệu cho MVP3 | Web pixel, E2, E3, uy tín IP trên đơn không có session | [mvp2/](mvp2/00-scope.md) |
-| **MVP3** | C5b · hiệu chỉnh trọng số từ nhãn, rồi D2 | C4 xuyên shop · E4 | [mvp3/](mvp3/00-scope.md) |
+| **MVP3** | C5b · hiệu chỉnh trọng số từ nhãn, rồi D2 · C4 xuyên site (bên vận hành nhiều site) | C4 xuyên shop · E4 | [mvp3/](mvp3/00-scope.md) |
+
+MVP1–3 chỉ gồm cột **Package**, kiểm thử trên `express-demo`. Cột **Shopify** triển khai sau, theo [shopify/01-roadmap.md](shopify/01-roadmap.md), không nằm trong DoD của MVP nào.

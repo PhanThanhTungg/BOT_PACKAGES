@@ -1,6 +1,6 @@
 # Shopify MVP1 — Dashboard, cờ rủi ro đơn hàng, dữ liệu & GDPR
 
-> Phần riêng của app Shopify, dùng `bot-server` qua hook / `getVerdict()` — xem [00-integration.md](00-integration.md). Trước đây là `mvp1/07-merchant-output.md`.
+> Phần riêng của app Shopify, dùng `bot-server` qua hook / `getVerdict()` — xem [00-integration.md](00-integration.md). Triển khai ở giai đoạn S1 ([01-roadmap.md](01-roadmap.md)), sau khi package MVP1 đạt DoD.
 
 ## Phần A — Trang admin (dashboard)
 

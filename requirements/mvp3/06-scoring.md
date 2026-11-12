@@ -31,20 +31,20 @@ Mọi tín hiệu trên chạy shadow (trọng số 0) trước khi bật, theo 
 
 ## 3. Câu mô tả cho chủ website
 
-Package chỉ trả id. Câu mô tả do bên dùng giữ; bản của app Shopify ([shopify/mvp1-merchant-output](../shopify/mvp1-merchant-output.md)):
+Package chỉ trả id. Câu mô tả do bên dùng giữ, ví dụ:
 
 | id | Câu mô tả |
 |---|---|
-| `xshop.fingerprint-bot` | Thiết bị này đã bị phát hiện là bot ở các cửa hàng khác |
-| `xshop.ip-bot` | Địa chỉ IP này đã bị phát hiện là bot ở các cửa hàng khác |
-| `xshop.shop-hopping` | Cùng thiết bị truy cập rất nhiều cửa hàng trong thời gian ngắn |
+| `xshop.fingerprint-bot` | Thiết bị này đã bị phát hiện là bot ở các website khác |
+| `xshop.ip-bot` | Địa chỉ IP này đã bị phát hiện là bot ở các website khác |
+| `xshop.shop-hopping` | Cùng thiết bị truy cập rất nhiều website trong thời gian ngắn |
 | `behavior.robotic-mouse` | Chuột di chuyển theo đường thẳng, tốc độ đều như máy |
 | `behavior.teleport-click` | Click vào vị trí mà chuột không di chuyển tới |
 | `behavior.robotic-typing` | Nhịp gõ phím đều bất thường |
 | `behavior.uniform-scroll` | Cuộn trang đều tăm tắp như máy |
 | `ml.high`, `ml.very-high` | Mô hình đánh giá tổng thể hành vi bất thường |
 
-Không nêu tên site / shop khác trong câu mô tả hay (Shopify) `facts` của đơn hàng.
+Không nêu tên site khác trong câu mô tả hiển thị cho chủ site.
 
 ## 4. Ví dụ (thành test case)
 

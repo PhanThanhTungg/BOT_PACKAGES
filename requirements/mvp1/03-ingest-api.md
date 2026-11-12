@@ -4,7 +4,7 @@
 
 ## Mục đích
 
-Nhận beacon từ client ([01](01-storefront-script.md)). Đây là cửa ngõ của dữ liệu không đáng tin, và với bên dùng nhiều site (app Shopify) là chỗ chịu tải lớn nhất.
+Nhận beacon từ client ([01](01-storefront-script.md)). Đây là cửa ngõ của dữ liệu không đáng tin, và với bên dùng nhiều site là chỗ chịu tải lớn nhất.
 
 ## Endpoint
 
@@ -16,9 +16,9 @@ Nhận beacon từ client ([01](01-storefront-script.md)). Đây là cửa ngõ 
 |---|---|---|
 | 1. CORS | Chỉ khi request có `Origin` khác domain của endpoint: trả `Access-Control-Allow-Origin` nếu `Origin` thuộc `origins` của site (`resolveSite`), trả lời preflight `OPTIONS`. Không dùng cookie nên không cần `Allow-Credentials`. Cùng domain thì bỏ qua bước này | — |
 | 2. Giới hạn kích thước | Body tối đa `maxBodyBytes` (mặc định 8 KB), đọc dạng text (vì client gửi `text/plain`) rồi `JSON.parse` | `413` / bỏ |
-| 3. Giới hạn tần suất theo IP | `rate-limiter-flexible` bản memory, khoá `ip + siteId`: quá `rateLimitPerIp` beacon / phút / IP / site (mặc định 600) thì **bỏ beacon**. Khoá có `siteId` vì bên dùng nhiều site (app Shopify) nhận beacon của mọi shop: một IP CGNAT nhà mạng lớn cộng dồn trên hàng trăm shop sẽ chạm 600 giờ cao điểm, kéo theo mất beacon và `rate.ip-flood` cho cả dải người dùng, tăng bộ đếm "bị bỏ", ghi cờ `ip + hash(ua)` (`lru-cache`, TTL 1 giờ) và gọi `onRateLimit({ ip, ua })` tối đa 1 lần / IP / phút. Beacon sau đó của cùng IP + UA (lọt dưới ngưỡng) nhận `rate.ip-flood` ([04 §4](04-server-signals.md#4-tần-suất)): bot không được càng nhanh càng vô hình | Bỏ im lặng, vẫn trả `204` |
+| 3. Giới hạn tần suất theo IP | `rate-limiter-flexible` bản memory, khoá `ip + siteId`: quá `rateLimitPerIp` beacon / phút / IP / site (mặc định 600) thì **bỏ beacon**. Khoá có `siteId` vì bên dùng nhiều site nhận beacon của mọi site: một IP CGNAT nhà mạng lớn cộng dồn trên hàng trăm site sẽ chạm 600 giờ cao điểm, kéo theo mất beacon và `rate.ip-flood` cho cả dải người dùng, tăng bộ đếm "bị bỏ", ghi cờ `ip + hash(ua)` (`lru-cache`, TTL 1 giờ) và gọi `onRateLimit({ ip, ua })` tối đa 1 lần / IP / phút. Beacon sau đó của cùng IP + UA (lọt dưới ngưỡng) nhận `rate.ip-flood` ([04 §4](04-server-signals.md#4-tần-suất)): bot không được càng nhanh càng vô hình | Bỏ im lặng, vẫn trả `204` |
 | 4. Validate schema | `ajv` với JSON Schema compile một lần khi khởi động; bật `removeAdditional` để bỏ trường lạ. Đúng các trường ở [01 §6](01-storefront-script.md#6-payload); kiểu dữ liệu, độ dài chuỗi, ID đúng dạng UUID; `v` nằm trong các phiên bản server còn đọc được ([../packages.md §6](../packages.md#6-phiên-bản)) | Bỏ, trả `204` |
-| 5. Kiểm tra site | `resolveSite(siteId)` của bên dùng trả `{ origins }`. Kết quả cache trong RAM vài phút, **kể cả `null`**. Site đơn lẻ trả cố định. `siteId` ngẫu nhiên luôn trượt cache → bên dùng nhiều site nên tra trong RAM, không truy vấn DB mỗi beacon (app Shopify giữ toàn bộ shop đang cài trong một `Map`) | `null` → bỏ, trả `204` |
+| 5. Kiểm tra site | `resolveSite(siteId)` của bên dùng trả `{ origins }`. Kết quả cache trong RAM vài phút, **kể cả `null`**. Site đơn lẻ trả cố định. `siteId` ngẫu nhiên luôn trượt cache → bên dùng nhiều site nên tra trong RAM, không truy vấn DB mỗi beacon (ví dụ giữ toàn bộ site đang hoạt động trong một `Map`) | `null` → bỏ, trả `204` |
 | 6. Kiểm tra Origin | `Origin` thuộc `origins` của site. Request cùng domain vẫn mang `Origin` với `POST` | Không bỏ; gắn tín hiệu `server.origin-mismatch` ([04](04-server-signals.md)) |
 | 7. Trả lời | `204 No Content` ngay | — |
 | 8. Xử lý sau | Hàng đợi trong process, tối đa `maxQueue` beacon (đầy thì bỏ beacon mới, tăng bộ đếm "bị bỏ"; không để bộ nhớ tăng vô hạn khi bị flood hoặc store chậm): tín hiệu server ([04](04-server-signals.md)) → `store.mergeSession` (cộng tín hiệu, bộ đếm) → chấm điểm ([06](06-scoring.md)) → `store.raiseType` → `onSessionChange` nếu `type` đổi | Lỗi (kể cả lỗi từ store / hook của bên dùng) thì nuốt và báo qua `onError` nếu có, không ảnh hưởng client |
@@ -47,7 +47,7 @@ Beacon đến từ trình duyệt của khách bất kỳ, nên không có bí m
 Package gọi `store.mergeSession` cho mỗi beacon và `store.raiseType` khi chấm lại điểm. Việc ghi theo lô là của store:
 
 - `memoryStore()` ghi thẳng vào RAM, không cần lô.
-- Store lưu DB của bên dùng có lưu lượng lớn (app Shopify) nên gom delta theo `sessionId` trong một khoảng ngắn (ví dụ 1 giây) rồi bulk upsert bằng toán tử nguyên tử (`$inc`, `$min`, `$max`; cách làm ở [../mvp2/07 §2](../mvp2/07-infra-scale.md#2-ghi-session-nguyên-tử)); index theo (`siteId`, `sessionId`) unique; TTL theo `firstSeen`.
+- Store lưu DB của bên dùng có lưu lượng lớn nên gom delta theo `sessionId` trong một khoảng ngắn (ví dụ 1 giây) rồi bulk upsert bằng toán tử nguyên tử (`$inc`, `$min`, `$max`; cách làm ở [../mvp2/07 §2](../mvp2/07-infra-scale.md#2-ghi-session-nguyên-tử)); index theo (`siteId`, `sessionId`) unique; TTL theo `firstSeen`.
 - Thống kê theo ngày cập nhật trong `onSessionChange` (trừ ở loại cũ, cộng ở loại mới), để dashboard không phải quét session.
 
 ## Giới hạn MVP1

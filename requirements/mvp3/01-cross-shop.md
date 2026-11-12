@@ -4,7 +4,7 @@
 
 Lợi thế riêng của bên vận hành **một `bot-server` cho nhiều site**: một thiết bị / IP đã bị bắt là bot ở site A là bằng chứng cho site B. Bot đi càn nhiều site thì càng chạy càng lộ.
 
-**Chỉ có ý nghĩa với bên vận hành nhiều site** — thực tế là app Shopify (mỗi shop một `siteId`, chung Redis). Site tự host đơn lẻ không có dữ liệu xuyên site, nên bỏ qua file này. Logic vẫn nằm trong package (không có gì riêng của Shopify): fingerprint thu ở `bot-client`, bộ đếm và tín hiệu ở `bot-server`, bật khi có option `redis` và `crossSite: true`.
+**Chỉ có ý nghĩa với bên vận hành nhiều site** — ví dụ một nền tảng / SaaS phục vụ nhiều website (mỗi website một `siteId`, chung Redis). Site đơn lẻ không có dữ liệu xuyên site, nên bỏ qua file này. Logic nằm trong package: fingerprint thu ở `bot-client`, bộ đếm và tín hiệu ở `bot-server`, bật khi có option `redis` và `crossSite: true`.
 
 `visitorId` nằm trong `localStorage` của **domain từng site**, nên không nối được giữa các site. Để nối, chỉ còn **fingerprint thiết bị** và **IP**.
 
@@ -45,7 +45,7 @@ Chỉ dùng Redis, mọi khoá đều có TTL. Định nghĩa "**bot gốc**": s
 - `ipPrefix`: `/24` với IPv4, `/48` với IPv6.
 - "24 giờ gần nhất" của `n` / `b` = cộng bucket hôm nay và hôm qua (xấp xỉ, chấp nhận được).
 - Đọc / ghi tất cả khoá của một beacon trong **một** Redis pipeline. Redis lỗi → không có tín hiệu `xshop.*`.
-- Site có `networkSharing = false` (trường thêm vào kết quả của `resolveSite()`): **không ghi** vào bộ đếm, **không nhận** tín hiệu `xshop.*` (không cho mà cũng không nhận). (Shopify) Giá trị lấy từ `shops.settings.networkSharing`.
+- Site có `networkSharing = false` (trường thêm vào kết quả của `resolveSite()`): **không ghi** vào bộ đếm, **không nhận** tín hiệu `xshop.*` (không cho mà cũng không nhận).
 
 ## 3. Tín hiệu
 
@@ -63,10 +63,10 @@ Giữ nguyên id `xshop.*` để không đổi bảng điểm và dữ liệu đ
 
 ## 4. Pháp lý & quyền riêng tư
 
-- **Phải có pháp lý duyệt trước khi bật** (điều kiện ở [00 §2](00-scope.md#2-điều-kiện-bắt-đầu)): xử lý dữ liệu xuyên site có thể khiến bên vận hành (app Shopify) thành **bên kiểm soát dữ liệu** chứ không chỉ là bên xử lý. Cần cập nhật DPA và privacy policy. Với ePrivacy, cần xác định fingerprint có được miễn consent theo mục đích bảo mật / chống gian lận hay không.
+- **Phải có pháp lý duyệt trước khi bật** (điều kiện ở [00 §2](00-scope.md#2-điều-kiện-bắt-đầu)): xử lý dữ liệu xuyên site có thể khiến bên vận hành thành **bên kiểm soát dữ liệu** chứ không chỉ là bên xử lý. Cần cập nhật DPA và privacy policy. Với ePrivacy, cần xác định fingerprint có được miễn consent theo mục đích bảo mật / chống gian lận hay không.
 - Chế độ consent của MVP1 ([01 §5](../mvp1/01-storefront-script.md#5-consent-quyền-riêng-tư)): khi `consent()` trả `false` và pháp lý yêu cầu consent cho fingerprint → không thu `fpc`.
 - Không lưu thành phần thô. `sessions.fp` (hash) hết hạn sau 30 ngày như session. `features` **không** lưu `fp`, chỉ lưu cờ hiếm / phổ biến.
-- (Shopify) Cài đặt `networkSharing` trong trang Cài đặt, có giải thích. Giá trị mặc định do pháp lý quyết định.
+- Bên vận hành cho từng site bật / tắt `networkSharing`, có giải thích. Giá trị mặc định do pháp lý quyết định.
 
 ## Test case
 
@@ -81,5 +81,5 @@ Giữ nguyên id `xshop.*` để không đổi bảng điểm và dữ liệu đ
 | Session chỉ có `xshop.*` + `ml.*` (không tín hiệu gốc) đạt ≥ 70 | **Không** ghi `b` / `fpbs` |
 | Site có `networkSharing = false` | Không ghi `xs:*`, không nhận `xshop.*` |
 | Redis lỗi | Không có `xshop.*`, vẫn `204` |
-| Không bật `crossSite` (site tự host) | Không thu `fpc`, không có `xshop.*` |
+| Không bật `crossSite` (site đơn lẻ) | Không thu `fpc`, không có `xshop.*` |
 | Thu fingerprint trên máy Android tầm trung | ≤ 50 ms CPU |

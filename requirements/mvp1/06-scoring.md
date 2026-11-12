@@ -31,7 +31,7 @@ Mỗi tín hiệu thuộc một trong hai nhóm (cột "Nhóm" ở bảng dướ
 | **trực tiếp** | Bằng chứng trình duyệt bị điều khiển, request bị giả / sửa, hành vi máy, dính bẫy của chính session, tốc độ bất thường | Hiếm |
 | **môi trường** | Đặc điểm của máy / mạng: máy ảo, không GPU, VPN, IP dùng chung, DevTools đang mở | VDI doanh nghiệp: `ip.datacenter` + `client.headless-renderer` = 80. Dev mở DevTools trên VPN: `client.cdp` + `ip.datacenter` = 100 |
 
-**Quy tắc:** muốn thành `bot` thì `directScore ≥ 40` (tuỳ chọn `thresholds.direct`) **và** bằng chứng trực tiếp phải đến từ **≥ 2 họ** khác nhau (tuỳ chọn `thresholds.directFamilies`, mặc định 2) **hoặc** từ một tín hiệu trực tiếp có trọng số ≥ 70. Tín hiệu không nằm trong bảng họ là một họ riêng. Hệ quả: tín hiệu môi trường chỉ góp vào `score`, không bao giờ là thứ "mở khoá" `bot` — một tín hiệu trực tiếp 40–60 cộng VPN / VDI / DevTools vẫn chỉ là `suspicious`. Ví dụ (MVP2): khách dùng VPN mua nhanh bằng Shop Pay có `ip.datacenter` 40 + `client.tz-mismatch` 20 + `commerce.checkout-fast` 30 = 90, `directScore` = 30 → `suspicious`; khách mobile trên VPN vào một trang mà theme tự gọi `el.click()` có `ip.datacenter` 40 + `behavior.click-without-pointer` 50 = 90, một họ trực tiếp → `suspicious`. Một luật này thay cho mọi "trần" riêng theo nhóm, và áp cho cả tín hiệu của MVP2–3.
+**Quy tắc:** muốn thành `bot` thì `directScore ≥ 40` (tuỳ chọn `thresholds.direct`) **và** bằng chứng trực tiếp phải đến từ **≥ 2 họ** khác nhau (tuỳ chọn `thresholds.directFamilies`, mặc định 2) **hoặc** từ một tín hiệu trực tiếp có trọng số ≥ 70. Tín hiệu không nằm trong bảng họ là một họ riêng. Hệ quả: tín hiệu môi trường chỉ góp vào `score`, không bao giờ là thứ "mở khoá" `bot` — một tín hiệu trực tiếp 40–60 cộng VPN / VDI / DevTools vẫn chỉ là `suspicious`. Ví dụ (MVP2): người dùng VPN có beacon bị proxy xoá `Accept-Language` có `ip.datacenter` 40 + `client.tz-mismatch` 20 + `header.no-accept-language` 30 = 90, `directScore` = 30 → `suspicious`; khách mobile trên VPN vào một trang mà theme tự gọi `el.click()` có `ip.datacenter` 40 + `behavior.click-without-pointer` 50 = 90, một họ trực tiếp → `suspicious`. Một luật này thay cho mọi "trần" riêng theo nhóm, và áp cho cả tín hiệu của MVP2–3.
 
 Cái giá chấp nhận: bot stealth chỉ để lại **một** dấu vết trực tiếp dưới 70 (ví dụ `client.cdp` + `click-without-pointer`) là `suspicious`, không phải `bot`. Bù lại bằng tín hiệu thứ hai (`no-leave`, `single-page-sessions`, C5b ở MVP3) chứ không hạ ngưỡng.
 
@@ -43,13 +43,12 @@ Vài tín hiệu khác nhau thật ra sinh ra từ **một** sự việc; cộng
 |---|---|---|
 | `ua` | `client.ua-mismatch`, `client.platform-mismatch`, `client.uach-mismatch`, `header.ch-mismatch`, `header.ch-on-non-chromium` | UA bị sửa. Extension đổi UA của dev / tester sinh ra 2–3 tín hiệu này cùng lúc |
 | `pageviews` | `rate.pageviews-high`, `rate.pageviews-very-high` | Cùng một session lướt nhanh; vượt ngưỡng sau thay ngưỡng trước |
-| `buy-speed` (MVP2) | `commerce.atc-fast`, `commerce.checkout-fast` | Khách mua nhanh |
 | `tz` (MVP2) | `client.tz-utc`, `client.tz-mismatch` | Máy để múi giờ khác nơi truy cập |
-| `payment` (MVP2) | `commerce.payment-attempts`, `commerce.payment-attempts-high` | Cùng một đợt gửi thanh toán |
 | `ml` (MVP3) | `ml.high`, `ml.very-high` | Cùng một dự đoán của mô hình |
 
 - Không gộp các tín hiệu header thiếu (`header.no-*`): mỗi header thiếu là một bằng chứng độc lập rằng request không do trình duyệt gửi.
 - Tín hiệu mới cùng nguồn với một họ đã có thì đưa vào họ đó.
+- Tín hiệu riêng của bên dùng (MVP2, `extraSignals`) tự khai họ của mình ([../mvp2/08 §2](../mvp2/08-scoring.md#2-quy-tắc-mới)).
 
 ## Bảng tín hiệu
 
@@ -102,7 +101,7 @@ Vài tín hiệu khác nhau thật ra sinh ra từ **một** sự việc; cộng
 - **100:** gần như chắc chắn — một mình đủ thành `bot`.
 - **70–99:** rất mạnh, ngoại lệ hiếm — một mình vẫn thành `bot`.
 - **Dưới 70:** một mình chỉ ra `suspicious`; cần thêm một tín hiệu **trực tiếp thuộc họ khác** — tín hiệu môi trường không đủ. Đây là tầng chống gắn nhầm người thật (DevTools mở, extension sửa UA, máy ảo không GPU, VPN…).
-- **Tín hiệu trực tiếp 30** (`header.no-accept-*`, `commerce.checkout-fast`): đi cùng tín hiệu môi trường không đủ thành `bot`; cần thêm tín hiệu trực tiếp khác.
+- **Tín hiệu trực tiếp 30** (`header.no-accept-*`): đi cùng tín hiệu môi trường không đủ thành `bot`; cần thêm tín hiệu trực tiếp khác.
 
 ## Phân loại `type`
 
@@ -118,13 +117,13 @@ Xét theo thứ tự, dừng ở dòng đầu tiên khớp:
 
 Ngưỡng 70 / 40 là tuỳ chọn `thresholds`, hiệu chỉnh sau giai đoạn chạy thử.
 
-| `type` | Ý nghĩa | Cờ rủi ro đơn hàng — gợi ý, app Shopify làm đúng như vậy ([../shopify/mvp1-merchant-output.md](../shopify/mvp1-merchant-output.md)) |
+| `type` | Ý nghĩa | Gợi ý cho bên dùng khi gắn cờ đơn hàng / form |
 |---|---|---|
-| `human` | Người thật | Không tạo |
-| `suspicious` | Đáng ngờ | MVP1: không tạo, chỉ hiện ở dashboard. MVP2 bật `MEDIUM` khi đo được tỷ lệ gắn nhầm ([../shopify/mvp2-commerce-signals](../shopify/mvp2-commerce-signals.md)) |
-| `declared-bot` | Bot tự khai (công cụ SEO, preview link, AI crawler chưa xác thực…) | Không tạo (bot tự khai không đặt hàng) |
-| `good-bot` | Bot đã xác thực (công cụ tìm kiếm; MVP2 thêm AI crawler) | Không tạo |
-| `bot` | Bot | `HIGH` |
+| `human` | Người thật | Không gắn cờ |
+| `suspicious` | Đáng ngờ | Không gắn cờ, chỉ theo dõi. Chỉ nâng thành cờ mức trung bình khi đã đo được tỷ lệ gắn nhầm trên dữ liệu thật |
+| `declared-bot` | Bot tự khai (công cụ SEO, preview link, AI crawler chưa xác thực…) | Không gắn cờ (bot tự khai không đặt hàng) |
+| `good-bot` | Bot đã xác thực (công cụ tìm kiếm; MVP2 thêm AI crawler) | Không gắn cờ |
+| `bot` | Bot | Gắn cờ mức cao |
 
 ## Ví dụ
 

@@ -9,8 +9,8 @@ Luật bắt từng dấu hiệu rõ ràng. Mô hình bắt **tổ hợp nhiều
 | Phần | Nằm ở |
 |---|---|
 | `toVector`, `FEATURE_NAMES`, `FEATURE_VERSION`, `predict` (§2, §4) | `bot-server` |
-| Mô hình mặc định | Kèm trong `bot-server`, train từ dữ liệu app Shopify. Bên dùng ghi đè bằng option `mlModel` (object JSON của §3) |
-| Export dataset, train Python, model card (§1, §3) | Nội bộ, chạy trên dữ liệu `features` + `labels` của app Shopify; không phát hành trong package |
+| Mô hình mặc định | Kèm trong `bot-server`, train từ dữ liệu `express-demo` và site pilot. Bên dùng ghi đè bằng option `mlModel` (object JSON của §3) |
+| Export dataset, train Python, model card (§1, §3) | Nội bộ, chạy trên dữ liệu `features` + `labels` của `express-demo` và site pilot; không phát hành trong package |
 
 ## 0. Hiệu chỉnh trọng số luật trước
 
@@ -32,11 +32,11 @@ Việc này rẻ, giải thích được, và thường lấy được phần l�
 | Không dùng | `fraud`, session không nhãn | — |
 
 - Nhân thêm `1 / sampleRate` để bù cho việc lấy mẫu session `human` ở MVP2.
-- **Chống đầu độc nhãn `merchant`:** mỗi site (shop) đóng góp tối đa 5% số nhãn `merchant` của tập train.
+- **Chống đầu độc nhãn `merchant`:** mỗi site đóng góp tối đa 5% số nhãn `merchant` của tập train.
 
 ### Đầu vào: giá trị thô, không phải tín hiệu
 
-Đầu vào là các **giá trị thô** (giá trị client, bộ đếm hành vi, `bx`, bitmap header, `asnKind`, chênh lệch timezone, bộ đếm commerce (chỉ có ở Shopify, site khác để `NaN`), họ trình duyệt / hệ điều hành / mobile), **không** phải id tín hiệu của luật.
+Đầu vào là các **giá trị thô** (giá trị client, bộ đếm hành vi, `bx`, bitmap header, `asnKind`, chênh lệch timezone, họ trình duyệt / hệ điều hành / mobile), **không** phải id tín hiệu của luật.
 
 - Lý do: nhãn `honeypot` sinh ra từ luật. Nếu cho `honeypot.link` vào làm đầu vào thì mô hình chỉ học lại luật (rò rỉ nhãn).
 - Không dùng `xshop.*` và `ml.*` làm đầu vào (tín hiệu dẫn xuất, [06 §2](06-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất)).
@@ -81,7 +81,7 @@ Thư mục `ml/` (Python, chạy offline, không deploy).
 
 1. **Shadow 4 tuần:** tính và lưu `p`, trọng số `ml.*` = 0.
 2. So sánh trong shadow:
-   - FPR thực tế trên đơn có nhãn `merchant` `human` (app Shopify): `ml.very-high` ≤ 0,1%.
+   - FPR thực tế trên đơn có nhãn `merchant` `human`: `ml.very-high` ≤ 0,1%.
    - Lợi ích: ≥ 30% session `synthetic` stealth mà luật bỏ sót đạt `ml.high`.
    - FPR theo từng nhóm trình duyệt đạt điều kiện §3.
 3. Đạt → bật `ml.high` (40). Sau 4 tuần không tăng tỷ lệ "Không phải bot" → bật `ml.very-high` (70).
@@ -90,7 +90,7 @@ Thư mục `ml/` (Python, chạy offline, không deploy).
 ## 6. Vòng đời
 
 - Train lại hằng tháng bằng cùng pipeline; mỗi lần phát hành vẫn qua 1 tuần shadow (chạy song song bản cũ, so sánh `p`).
-- Theo dõi hằng tuần (thêm vào `scripts/weekly-metrics.js` của app Shopify): phân bố `p` theo nhóm trình duyệt; tỷ lệ `ml.high` trên `human` có tương tác thật. Tỷ lệ tăng gấp đôi so với tuần phát hành → rollback và điều tra.
+- Theo dõi hằng tuần (thêm vào script số liệu hằng tuần, [MVP2 06 §4](../mvp2/06-labels-and-data.md#4-số-liệu-nội-bộ)): phân bố `p` theo nhóm trình duyệt; tỷ lệ `ml.high` trên `human` có tương tác thật. Tỷ lệ tăng gấp đôi so với tuần phát hành → rollback và điều tra.
 - Câu mô tả cho chủ website: chung chung ("Mô hình đánh giá tổng thể hành vi bất thường"). Không giải thích từng đặc trưng.
 
 ## Test case

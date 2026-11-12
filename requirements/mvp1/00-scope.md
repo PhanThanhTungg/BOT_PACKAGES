@@ -1,10 +1,10 @@
 # MVP1 — Phạm vi & kiến trúc
 
-> Tài liệu mô tả cách triển khai, chưa có code. Các file 01–06 đi vào chi tiết từng phần. API của package: [../packages.md](../packages.md). Danh sách kỹ thuật: [../overview.md](../overview.md). Phần riêng của app Shopify: [../shopify/00-integration.md](../shopify/00-integration.md).
+> Tài liệu mô tả cách triển khai, chưa có code. Các file 01–06 đi vào chi tiết từng phần. API của package: [../packages.md](../packages.md). Danh sách kỹ thuật: [../overview.md](../overview.md). Tích hợp Shopify triển khai sau, đặc tả riêng ở [../shopify/](../shopify/01-roadmap.md); không thuộc phạm vi và DoD của MVP này.
 
 ## 1. Mục tiêu
 
-Hai package `@tung/bot-client` và `@tung/bot-server` phát hiện bot truy cập **một website bất kỳ** và trả nhãn cho chủ website — chưa chặn. App Shopify là bên dùng đầu tiên.
+Hai package `@tung/bot-client` và `@tung/bot-server` phát hiện bot truy cập **một website bất kỳ** và trả nhãn cho chủ website — chưa chặn.
 
 MVP1 coi là thành công khi:
 
@@ -12,7 +12,6 @@ MVP1 coi là thành công khi:
 - Bắt được (`bot`): Selenium / Puppeteer / Playwright mặc định, bot giả Googlebot, crawler đi theo link (kể cả không chạy JS), bot chạy JS với tần suất cao. Bản stealth (`puppeteer-extra-plugin-stealth`): mục tiêu tối thiểu `suspicious`; `rebrowser-patches`, `patchright` và các công cụ chống phát hiện khác thì ghi lại kết quả thực tế, chưa đặt mục tiêu.
 - Trình duyệt thật phổ biến **không** bị gắn `bot` (ma trận ở mục 9).
 - Script không làm chậm website đo được.
-- (Shopify) Merchant cài app, thấy dashboard; đơn hàng từ session `bot` có cờ rủi ro ([../shopify/mvp1-merchant-output.md](../shopify/mvp1-merchant-output.md)).
 
 ## 2. Phạm vi
 
@@ -24,9 +23,8 @@ MVP1 coi là thành công khi:
 | Tín hiệu phía server: UA, header, xác thực DNS, tần suất | server | [04-server-signals.md](04-server-signals.md) |
 | Link bẫy | client + server | [05-honeypot.md](05-honeypot.md) |
 | Chấm điểm & phân loại theo session | server | [06-scoring.md](06-scoring.md) |
-| App Shopify: app embed, app proxy, dashboard, cờ đơn hàng, GDPR | — | [../shopify/](../shopify/00-integration.md) |
 
-**Ngoài phạm vi:** chặn bot dưới mọi hình thức (middleware chặn → MVP2), uy tín IP / ASN, fingerprint xuyên site, adapter cho framework khác Express, Redis.
+**Ngoài phạm vi:** tích hợp nền tảng cụ thể (Shopify triển khai sau: [../shopify/](../shopify/01-roadmap.md)); chặn bot dưới mọi hình thức (middleware chặn → MVP2), uy tín IP / ASN, fingerprint xuyên site, adapter cho framework khác Express, Redis.
 
 ## 3. Kiến trúc
 
@@ -42,7 +40,7 @@ Trình duyệt
                                                             └─ getVerdict(sessionId | visitorId) ──► đơn hàng, form… của bên dùng
 ```
 
-**Quyết định: beacon gửi thẳng tới `bot-server`, không qua proxy trung gian nào làm mất header.** Server phải thấy header gốc và IP thật thì các luật ở 04 mới chạy. Website tự host thường mount endpoint cùng domain (không cần CORS); app Shopify nhận beacon cross-origin (cần CORS).
+**Quyết định: beacon gửi thẳng tới `bot-server`, không qua proxy trung gian nào làm mất header.** Server phải thấy header gốc và IP thật thì các luật ở 04 mới chạy. Thường mount endpoint cùng domain (không cần CORS); `bot-server` đặt ở domain khác thì nhận beacon cross-origin (cần CORS).
 
 ## 4. Ranh giới package
 
@@ -53,7 +51,7 @@ Trình duyệt
 | Cờ tạm trong RAM (bộ đếm, cờ bẫy, cache DNS) | Store lưu session (interface 4 hàm, ghi nguyên tử, [../packages.md §5](../packages.md#store)) |
 | Gọi hook khi session đổi nhãn / có lượt vào bẫy | Thống kê, dashboard, cờ đơn hàng, GDPR |
 
-Package không import gì từ `@shopify/*` và không biết DB nào.
+Package không import SDK của nền tảng nào (`@shopify/*`…) và không biết DB nào.
 
 ## 5. Luồng chính
 
@@ -68,7 +66,7 @@ Package không import gì từ `@shopify/*` và không biết DB nào.
 
 **Package không sở hữu DB.** Package chỉ định nghĩa object `Session` ([../packages.md §5](../packages.md#session)) và gọi store do bên dùng truyền vào. `memoryStore()` có sẵn cho dev / site nhỏ.
 
-Gợi ý cho bên dùng lưu bền (app Shopify làm đúng như vậy bằng MongoDB):
+Gợi ý cho bên dùng lưu bền:
 
 | Dữ liệu | Nguồn | Giữ trong |
 |---|---|---|
@@ -89,7 +87,7 @@ Cờ tạm để trong RAM của process. Dùng thư viện, không tự viết 
 |---|---|
 | Client | ≤ 10 KB gzip, nạp `defer`, thu tín hiệu lúc trình duyệt rảnh, mọi lỗi bị nuốt im lặng. Không đổi DOM nhìn thấy được, không ảnh hưởng Core Web Vitals. Build ESM + IIFE |
 | Server | Trả `204` ngay, xử lý sau trong process qua hàng đợi có giới hạn (`maxQueue`, đầy thì bỏ beacon mới). p95 < 20 ms cho response. **Độ trễ verdict** (nhận beacon → `getVerdict` thấy kết quả) p95 < 2 giây, cộng khoảng gom lô nếu store ghi theo lô; `middleware()` (MVP2) và cờ đơn hàng phụ thuộc con số này. `collect()` không bao giờ throw ra ngoài |
-| Lưu lượng | Mỗi page view ~2 beacon. App Shopify nhận beacon của **mọi shop** → store của app phải ghi lô, index đúng, TTL |
+| Lưu lượng | Mỗi page view ~2 beacon. Bên dùng vận hành nhiều site nhận beacon của **mọi site** → store phải ghi lô, index đúng, TTL |
 | Runtime | Node ≥ 22. Adapter Express 5 |
 | Phụ thuộc server | `isbot`, `rate-limiter-flexible`, `lru-cache`, `ajv`. Không dùng `ua-parser-js` 2.x (AGPL-3.0) |
 | Phụ thuộc client | Không có, trừ BotD nếu vừa ngân sách ([02](02-client-signals.md#dùng-botd-hay-tự-viết)) |
@@ -119,24 +117,21 @@ examples/
 test/
 ```
 
-App Shopify ở repo riêng hoặc `apps/shopify/`, cài hai package như mọi bên dùng khác ([../shopify/00-integration.md](../shopify/00-integration.md)).
-
 ## 9. Kiểm thử & Definition of Done
 
 - **Unit test** (`node:test`): từng tín hiệu server, chấm điểm, validate payload, `memoryStore`.
-- **Script trên trình duyệt thật**, chạy trên **`express-demo`** và trên **dev store Shopify** (theme Dawn và ≥ 2 theme phổ biến khác — theme hay tự bắn event giả). Phải ra `human`: Chrome, Edge, Firefox, Safari desktop; **Cốc Cốc**, Samsung Internet, Opera, Brave; Chrome Android; Safari iOS; Chrome iOS; in-app browser Facebook / Instagram / Zalo; Chrome bật "tải PDF thay vì mở"; **screen reader** NVDA (Windows, browse mode) và VoiceOver (iOS) đi ≥ 3 trang; site có app / thư viện tự `dispatchEvent` (app "trì hoãn JS tới khi có tương tác", accessibility overlay) — chọn 1–2 app phổ biến trên Shopify. Chrome có DevTools mở, trình duyệt có extension đổi UA: `suspicious` hoặc `human`, không được là `bot`.
-- **Ma trận bot** (chạy script tự động trên cả hai môi trường). Phải ra `bot`: Puppeteer và Playwright mặc định; Selenium + ChromeDriver; Puppeteer + `puppeteer-extra-plugin-stealth`, Playwright + `rebrowser-patches`, `patchright` (ba loại này ghi lại kết quả thực tế — mục tiêu là `bot` hoặc `suspicious`); `curl` vào link bẫy; UA Googlebot từ máy thường. Ghi lại kết quả thực tế (chưa đặt mục tiêu): `nodriver`, SeleniumBase UC, `undetected-chromedriver`, Camoufox, AI agent (Browser Use), anti-detect browser nếu có tài khoản thử. Bot đóng trang < 1 giây sau khi tải: vẫn có beacon. Bot chặn script / chặn `<endpoint>`: không có session — giới hạn của MVP1 (chỉ link bẫy còn thấy), MVP2 xử lý ở `middleware()` bằng `type: 'unknown'`.
+- **Script trên trình duyệt thật**, chạy trên **`express-demo`** ở hai cấu hình endpoint: cùng domain và khác domain (CORS). Phải ra `human`: Chrome, Edge, Firefox, Safari desktop; **Cốc Cốc**, Samsung Internet, Opera, Brave; Chrome Android; Safari iOS; Chrome iOS; in-app browser Facebook / Instagram / Zalo; Chrome bật "tải PDF thay vì mở"; **screen reader** NVDA (Windows, browse mode) và VoiceOver (iOS) đi ≥ 3 trang; site có app / thư viện tự `dispatchEvent` (app "trì hoãn JS tới khi có tương tác", accessibility overlay) — dựng 1–2 trang demo có thư viện loại này. Chrome có DevTools mở, trình duyệt có extension đổi UA: `suspicious` hoặc `human`, không được là `bot`.
+- **Ma trận bot** (chạy script tự động trên `express-demo`). Phải ra `bot`: Puppeteer và Playwright mặc định; Selenium + ChromeDriver; Puppeteer + `puppeteer-extra-plugin-stealth`, Playwright + `rebrowser-patches`, `patchright` (ba loại này ghi lại kết quả thực tế — mục tiêu là `bot` hoặc `suspicious`); `curl` vào link bẫy; UA Googlebot từ máy thường. Ghi lại kết quả thực tế (chưa đặt mục tiêu): `nodriver`, SeleniumBase UC, `undetected-chromedriver`, Camoufox, AI agent (Browser Use), anti-detect browser nếu có tài khoản thử. Bot đóng trang < 1 giây sau khi tải: vẫn có beacon. Bot chặn script / chặn `<endpoint>`: không có session — giới hạn của MVP1 (chỉ link bẫy còn thấy), MVP2 xử lý ở `middleware()` bằng `type: 'unknown'`.
 - **Đo hiệu năng:** Lighthouse trang chủ khi bật và tắt client, chênh lệch không đáng kể.
-- **Chạy thử trước khi gắn cờ thật:** ≥ 2 tuần trên site / shop pilot, chỉ tính và lưu nhãn, không ghi cờ lên đơn. **Chỉ số báo động gắn nhầm** (không cần nhãn): trong các session có tương tác trusted (`mousemove` / `touchstart` / `wheel` / `keydown`), tỷ lệ thành `bot` mà không có tín hiệu trọng số 100 nào. Vượt 0,1% thì chưa bật cờ, xem lại luật.
+- **Chạy thử trước khi gắn cờ thật:** ≥ 2 tuần trên site pilot, chỉ tính và lưu nhãn, bên dùng chưa hành động theo nhãn (chưa gắn cờ đơn / form). **Chỉ số báo động gắn nhầm** (không cần nhãn): trong các session có tương tác trusted (`mousemove` / `touchstart` / `wheel` / `keydown`), tỷ lệ thành `bot` mà không có tín hiệu trọng số 100 nào. Vượt 0,1% thì chưa bật cờ, xem lại luật.
 
 **Definition of Done**
 
 - [ ] `express-demo`: cài 2 package từ registry private, mount 2 route, beacon về đều, `getVerdict()` trả nhãn đúng.
-- [ ] Hai ma trận trên đạt ở cả `express-demo` lẫn dev store.
-- [ ] Package server không import `@shopify/*`; kiểm bằng test hoặc lint.
+- [ ] Hai ma trận trên đạt trên `express-demo`.
+- [ ] Hai package không import SDK của nền tảng nào (`@shopify/*`…); kiểm bằng test hoặc lint.
 - [ ] Client ≤ 10 KB gzip, có cả bản ESM lẫn IIFE.
-- [ ] Chạy thử ≥ 2 tuần trên site / shop pilot; chỉ số báo động gắn nhầm ≤ 0,1%.
-- [ ] (Shopify) DoD riêng ở [../shopify/mvp1-merchant-output.md](../shopify/mvp1-merchant-output.md).
+- [ ] Chạy thử ≥ 2 tuần trên site pilot; chỉ số báo động gắn nhầm ≤ 0,1%.
 
 ## 10. Quyết định đã chốt trong tài liệu này
 
@@ -149,7 +144,7 @@ App Shopify ở repo riêng hoặc `apps/shopify/`, cài hai package như mọi 
 - Muốn thành `bot` thì tổng trọng số tín hiệu trực tiếp phải ≥ 40 **và** đến từ ≥ 2 họ trực tiếp (hoặc một tín hiệu trực tiếp ≥ 70); tín hiệu môi trường / mạng không bao giờ là thứ mở khoá `bot` ([06](06-scoring.md#nhóm-tín-hiệu)). Tín hiệu cùng một sự việc (họ) chỉ tính tín hiệu nặng nhất ([06](06-scoring.md#họ-tín-hiệu)).
 - `behavior.no-leave` chỉ xét khi beacon `load` cuối đã cũ ≥ 60 giây, vì Ctrl+click sao chép `sessionStorage` sang tab mới ([02](02-client-signals.md#c5--tóm-tắt-hành-vi-beacon-leave)).
 - Store ghi nguyên tử ngay từ MVP1: một interface cho cả một lẫn nhiều instance.
-- Cờ đơn hàng ở MVP1 chỉ cho `bot` (`HIGH`); `suspicious` chỉ hiện ở dashboard.
+- Gợi ý cho bên dùng ở MVP1: chỉ gắn cờ đơn / form cho `bot`; `suspicious` chỉ để theo dõi ([06](06-scoring.md#phân-loại-type)).
 
 ## 11. Còn để ngỏ
 

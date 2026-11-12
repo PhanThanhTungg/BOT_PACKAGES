@@ -1,17 +1,17 @@
 # Packages — `bot-client` & `bot-server`
 
-> Đặc tả API công khai của hai package. Kỹ thuật phát hiện chi tiết nằm ở [mvp1/](mvp1/00-scope.md), [mvp2/](mvp2/00-scope.md), [mvp3/](mvp3/00-scope.md). Cách app Shopify dùng hai package này: [shopify/00-integration.md](shopify/00-integration.md).
+> Đặc tả API công khai của hai package. Kỹ thuật phát hiện chi tiết nằm ở [mvp1/](mvp1/00-scope.md), [mvp2/](mvp2/00-scope.md), [mvp3/](mvp3/00-scope.md). Tích hợp Shopify (triển khai sau): [shopify/](shopify/01-roadmap.md).
 
 ## 1. Mục đích
 
-Hai package npm cho **mọi website**, không riêng Shopify:
+Hai package npm cho **mọi website**:
 
 | Package | Chạy ở | Làm gì |
 |---|---|---|
 | `@tung/bot-client` | Trình duyệt | Thu tín hiệu client, sinh ID, gửi beacon về backend của site, chèn link bẫy |
 | `@tung/bot-server` | Backend Node của site | Nhận beacon, chạy tín hiệu server, chấm điểm session, trả nhãn bot |
 
-App Shopify là **một bên dùng** hai package này, không phải nơi chứa logic phát hiện.
+Mọi nền tảng (Shopify, WooCommerce…) chỉ là **bên dùng** hai package này; logic phát hiện không nằm trong lớp tích hợp.
 
 ## 2. Mô hình triển khai: tự host
 
@@ -102,7 +102,7 @@ await bot.getVerdict({ siteId, sessionId })         // hoặc { siteId, visitorI
 await bot.checkRequest({ siteId, ip, ua, headers, signals })  // không trạng thái → { type, score, reasons }
 ```
 
-`checkRequest` chạy luật UA, xác thực bot tốt (MVP1), luật header khi có `headers`, uy tín IP khi có GeoIP (MVP2) trên **một request / một đơn**, cộng thêm `signals` bên dùng truyền vào, rồi phân loại như [mvp1/06](mvp1/06-scoring.md). Không đọc / ghi store. `signals` là chỗ nạp dữ liệu mà package cố ý không làm: site đứng sau Cloudflare đưa `cf-bot-score` / JA4 vào đây theo trọng số tự chọn (README có ví dụ), thay cho A4 / A10 ở [overview](overview.md#4-các-kỹ-thuật-và-chỗ-chạy). Dùng khi không có session: đơn hàng không gắn được session (app Shopify dùng `browser_ip` / `client_details` của đơn), và là bước 1 của `middleware()` (MVP2).
+`checkRequest` chạy luật UA, xác thực bot tốt (MVP1), luật header khi có `headers`, uy tín IP khi có GeoIP (MVP2) trên **một request / một đơn**, cộng thêm `signals` bên dùng truyền vào, rồi phân loại như [mvp1/06](mvp1/06-scoring.md). Không đọc / ghi store. `signals` là chỗ nạp dữ liệu mà package cố ý không làm: site đứng sau Cloudflare đưa `cf-bot-score` / JA4 vào đây với id, trọng số, nhóm khai trong `extraSignals` (MVP2; README có ví dụ), thay cho A4 / A10 ở [overview](overview.md#4-các-kỹ-thuật-và-chỗ-chạy). Dùng khi không có session: đơn hàng không gắn được session (bên dùng truyền IP / UA đã lưu cùng đơn), và là bước 1 của `middleware()` (MVP2).
 
 ### Adapter Express
 
@@ -170,7 +170,7 @@ MVP2–3 thêm trường: `asn`, `asns`, `asnOrg`, `country`, `tz`, `headerSig`,
 | `apiRateLimit` | MVP2 | Ngưỡng `api.burst` của `middleware()`: object `{ session, ip }` hoặc hàm `(req) => ({ session, ip }) \| null` theo route; mặc định 120 / phút / route / session, 600 / phút / route / IP; `null` = không đếm route đó | [mvp2/00](mvp2/00-scope.md#botmiddleware) |
 | `bot.middleware({ html: true })` | MVP2 | Gắn lên route HTML của site tự host: đếm trang tải mà không có beacon theo IP + UA, báo qua `onNoScriptTraffic`, không chặn | [mvp2/00](mvp2/00-scope.md#middleware-trên-route-html) |
 | `lists: { tor, botRanges } \| false` | MVP2 | URL danh sách Tor / dải IP bot mà `bot-server` tự tải; `false` tắt mọi lượt gọi mạng ra ngoài (môi trường chặn egress), chỉ dùng file trong `cacheDir` | [mvp2/01](mvp2/01-ip-reputation.md) |
-| `bot.addSignals({ siteId, sessionId, signals })` | MVP2 | Bên dùng nạp tín hiệu tự tính từ nguồn ngoài package (app Shopify dùng cho `commerce.*` từ web pixel), chấm lại điểm như beacon | [mvp2/08](mvp2/08-scoring.md), [shopify/mvp2-commerce-signals](shopify/mvp2-commerce-signals.md) |
+| `bot.addSignals({ siteId, sessionId, signals })`, `extraSignals` | MVP2 | Bên dùng nạp tín hiệu tự tính từ nguồn ngoài package (`signals`: mảng id), chấm lại điểm như beacon. Mỗi id khai trước trong option `extraSignals: { [id]: { weight, group: 'direct' \| 'env', family? } }`; package không chứa tín hiệu riêng của nền tảng nào | [mvp2/08 §2](mvp2/08-scoring.md#2-quy-tắc-mới) |
 | Client `bot.protectForms(selector, { mode })` | MVP2 | Bẫy trong form | [mvp2/04](mvp2/04-form-honeypot.md) |
 | `geoip: { asnPath, countryPath }`, `cacheDir` | MVP2 | File GeoLite2 do bên dùng tải; thư mục cache danh sách Tor và dải IP bot công bố | [mvp2/01](mvp2/01-ip-reputation.md) |
 | `redis` | MVP2 | Bộ đếm và cờ dùng chung giữa nhiều instance; `ioredis` là peer dependency tuỳ chọn | [mvp2/07](mvp2/07-infra-scale.md) |
@@ -190,8 +190,8 @@ MVP2–3 thêm trường: `asn`, `asns`, `asnOrg`, `country`, `tz`, `headerSig`,
 
 | Giai đoạn | Thêm vào package |
 |---|---|
-| MVP1 | Client ([mvp1/01](mvp1/01-storefront-script.md), [02](mvp1/02-client-signals.md)), server lõi + adapter Express + `memoryStore` ([03](mvp1/03-ingest-api.md)–[06](mvp1/06-scoring.md)), site demo không phải Shopify |
-| MVP2 | `bot.middleware()` + `bot.headers()` + option `cookie`: middleware gắn `req.bot` cho mọi request API của site, kể cả khi không có session, để site **chặn** ở login / đăng ký / thêm giỏ · gắn session với UA / ASN ([mvp2/02](mvp2/02-anti-forgery.md)) · Redis ([mvp2/07](mvp2/07-infra-scale.md)) · `protectForms()` ([mvp2/04](mvp2/04-form-honeypot.md)) · GeoIP, dải IP bot công bố ([mvp2/01](mvp2/01-ip-reputation.md)) · `addSignals()` · `toFeatures()` ([mvp2/06](mvp2/06-labels-and-data.md)) |
+| MVP1 | Client ([mvp1/01](mvp1/01-storefront-script.md), [02](mvp1/02-client-signals.md)), server lõi + adapter Express + `memoryStore` ([03](mvp1/03-ingest-api.md)–[06](mvp1/06-scoring.md)), site demo `express-demo` |
+| MVP2 | `bot.middleware()` + `bot.headers()` + option `cookie`: middleware gắn `req.bot` cho mọi request API của site, kể cả khi không có session, để site **chặn** ở login / đăng ký / thêm giỏ · gắn session với UA / ASN ([mvp2/02](mvp2/02-anti-forgery.md)) · Redis ([mvp2/07](mvp2/07-infra-scale.md)) · `protectForms()` ([mvp2/04](mvp2/04-form-honeypot.md)) · GeoIP, dải IP bot công bố ([mvp2/01](mvp2/01-ip-reputation.md)) · `addSignals()` + `extraSignals` · `toFeatures()` ([mvp2/06](mvp2/06-labels-and-data.md)) |
 | MVP3 | Fingerprint, hành vi chi tiết, mô hình ML ([mvp3/](mvp3/00-scope.md)) |
 
 ## 8. Ngoài package
@@ -201,7 +201,7 @@ Bên dùng tự làm, package chỉ cung cấp hook và `getVerdict()`:
 - DB, schema, thống kê theo ngày, dashboard.
 - Gắn cờ đơn hàng, chặn request, quy trình xử lý bot.
 - Quản lý nhiều site (`siteId`, danh sách domain), quyền riêng tư / GDPR.
-- Mọi thứ riêng của Shopify: [shopify/](shopify/00-integration.md).
+- Tích hợp nền tảng cụ thể. Shopify (triển khai sau): [shopify/](shopify/01-roadmap.md).
 
 ## 9. Cấu trúc repo
 
@@ -210,7 +210,7 @@ packages/
   bot-client/        src/, dist/ (esm + iife)
   bot-server/        src/ (core, signals/, scoring, schema, store/memory, express)
 examples/
-  express-demo/      site demo HTML + Express, dùng cho ma trận test không phải Shopify
+  express-demo/      site demo HTML + Express, dùng cho ma trận test
 ```
 
-Dùng npm workspaces. Build client bằng `esbuild`. App Shopify nằm ở repo riêng hoặc `apps/shopify/`, cài hai package như mọi bên dùng khác.
+Dùng npm workspaces. Build client bằng `esbuild`. Lớp tích hợp nền tảng (app Shopify…) nằm ở repo riêng, cài hai package như mọi bên dùng khác.

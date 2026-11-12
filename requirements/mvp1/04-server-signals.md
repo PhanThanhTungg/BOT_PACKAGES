@@ -47,7 +47,7 @@ Cách triển khai:
 - Tách UA bằng regex: `Chrome/(\d+)`, `Firefox/(\d+)`; nền tảng `Windows NT` / `Macintosh` / `Android` (xét trước Linux) / `CrOS` / `Linux`; mobile = có `Mobile`.
 - Tách `sec-ch-ua` bằng `"([^"]+)";v="(\d+)"`, bỏ brand rác bắt đầu bằng `Not`, lấy version của `Chromium` (hoặc `Google Chrome` / `Microsoft Edge`).
 - **Ngoại lệ** — không áp `no-client-hints` và `no-sec-fetch`: UA iOS (`CriOS`, `EdgiOS`, `FxiOS`), Android WebView (`; wv)`). Chrome Android ở chế độ "trang web cho máy tính" (UA `Linux`, platform `"Android"`) coi như khớp nền tảng.
-- Header cross-origin của Client Hints có thể bị chính sách quyền (`Permissions-Policy`) của site / theme chặn → **xác nhận bằng fixture header thật thu từ beacon trên `express-demo` (cùng domain) và dev store Shopify (cross-origin)** trước khi bật luật; nếu không ổn định thì đặt trọng số 0. Áp cùng cách cho **mọi** luật header, nhất là `no-accept-encoding`: một số CDN / proxy xoá hoặc chuẩn hoá `Accept-Encoding` khi chuyển tiếp — fixture phải thu **sau** lớp CDN của bên dùng, lệch thì trọng số 0.
+- Header cross-origin của Client Hints có thể bị chính sách quyền (`Permissions-Policy`) của site / theme chặn → **xác nhận bằng fixture header thật thu từ beacon trên `express-demo` ở cả hai cấu hình: cùng domain và cross-origin** trước khi bật luật; nếu không ổn định thì đặt trọng số 0. Áp cùng cách cho **mọi** luật header, nhất là `no-accept-encoding`: một số CDN / proxy xoá hoặc chuẩn hoá `Accept-Encoding` khi chuyển tiếp — fixture phải thu **sau** lớp CDN của bên dùng, lệch thì trọng số 0.
 
 Mọi tín hiệu header đều < 70 → một mình chỉ ra `suspicious`. `header.ch-mismatch` và `header.ch-on-non-chromium` thuộc **họ `ua`** cùng `client.ua-mismatch` / `client.platform-mismatch` ([06](06-scoring.md#họ-tín-hiệu)): trình duyệt bị extension sửa UA sinh ra vài tín hiệu trong họ này cùng lúc, nhưng chỉ tính tín hiệu nặng nhất → tối đa `suspicious`.
 Tín hiệu header và `server.origin-mismatch` thuộc nhóm **trực tiếp** ([06](06-scoring.md#nhóm-tín-hiệu)): trình duyệt thật hiếm khi sinh ra chúng, thường chỉ request bị giả hoặc bị sửa mới có. Fixture header phải có cả các trình duyệt Chromium mang brand riêng: Cốc Cốc, Brave, Opera, Samsung Internet, Edge (lấy version theo brand `Chromium`).
@@ -108,7 +108,7 @@ Xác thực chạy trong bước "xử lý sau" của ingest ([03](03-ingest-api
 
 | Tình huống | Kỳ vọng |
 |---|---|
-| Beacon từ Chrome / Firefox / Safari thật (fixture từ `express-demo` và dev store) | Không tín hiệu server |
+| Beacon từ Chrome / Firefox / Safari thật (fixture từ `express-demo`, cùng domain và cross-origin) | Không tín hiệu server |
 | Beacon giả bằng `curl` | `ua.http-library` |
 | Beacon giả bằng `python-requests` với UA Chrome | `no-accept-language` + `no-sec-fetch` + `no-client-hints` |
 | UA Chrome 124 + `sec-ch-ua` version 120 | `header.ch-mismatch` |

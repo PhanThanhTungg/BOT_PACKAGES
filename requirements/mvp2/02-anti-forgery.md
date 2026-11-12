@@ -32,7 +32,7 @@ Thiết kế cũ: backend của site in vào trang một token `HMAC(secret, sit
 - Token không gắn được với từng khách (trang bị cache dùng chung), nên tải một trang là có token dùng được trong cả cửa sổ chấp nhận (~48 giờ).
 - Client giả ngây thơ (`curl`, `python-requests`) đã đủ điểm `bot` nhờ luật header, không cần token ([08 §5](08-scoring.md#5-ví-dụ-thành-test-case)).
 - Client giả công phu (`curl_cffi`, `curl-impersonate`) giả đủ header thì cũng tải được một trang để lấy token.
-- Chi phí thật: `issueToken()`, `getTokenSecrets`, xoay khoá, đo tuổi token theo cache trang, log-only. Trên Shopify còn phải tính token trong Liquid với secret ở metafield.
+- Chi phí thật: `issueToken()`, `getTokenSecrets`, xoay khoá, đo tuổi token theo cache trang, log-only.
 
 Xem lại khi dữ liệu cho thấy nhiều beacon giả qua được luật header (tỷ lệ beacon `human` không có `leave`, không có tương tác, từ cùng IP / ASN tăng bất thường).
 

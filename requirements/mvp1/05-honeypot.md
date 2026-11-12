@@ -1,12 +1,12 @@
 # 05 — Link bẫy
 
-> Package: `bot-client` chèn link, `bot-server` xử lý qua `trapHit()` / `expressHandlers().trap`. Trên Shopify, link bẫy đi qua app proxy: [../shopify/00-integration.md](../shopify/00-integration.md).
+> Package: `bot-client` chèn link, `bot-server` xử lý qua `trapHit()` / `expressHandlers().trap`.
 
 ## Mục đích
 
 Thấy được bot **không chạy JS** (crawler, scraper thuần HTTP), vì client ([01](01-storefront-script.md)) không chạy trong các bot đó. Đồng thời là tín hiệu gần như chắc chắn cho bot có chạy JS: người thật không nhìn thấy link nên không bao giờ bấm vào.
 
-Trên Shopify đây là cách **duy nhất** thấy bot không chạy JS. Website tự host còn có thể làm thêm ở request trang (overview A8, A9), nhưng chưa lên kế hoạch.
+Khi `bot-server` không thấy request trang (site tĩnh trên CDN, nền tảng hosted), đây là cách **duy nhất** thấy bot không chạy JS. Site có backend thấy request trang còn làm thêm được ở đó (overview A8, A9; MVP2 có `middleware({ html: true })`).
 
 ## Cơ chế
 
@@ -64,7 +64,7 @@ Bot tốt vẫn có thể đi theo link (`nofollow` chỉ là gợi ý) → xử
 
 ## Test case
 
-Chạy trên `express-demo`; bản Shopify ở [../shopify/00-integration.md](../shopify/00-integration.md).
+Chạy trên `express-demo`.
 
 | Tình huống | Kỳ vọng |
 |---|---|

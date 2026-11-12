@@ -6,7 +6,7 @@ Bot stealth qua mặt được các kiểm tra môi trường, nhưng **di chuy�
 
 Nguyên tắc riêng tư giữ nguyên MVP1: **không gửi toạ độ, không gửi phím đã gõ**. Script chỉ tính thống kê tổng hợp ngay trong trình duyệt.
 
-**Package:** thu đặc trưng (§1) nằm trong `bot-client`; luật và ngưỡng (§2) nằm trong `bot-server`. Không có gì riêng của Shopify.
+**Package:** thu đặc trưng (§1) nằm trong `bot-client`; luật và ngưỡng (§2) nằm trong `bot-server`.
 
 ## 1. Script thu đặc trưng (beacon `leave`)
 

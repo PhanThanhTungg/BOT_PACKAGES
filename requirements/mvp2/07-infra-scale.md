@@ -2,7 +2,7 @@
 
 ## Mục đích
 
-MVP1 giả định chỉ có một instance `bot-server` ([MVP1 00 §6](../mvp1/00-scope.md#6-dữ-liệu-lưu)). Khi traffic lớn (app Shopify, hoặc site tự host chạy nhiều instance), backend phải chạy nhiều instance sau load balancer mà:
+MVP1 giả định chỉ có một instance `bot-server` ([MVP1 00 §6](../mvp1/00-scope.md#6-dữ-liệu-lưu)). Khi traffic lớn (bên dùng nhiều site, hoặc site chạy nhiều instance), backend phải chạy nhiều instance sau load balancer mà:
 
 - bộ đếm tần suất và cờ bẫy vẫn đúng trên toàn hệ thống,
 - hai beacon cùng session rơi vào hai instance khác nhau mà chấm điểm vẫn đúng,
@@ -23,7 +23,7 @@ Bên dùng truyền một instance `ioredis` vào option `redis` của `createBo
 | Cache DNS xác thực bot tốt | **Giữ** `lru-cache` riêng mỗi instance. Trùng vài lần tra DNS là chấp nhận được |
 | Cache `resolveSite()`, GeoIP, Tor list, dải IP bot | Giữ RAM, mỗi instance tự làm mới |
 
-- (Shopify) Bộ đếm commerce ([shopify/mvp2-commerce-signals](../shopify/mvp2-commerce-signals.md)) do app Shopify tự đếm trên cùng Redis.
+- Bộ đếm riêng của bên dùng (cho tín hiệu nạp qua `addSignals()`) do bên dùng tự đếm, có thể dùng chung instance Redis này.
 - `ioredis` là peer dependency tuỳ chọn của `bot-server`, không cài thì không dùng được option `redis`.
 - **Redis lỗi:** `rate-limiter-flexible` dùng `insuranceLimiter` là bản memory, nên vẫn đếm được theo instance. Đọc cờ bẫy lỗi → coi như không có cờ. Không bao giờ để lỗi Redis làm chậm hoặc làm hỏng response `204`.
 - Timeout và `enableOfflineQueue` là cấu hình của instance `ioredis` do bên dùng tạo; README khuyến nghị giá trị dưới đây.
@@ -37,13 +37,13 @@ Bên dùng truyền một instance `ioredis` vào option `redis` của `createBo
 
 ### Cách làm
 
-Interface store đã nguyên tử từ MVP1 (`mergeSession` / `raiseType`, [packages §5](../packages.md#store)), nên `bot-server` không đổi gì khi chạy nhiều instance: chỉ store phải ghi bằng toán tử nguyên tử của DB. Logic chấm điểm vẫn nằm trong package. `memoryStore()` chỉ chạy một instance. Bản Mongo dưới đây là của app Shopify, site tự host dùng Mongo có thể chép lại.
+Interface store đã nguyên tử từ MVP1 (`mergeSession` / `raiseType`, [packages §5](../packages.md#store)), nên `bot-server` không đổi gì khi chạy nhiều instance: chỉ store phải ghi bằng toán tử nguyên tử của DB. Logic chấm điểm vẫn nằm trong package. `memoryStore()` chỉ chạy một instance. Bản Mongo dưới đây là bản tham chiếu (`examples/mongo-store`); bên dùng DB khác làm tương đương.
 
 Vẫn gom theo `sessionId` trong mỗi instance 1 giây, nhưng ghi bằng toán tử nguyên tử, chia hai bước:
 
 **Bước 1 — cộng dồn** (`updateOne` với `upsert` trong một `bulkWrite({ ordered: false })`, rồi đọc lại):
 
-- `$inc`: `signals.<id>` (map `{id: count}`), `pageviews`, các bộ đếm hành vi (Shopify: thêm bộ đếm commerce)
+- `$inc`: `signals.<id>` (map `{id: count}`), `pageviews`, các bộ đếm hành vi (và bộ đếm riêng của bên dùng nếu có)
 - `$min: { firstSeen }`, `$max: { lastSeen }`, `$setOnInsert`: siteId, visitorId, IP, UA, asn…, `typeRank: -1` (chưa phân loại, [MVP1 06](../mvp1/06-scoring.md#đơn-vị-session))
 - `asns`: thêm ASN của beacon, giữ tối đa 5 phần tử ([01 §2](01-ip-reputation.md#2-tra-cứu)); dùng update pipeline (`$cond` theo `$size`), vì `$addToSet` không giới hạn được kích thước
 - Filter theo cả `{ _id, ua }` ([02 §1](02-anti-forgery.md#1-gắn-session-với-trình-duyệt-tạo-ra-nó)): `sessionId` đã có với UA khác thì upsert trùng khoá → lỗi của đúng lệnh đó (theo `index` trong `writeErrors`) → store trả `null` cho beacon đó, `bot-server` bỏ beacon. `ordered: false` để một lệnh lỗi không chặn cả lô.
@@ -68,7 +68,7 @@ findOneAndUpdate(
 ## 3. Hàng đợi
 
 - Xử lý beacon: vẫn dùng hàng đợi trong RAM của `bot-server` như MVP1. Chấp nhận mất beacon khi process chết.
-- (Shopify) Việc **không được mất** (ghi đánh giá rủi ro, bắn Flow trigger): lưu trạng thái trong `orderRisks` + poller ([shopify/mvp2-commerce-signals §3](../shopify/mvp2-commerce-signals.md#3-job-đơn-hàng-bền)).
+- Việc **không được mất** của bên dùng (ví dụ ghi cờ đơn hàng sang hệ thống khác): bên dùng lưu trạng thái trong DB của mình + poller, không dựa vào hàng đợi RAM của package.
 - Chỉ thêm queue bền (RabbitMQ / Redis Streams) khi đo được mất dữ liệu đáng kể, hoặc khi có service thứ hai cần tiêu thụ sự kiện.
 
 ## 4. Triển khai
@@ -77,14 +77,6 @@ Package không quy định chạy bao nhiêu tiến trình. Phần chung:
 
 - `bot.close()`: ngừng nhận beacon mới, xử lý xong hàng đợi trong RAM. Bên dùng gọi khi nhận SIGTERM, rồi tự flush store của mình.
 - Redis lỗi **không** được làm health check của bên dùng fail.
-
-**(Shopify)** Cách app Shopify triển khai:
-
-- Hai entrypoint: `web/ingest.js` (`/v1/e`, `/v1/ce`) và `web/admin.js` (OAuth, trang admin, `/proxy`, webhook (kể cả `orders/create`), các job). Dùng chung mã nguồn và cấu hình.
-- Ingest có domain riêng (chốt mục để ngỏ ở MVP1 §11). Script và pixel lấy URL ingest từ cấu hình app.
-- `GET /healthz` ở cả hai tiến trình: trả `200` khi kết nối được Mongo. Redis lỗi **không** làm health check fail.
-- Nhận SIGTERM → ngừng nhận request, flush lô đang chờ, rồi thoát (timeout 10 giây).
-- Các job (`features`, poller đơn hàng) chạy trong `admin`; tải Tor list do `bot-server` tự làm trong mỗi instance ([01](01-ip-reputation.md)). Nhiều instance `admin` vẫn an toàn vì job nào cũng có khoá (`lockedUntil` / điều kiện trong update).
 
 ## Test case
 

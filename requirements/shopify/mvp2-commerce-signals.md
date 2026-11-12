@@ -1,6 +1,6 @@
 # MVP2 (Shopify) — Tín hiệu giỏ hàng / checkout / thanh toán (E2) & siết cờ đơn hàng
 
-> Phần riêng của app Shopify, dùng `bot-server` qua hook / `getVerdict()` — xem [00-integration.md](00-integration.md).
+> Phần riêng của app Shopify, dùng `bot-server` qua hook / `getVerdict()` — xem [00-integration.md](00-integration.md). Triển khai ở giai đoạn S2 ([01-roadmap.md](01-roadmap.md)), sau khi package MVP2 đạt DoD.
 
 ## Mục đích
 
@@ -43,9 +43,9 @@ App embed không chạy trong checkout, còn web pixel thì có. Web pixel **th�
 - Đếm bằng `rate-limiter-flexible` bản Redis ([07](../mvp2/07-infra-scale.md)), cửa sổ cố định, chỉ để **đếm**.
 - **Mọi bộ đếm theo IP là nhóm môi trường**, cùng lý do với `rate.sessions-per-ip`: flash sale với khách mobile sau CGNAT là hàng trăm người chung một IP, vượt 5 checkout / 10 phút là chuyện thường. Xếp trực tiếp thì `checkouts-per-ip` 40 + `checkout-fast` 30 của khách Shop Pay thành `bot`, Flow giữ fulfillment đúng đơn của khách tốt nhất. Thử thẻ thật đi theo session (hàng chục lần từ một checkout) nên bộ đếm theo session mới là trực tiếp; bộ đếm theo IP chỉ là bằng chứng phụ với ngưỡng cao.
 - `checkout-fast` đặt 30 (dưới 40) vì người mua bằng Shop Pay có thể đặt xong trong vài giây; tín hiệu này chỉ có tác dụng khi cộng với tín hiệu khác, và một mình không đủ mở khoá `bot` kể cả khi khách dùng VPN ([../mvp1/06](../mvp1/06-scoring.md#nhóm-tín-hiệu)).
-- `atc-fast` và `checkout-fast` cùng **họ `buy-speed`** ([../mvp1/06](../mvp1/06-scoring.md#họ-tín-hiệu)): cả hai đo một sự việc là "khách mua nhanh", chỉ tính tín hiệu nặng nhất. Không gộp thì khách vào từ quảng cáo, thêm giỏ ngay rồi trả bằng Shop Pay có 40 + 30 = 70 → `bot`.
+- `atc-fast` và `checkout-fast` cùng **họ `buy-speed`** ([§5](#5-chấm-điểm-extrasignals)): cả hai đo một sự việc là "khách mua nhanh", chỉ tính tín hiệu nặng nhất. Không gộp thì khách vào từ quảng cáo, thêm giỏ ngay rồi trả bằng Shop Pay có 40 + 30 = 70 → `bot`.
 - `no-storefront` chỉ xét khi shop đã bật app embed (checklist của MVP1 đã xong) **và** chế độ consent cho phép lưu ID. Cart permalink, Buy Button, link trong email đều hợp lệ nên trọng số thấp và thuộc nhóm môi trường ([../mvp1/06](../mvp1/06-scoring.md#nhóm-tín-hiệu)).
-- App nạp các tín hiệu này vào session bằng `bot.addSignals()`, nên cờ đơn hàng tự động hưởng lợi.
+- App khai các tín hiệu này trong `extraSignals` (§5) và nạp vào session bằng `bot.addSignals()`, nên cờ đơn hàng tự động hưởng lợi.
 - **Đơn không có `_bds`** (không có session để nạp): job đơn hàng gọi `bot.checkRequest({ siteId: shop, ip: browser_ip, ua, signals })` với `signals` gồm `commerce.no-storefront` khi đủ điều kiện ở trên. Có GeoIP thì `checkRequest` tự thêm `ip.datacenter` / `ip.tor`.
 
 **Thứ tự xử lý đơn:** job đơn hàng (§3) chạy lần đầu 30 giây sau khi nhận webhook để sự kiện pixel kịp về, tính `commerce.checkout-fast`, chấm lại điểm **trước**, rồi mới quyết định mức rủi ro.
@@ -73,11 +73,47 @@ Thêm câu mô tả cho reason `commerce.*` (ví dụ "Thêm vào giỏ 35 lần
 
 ### Bật `MEDIUM` cho `suspicious`
 
-MVP1 chỉ ghi `HIGH` cho `bot`; đơn từ session `suspicious` chỉ hiện ở dashboard. Nút phản hồi "Đúng là bot" / "Không phải bot" ([../mvp2/06 §2](../mvp2/06-labels-and-data.md#2-phản-hồi-của-merchant)) có ở cả khối "Đơn từ session đáng ngờ". Bật `MEDIUM` khi tỷ lệ "Không phải bot" trên các đơn đó ≤ 5%, đo ≥ 4 tuần.
+MVP1 chỉ ghi `HIGH` cho `bot`; đơn từ session `suspicious` chỉ hiện ở dashboard. Nút phản hồi "Đúng là bot" / "Không phải bot" ([01-roadmap §3](01-roadmap.md#nhãn)) có ở cả khối "Đơn từ session đáng ngờ". Bật `MEDIUM` khi tỷ lệ "Không phải bot" trên các đơn đó ≤ 5%, đo ≥ 4 tuần.
 
 ## 4. Dashboard
 
 Khối mới **"Hoạt động mua hàng bất thường"**: số session có `commerce.*` theo từng loại; top IP bị `payment-attempts` (dấu hiệu thử thẻ, gợi ý merchant bật bảo vệ của cổng thanh toán).
+
+## 5. Chấm điểm (`extraSignals`)
+
+Package không chứa tín hiệu `commerce.*`. App khai chúng trong option `extraSignals` của `createBotServer()` rồi nạp bằng `bot.addSignals()` / `checkRequest({ signals })` ([../mvp2/08 §2](../mvp2/08-scoring.md#2-quy-tắc-mới)); `bot-server` áp cùng luật gộp họ / nhóm / ngưỡng của [../mvp1/06](../mvp1/06-scoring.md#nhóm-tín-hiệu). Bảng dưới là nguồn chính cho `commerce.*`.
+
+| id | Trọng số | Nhóm | Họ |
+|---|---|---|---|
+| `commerce.atc-fast` | 40 | trực tiếp | `buy-speed` |
+| `commerce.checkout-fast` | 30 | trực tiếp | `buy-speed` |
+| `commerce.atc-burst` | 60 | trực tiếp | — |
+| `commerce.payment-attempts` (theo session) | 60 | trực tiếp | `payment` |
+| `commerce.payment-attempts-high` (theo session, thay cho dòng trên) | 80 | trực tiếp | `payment` |
+| `commerce.checkouts-per-ip` | 40 | môi trường (IP dùng chung) | — |
+| `commerce.payment-attempts-ip` | 40 | môi trường (IP dùng chung) | — |
+| `commerce.no-storefront` | 20 | môi trường | — |
+
+- Họ `buy-speed`: khách mua nhanh không bị cộng hai lần.
+- Họ `payment`: `payment-attempts` 60 (> 4 lần) và `payment-attempts-high` 80 (> 10 lần) thay nhau, không cộng. Một session gửi thanh toán > 10 lần trong 10 phút là thử thẻ gần như chắc chắn → 80 một mình đủ `bot`; > 4 lần vẫn có thể là khách thẻ bị từ chối → cần họ trực tiếp thứ hai.
+- Bộ đếm theo IP là môi trường: flash sale với khách mobile sau CGNAT có `checkouts-per-ip` + `checkout-fast` = 70 nhưng chỉ một họ trực tiếp → `suspicious`. Người dùng VPN / Tor / VDI mua nhanh (`checkout-fast` 30) cũng tối đa `suspicious`. Giữ thành test bắt buộc.
+- Tín hiệu đến sau beacon storefront → session có thể nâng nhãn ở thời điểm checkout.
+- Bật dần như mọi tín hiệu MVP2: trọng số 0 ≥ 1 tuần trên shop thật ([../mvp2/08 §3](../mvp2/08-scoring.md#3-bật-dần-tín-hiệu-mới)).
+
+Câu mô tả cho merchant (thêm vào bảng dịch ở frontend): `commerce.atc-burst` — "Thêm vào giỏ hàng liên tục với tốc độ bất thường"; `commerce.payment-attempts` — "Gửi thông tin thanh toán nhiều lần (dấu hiệu thử thẻ)".
+
+Ví dụ (thành test case):
+
+| Client | Tín hiệu | Điểm | `type` |
+|---|---|---|---|
+| `patchright` trên AWS, thêm giỏ hàng loạt | `ip.datacenter`, `client.tz-utc`, `commerce.atc-burst` | 100 (một họ trực tiếp) | `suspicious` |
+| `patchright` trên AWS, thêm giỏ hàng loạt rồi thêm giỏ < 3 giây sau `load` | `ip.datacenter`, `client.tz-utc`, `commerce.atc-burst`, `commerce.atc-fast` | 100 (hai họ trực tiếp) | `bot` |
+| Bot thử thẻ: 12 lần `payment_submitted` trong một session | `commerce.payment-attempts-high`, `commerce.payment-attempts-ip`, `commerce.checkouts-per-ip` | 100 (một tín hiệu trực tiếp 80) | `bot` |
+| Khách thẻ bị từ chối, thử lại 5 lần | `commerce.payment-attempts` | 60 | `suspicious` |
+| Flash sale, 8 khách mobile sau CGNAT trả bằng Shop Pay trong 10 phút | `commerce.checkouts-per-ip`, `commerce.checkout-fast` | 70 (một họ trực tiếp) | `suspicious` |
+| Khách mua bằng Shop Pay trong 12 giây | `commerce.checkout-fast` | 30 | `human` |
+| Khách dùng NordVPN, mua nhanh bằng Shop Pay | `ip.datacenter`, `client.tz-mismatch`, `commerce.checkout-fast` | 90 (trực tiếp 30) | `suspicious` |
+| Khách thêm giỏ < 3 giây rồi đặt hàng < 15 giây | `commerce.atc-fast`, `commerce.checkout-fast` | 40 (họ `buy-speed`) | `suspicious` |
 
 ## Test case
 
