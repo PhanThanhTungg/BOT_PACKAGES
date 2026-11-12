@@ -50,25 +50,25 @@ Qua bundler:
 ```js
 import { init } from '@tung/bot-client'
 
-const bot = init({ endpoint: '/bot/collect', siteId: 'site_123', trapPath: '/bot/t' })
+const bot = init({ endpoint: '/bd/e', siteId: 'site_123', trapPath: '/bd/t' })
 ```
 
 Qua thẻ script (bản IIFE, site tự host file trong `dist/`):
 
 ```html
-<script src="/assets/bot-client.js" data-endpoint="/bot/collect" data-site="site_123" data-trap="/bot/t" defer></script>
+<script src="/assets/bot-client.js" data-endpoint="/bd/e" data-site="site_123" data-trap="/bd/t" defer></script>
 ```
 
 ### Tuỳ chọn
 
 | Tuỳ chọn | Bắt buộc | Mặc định | Ý nghĩa |
 |---|---|---|---|
-| `endpoint` | ✅ | — | URL nhận beacon. Khác domain thì server phải bật CORS |
+| `endpoint` | ✅ | — | URL nhận beacon. Khác domain thì server phải bật CORS. Đặt tên trung tính, tránh `collect` / `track` / `pixel` / `beacon` (ad-blocker chặn) ([mvp1/03](mvp1/03-ingest-api.md#endpoint)) |
 | `siteId` | ✅ | — | Định danh site, gửi trong payload |
 | `trapPath` | | không chèn bẫy | Đường dẫn gốc của link bẫy ([mvp1/05](mvp1/05-honeypot.md)) |
 | `consent` | | `() => true` | Trả `false` thì không lưu ID bền ([mvp1/01 §5](mvp1/01-storefront-script.md#5-consent-quyền-riêng-tư)) |
 | `requireConsent` | | `false` | `true`: chỉ chạy khi `consent()` trả `true` |
-| `token` | | — | MVP2 — token có ký do backend in vào trang (`data-token` với bản IIFE) ([mvp2/02](mvp2/02-anti-forgery.md)) |
+| `cookie` | | `false` | MVP2 — ghi thêm `sessionId` vào cookie first-party `_bds` để `bot.middleware()` đọc được ở request không gắn được header (form POST, điều hướng). Chỉ cho site tự host; theo cùng chế độ consent với `localStorage` (`data-cookie` với bản IIFE) ([mvp2/00](mvp2/00-scope.md#botmiddleware)) |
 
 ### Trả về
 
@@ -99,7 +99,10 @@ const bot = createBotServer({
 await bot.collect({ body, headers, ip })            // body là chuỗi thô; luôn resolve, không throw
 await bot.trapHit({ siteId, ip, ua, token })      // token: sessionId (link do JS chèn) hoặc 's' (link tĩnh)
 await bot.getVerdict({ siteId, sessionId })         // hoặc { siteId, visitorId } → { type, score, reasons } | null
+await bot.checkRequest({ siteId, ip, ua, headers, signals })  // không trạng thái → { type, score, reasons }
 ```
+
+`checkRequest` chạy luật UA, xác thực bot tốt (MVP1), luật header khi có `headers`, uy tín IP khi có GeoIP (MVP2) trên **một request / một đơn**, cộng thêm `signals` bên dùng truyền vào, rồi phân loại như [mvp1/06](mvp1/06-scoring.md). Không đọc / ghi store. Dùng khi không có session: đơn hàng không gắn được session (app Shopify dùng `browser_ip` / `client_details` của đơn), và là bước 1 của `middleware()` (MVP2).
 
 ### Adapter Express
 
@@ -107,8 +110,8 @@ await bot.getVerdict({ siteId, sessionId })         // hoặc { siteId, visitorI
 import { expressHandlers } from '@tung/bot-server/express'
 
 const h = expressHandlers(bot)                       // dùng req.ip → bên dùng tự cấu hình `trust proxy`
-app.post('/bot/collect', h.collect)                  // tự đọc body text ≤ 8 KB, trả 204, CORS theo resolveSite
-app.get('/bot/t/:siteId/:token', h.trap)             // ghi bẫy, trả 404 rỗng
+app.post('/bd/e', h.collect)                         // tự đọc body text ≤ 8 KB, trả 204, CORS theo resolveSite
+app.get('/bd/t/:siteId/:token', h.trap)              // ghi bẫy, trả 404 rỗng
 ```
 
 Framework khác tự gọi các hàm lõi, adapter chỉ khoảng chục dòng. Chưa làm adapter cho framework khác cho tới khi có bên dùng cần.
@@ -118,12 +121,13 @@ Framework khác tự gọi các hàm lõi, adapter chỉ khoảng chục dòng. 
 | Tuỳ chọn | Mặc định | Ý nghĩa |
 |---|---|---|
 | `store` | — (bắt buộc) | Nơi lưu session, xem dưới |
-| `resolveSite(siteId)` | — (bắt buộc) | Trả `{ origins }` nếu site hợp lệ, `null` thì bỏ beacon. Site đơn lẻ trả cố định |
-| `onSessionChange(session, prevType)` | — | Gọi khi `type` của session đổi. Bên dùng cập nhật thống kê, gắn cờ đơn… ở đây |
+| `resolveSite(siteId)` | — (bắt buộc) | Trả `{ origins }` nếu site hợp lệ, `null` thì bỏ beacon. Site đơn lẻ trả cố định. Bên dùng nhiều site nên tra trong RAM ([mvp1/03](mvp1/03-ingest-api.md#endpoint)) |
+| `onSessionChange(session, prevType)` | — | Gọi khi `type` của session đổi, **kể cả lần phân loại đầu** (`prevType = null`). Bên dùng cập nhật thống kê, gắn cờ đơn… ở đây |
 | `onTrapHit({ siteId, ip, ua, verified, verifiedBot })` | — | Gọi mỗi lượt vào bẫy. Bên dùng lưu lại để báo cáo crawler |
+| `onRateLimit({ ip, ua })` | — | Gọi khi một IP vượt `rateLimitPerIp`, tối đa 1 lần / IP / phút ([mvp1/03](mvp1/03-ingest-api.md#endpoint)) |
 | `onError(err)` | — | Lỗi trong xử lý sau, kể cả lỗi từ store / hook của bên dùng. Package nuốt lỗi, không làm sập process |
 | `weights` | bảng ở [mvp1/06](mvp1/06-scoring.md) | Ghi đè trọng số theo id tín hiệu |
-| `thresholds` | `{ bot: 70, suspicious: 40 }` | Ngưỡng phân loại |
+| `thresholds` | `{ bot: 70, suspicious: 40, direct: 40 }` | Ngưỡng phân loại; `direct` là tổng trọng số tín hiệu trực tiếp tối thiểu để thành `bot` ([mvp1/06](mvp1/06-scoring.md#nhóm-tín-hiệu)) |
 | `maxBodyBytes` | `8192` | |
 | `rateLimitPerIp` | `600` / phút | Quá thì bỏ beacon ([mvp1/03](mvp1/03-ingest-api.md)) |
 | `maxQueue` | `10000` | Số beacon chờ xử lý tối đa; đầy thì bỏ beacon mới, tăng bộ đếm "bị bỏ" ([mvp1/03](mvp1/03-ingest-api.md)) |
@@ -135,8 +139,8 @@ Package **không sở hữu DB**. Bên dùng truyền vào một object có 4 h�
 | Hàm | Ý nghĩa |
 |---|---|
 | `getSession(siteId, sessionId)` | Trả `Session` hoặc `null` (dùng cho `getVerdict`, `middleware()`) |
-| `mergeSession(delta)` | Upsert cộng dồn: `signals.<id>` và các bộ đếm cộng thêm, `firstSeen` lấy min, `lastSeen` lấy max, trường định danh (`visitorId`, `ip`, `ua`…) chỉ ghi khi tạo mới. Trả session sau khi cộng. Từ MVP2: `sessionId` đã có mà khác `ua` thì không ghi, trả `null` ([mvp2/02 §1](mvp2/02-anti-forgery.md#1-gắn-session-với-trình-duyệt-tạo-ra-nó)). Muốn ghi theo lô thì store tự gom |
-| `raiseType(session, newType, newRank, newScore)` | Nâng nhãn nếu `newRank` lớn hơn hạng hiện tại; trả loại cũ nếu lần này nâng được, không thì `null`. Luôn giữ `score` lớn nhất |
+| `mergeSession(delta)` | Upsert cộng dồn: `signals.<id>` và các bộ đếm cộng thêm, `firstSeen` lấy min, `lastSeen` lấy max, trường định danh (`visitorId`, `ip`, `ua`…) chỉ ghi khi tạo mới; tạo mới thì `typeRank = -1` (chưa phân loại). Trả session sau khi cộng. Từ MVP2: `sessionId` đã có mà khác `ua` thì không ghi, trả `null` ([mvp2/02 §1](mvp2/02-anti-forgery.md#1-gắn-session-với-trình-duyệt-tạo-ra-nó)); thêm ASN của beacon vào tập `asns`, giữ tối đa 5 phần tử ([mvp2/01 §3](mvp2/01-ip-reputation.md#3-tín-hiệu-uy-tín-ip-a6)). Muốn ghi theo lô thì store tự gom |
+| `raiseType(session, newType, newRank, newScore)` | Nâng nhãn nếu `newRank` lớn hơn hạng hiện tại (session mới: -1, nên lần phân loại đầu luôn nâng được); trả `{ prevType }` khi lần này nâng được (`prevType = null` nếu là lần đầu), không thì `null`. Luôn giữ `score` lớn nhất |
 | `findLatestByVisitor(siteId, visitorId, sinceMs)` | Session gần nhất của visitor, dùng cho `getVerdict({ visitorId })` |
 
 Logic chấm điểm nằm trong package; store chỉ lo ghi nguyên tử. `memoryStore()` có sẵn: `lru-cache` giới hạn số entry, TTL 24 giờ. Chỉ hợp cho dev / site nhỏ một instance; restart là mất.
@@ -154,7 +158,7 @@ Cờ tạm (bộ đếm tần suất, cờ bẫy, cache DNS) nằm trong RAM c�
 
 `counters` là bộ đếm hành vi C5a cộng dồn cả session ([mvp1/02](mvp1/02-client-signals.md#c5--tóm-tắt-hành-vi-beacon-leave)); `leaves` là số beacon `leave`; `typeRank` là thứ hạng của `type`, dùng cho `raiseType`.
 
-MVP2–3 thêm trường: `asn`, `asnOrg`, `country`, `tz`, `headerSig`, `fp`, `bx`, `ml`, `baseScore`. Bên dùng lưu nguyên object, không cần hiểu từng trường.
+MVP2–3 thêm trường: `asn`, `asns`, `asnOrg`, `country`, `tz`, `headerSig`, `fp`, `bx`, `ml`, `baseScore`. Bên dùng lưu nguyên object, không cần hiểu từng trường.
 
 ### Bổ sung ở MVP2 / MVP3
 
@@ -162,10 +166,9 @@ MVP2–3 thêm trường: `asn`, `asnOrg`, `country`, `tz`, `headerSig`, `fp`, `
 
 | API / tuỳ chọn | Giai đoạn | Ý nghĩa | Chi tiết |
 |---|---|---|---|
-| `bot.middleware()` | MVP2 | Luôn gắn `req.bot = { type, score, reasons }` cho request API: nhãn session từ `X-Bot-Session` (chỉ khi cùng UA) cộng luật UA / header / tần suất chạy trên chính request. Không có session hợp lệ → `type: 'unknown'`. Chỉ gắn nhãn, site tự quyết chặn | [mvp2/00](mvp2/00-scope.md#botmiddleware) |
+| `bot.middleware({ skip })` | MVP2 | Luôn gắn `req.bot = { type, score, reasons }` cho request API: nhãn session từ header `X-Bot-Session` hoặc cookie `_bds` (chỉ khi cùng UA / ASN) cộng `checkRequest()` và tần suất trên chính request. Không có session hợp lệ → `type: 'unknown'`. `skip(req)` trả `true` (webhook, app mobile có xác thực riêng) → `type: 'skipped'`. Chỉ gắn nhãn, site tự quyết chặn | [mvp2/00](mvp2/00-scope.md#botmiddleware) |
 | `apiRateLimit` | MVP2 | Ngưỡng `api.burst` của `middleware()`: mặc định 30 / phút / route / session, 120 / phút / route / IP | [mvp2/00](mvp2/00-scope.md#botmiddleware) |
 | `bot.addSignals({ siteId, sessionId, signals })` | MVP2 | Bên dùng nạp tín hiệu tự tính từ nguồn ngoài package (app Shopify dùng cho `commerce.*` từ web pixel), chấm lại điểm như beacon | [mvp2/08](mvp2/08-scoring.md), [shopify/mvp2-commerce-signals](shopify/mvp2-commerce-signals.md) |
-| `bot.issueToken(siteId)`, option `getTokenSecrets(siteId)` | MVP2 | Phát token có ký để backend in vào trang | [mvp2/02](mvp2/02-anti-forgery.md) |
 | Client `bot.protectForms(selector, { mode })` | MVP2 | Bẫy trong form | [mvp2/04](mvp2/04-form-honeypot.md) |
 | `geoip: { asnPath, countryPath }`, `cacheDir` | MVP2 | File GeoLite2 do bên dùng tải; thư mục cache danh sách Tor và dải IP bot công bố | [mvp2/01](mvp2/01-ip-reputation.md) |
 | `redis` | MVP2 | Bộ đếm và cờ dùng chung giữa nhiều instance; `ioredis` là peer dependency tuỳ chọn | [mvp2/07](mvp2/07-infra-scale.md) |
@@ -186,7 +189,7 @@ MVP2–3 thêm trường: `asn`, `asnOrg`, `country`, `tz`, `headerSig`, `fp`, `
 | Giai đoạn | Thêm vào package |
 |---|---|
 | MVP1 | Client ([mvp1/01](mvp1/01-storefront-script.md), [02](mvp1/02-client-signals.md)), server lõi + adapter Express + `memoryStore` ([03](mvp1/03-ingest-api.md)–[06](mvp1/06-scoring.md)), site demo không phải Shopify |
-| MVP2 | `bot.middleware()` + `bot.headers()`: middleware gắn `req.bot` cho mọi request API của site, kể cả khi không có session, để site **chặn** ở login / đăng ký / thêm giỏ · gắn session với UA, `issueToken()` ([mvp2/02](mvp2/02-anti-forgery.md)) · Redis ([mvp2/07](mvp2/07-infra-scale.md)) · `protectForms()` ([mvp2/04](mvp2/04-form-honeypot.md)) · GeoIP, dải IP bot công bố ([mvp2/01](mvp2/01-ip-reputation.md)) · `addSignals()` · `toFeatures()` ([mvp2/06](mvp2/06-labels-and-data.md)) |
+| MVP2 | `bot.middleware()` + `bot.headers()` + option `cookie`: middleware gắn `req.bot` cho mọi request API của site, kể cả khi không có session, để site **chặn** ở login / đăng ký / thêm giỏ · gắn session với UA / ASN ([mvp2/02](mvp2/02-anti-forgery.md)) · Redis ([mvp2/07](mvp2/07-infra-scale.md)) · `protectForms()` ([mvp2/04](mvp2/04-form-honeypot.md)) · GeoIP, dải IP bot công bố ([mvp2/01](mvp2/01-ip-reputation.md)) · `addSignals()` · `toFeatures()` ([mvp2/06](mvp2/06-labels-and-data.md)) |
 | MVP3 | Fingerprint, hành vi chi tiết, mô hình ML ([mvp3/](mvp3/00-scope.md)) |
 
 ## 8. Ngoài package

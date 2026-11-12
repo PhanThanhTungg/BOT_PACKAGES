@@ -34,13 +34,14 @@ Mỗi reason id có một câu mô tả bằng ngôn ngữ của merchant, giữ
 
 1. App embed ghi `sessionId` vào cart attribute `_bds`, mỗi session một lần ([00 §3](00-integration.md#3-nạp-bot-client-qua-app-embed-block)). Attribute đi theo đơn thành `note_attributes`.
 2. Shopify gửi webhook `orders/create`. App xác thực HMAC bằng thư viện Shopify; sai → bỏ. Trả `200` ngay, xử lý tiếp ở nền.
-3. Đọc `_bds` trong `note_attributes`. Không có → không đánh giá, tính vào "Độ phủ".
-4. `bot.getVerdict({ siteId: shop, sessionId: _bds })`. `bot` → `HIGH`. Còn lại (kể cả `suspicious`) → không ghi lên Shopify; đơn `suspicious` chỉ hiện ở khối "Đơn từ session đáng ngờ".
-5. Đơn đã có đánh giá của app (webhook có thể được gửi lại nhiều lần) → bỏ.
-6. Gọi `orderRiskAssessmentCreate` với `riskLevel` và các `facts` (mô tả bằng lời các reason chính, `sentiment` tiêu cực).
-7. Ghi `orderRisks`.
+3. Đọc `_bds` trong `note_attributes`.
+4. Có `_bds` → `bot.getVerdict({ siteId: shop, sessionId: _bds })`. Không có `_bds` → `bot.checkRequest({ siteId: shop, ip: browser_ip, ua: client_details.user_agent })`: luật UA và xác thực bot tốt chạy ngay trên đơn (MVP2 thêm uy tín IP). Bot gom hàng checkout qua cart permalink / API không tải script nên không có `_bds`; đây là cách duy nhất chạm tới chúng. Đọc `browser_ip` / `client_details` cần quyền protected customer data ([00 §2](00-integration.md#2-thành-phần-app)); chưa có quyền thì đơn không có `_bds` không được đánh giá, tính vào "Độ phủ".
+5. Kết quả `bot` → `HIGH`. Còn lại (kể cả `suspicious`) → không ghi lên Shopify; đơn `suspicious` chỉ hiện ở khối "Đơn từ session đáng ngờ".
+6. Đơn đã có đánh giá của app (webhook có thể được gửi lại nhiều lần) → bỏ.
+7. Gọi `orderRiskAssessmentCreate` với `riskLevel` và các `facts` (mô tả bằng lời các reason chính, `sentiment` tiêu cực).
+8. Ghi `orderRisks` (kèm nguồn: `session` / `order-request`).
 
-**Chạy thử trước khi bật cho mọi shop:** ≥ 2 tuần trên các shop pilot với bước 6 tắt (chỉ ghi `orderRisks`, dashboard hiện "sẽ gắn cờ"), đo chỉ số báo động gắn nhầm ([../mvp1/00 §9](../mvp1/00-scope.md#9-kiểm-thử--definition-of-done)).
+**Chạy thử trước khi bật cho mọi shop:** ≥ 2 tuần trên các shop pilot với bước 7 tắt (chỉ ghi `orderRisks`, dashboard hiện "sẽ gắn cờ"), đo chỉ số báo động gắn nhầm ([../mvp1/00 §9](../mvp1/00-scope.md#9-kiểm-thử--definition-of-done)).
 
 ### Vì sao dùng cart attribute + webhook, không dùng web pixel
 
@@ -56,7 +57,7 @@ Web pixel vẫn dùng ở MVP2 cho tín hiệu giỏ hàng / thanh toán ([mvp2-
 
 ### Thiếu dữ liệu
 
-Đơn không có `_bds` hoặc session đã hết hạn → **không có đánh giá** (không phải "an toàn"). Dashboard ghi rõ: "Đơn không có đánh giá ≠ đơn sạch" và hiện "Độ phủ".
+Đơn không có `_bds` hoặc session đã hết hạn chỉ được chấm theo IP / UA của đơn — yếu hơn nhiều so với có session; bot dùng UA trình duyệt thật qua được. `checkRequest()` không ra `bot` thì **không có đánh giá** (không phải "an toàn"). Dashboard ghi rõ: "Đơn không có đánh giá ≠ đơn sạch" và hiện "Độ phủ".
 
 ## Phần C — Dữ liệu & GDPR
 
@@ -82,7 +83,8 @@ Web pixel vẫn dùng ở MVP2 cho tín hiệu giỏ hàng / thanh toán ([mvp2-
 | Session `suspicious` đặt đơn | Không ghi lên Shopify; có trong khối "Đơn từ session đáng ngờ" |
 | Webhook sai HMAC | Bỏ, không ghi |
 | Webhook giao 2 lần cho cùng đơn | Chỉ một đánh giá |
-| Đơn mua nhanh ở trang sản phẩm (không có `_bds`) | Không đánh giá; "Độ phủ" giảm |
+| Đơn mua nhanh ở trang sản phẩm (không có `_bds`), UA trình duyệt thường | Không đánh giá; "Độ phủ" giảm |
+| Đơn không có `_bds`, `client_details.user_agent` là `python-requests` / `HeadlessChrome` | Đánh giá `HIGH`, `orderRisks` ghi nguồn `order-request` |
 | Chế độ chạy thử | `orderRisks` có bản ghi, Shopify không có đánh giá |
 | Gửi các webhook GDPR | Dữ liệu được trả / xoá đúng |
 | Gỡ app | Beacon của shop bị bỏ ở ingest |

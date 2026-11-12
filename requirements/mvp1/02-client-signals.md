@@ -55,21 +55,23 @@ Script trả về **tên** các biến tìm thấy (để `reasons` rõ ràng), 
 
 Ngoại lệ (không áp `no-window-chrome`, `no-plugins`): trình duyệt mobile, iOS (`CriOS`, `FxiOS`, `EdgiOS`), Android WebView (`; wv)`), in-app browser. Máy ảo / VDI / Linux không có GPU có thể dính `headless-renderer`; Chrome bật "tải PDF thay vì mở" có `plugins` rỗng → trọng số thấp có chủ đích, và mọi tín hiệu C3 trừ `ua-mismatch` / `platform-mismatch` thuộc **nhóm môi trường** ([06](06-scoring.md#nhóm-tín-hiệu)).
 
+`ua-mismatch` và `platform-mismatch` thuộc **họ `ua`** cùng `header.ch-*` ([06](06-scoring.md#họ-tín-hiệu)): extension đổi UA sinh ra vài tín hiệu này cùng lúc nhưng chỉ tính tín hiệu nặng nhất → tối đa `suspicious`.
+
 ## C5 — Tóm tắt hành vi (beacon `leave`)
 
 Script **chỉ đếm**, không lưu toạ độ hay nội dung phím.
 
 | Script thu gì | Ghi chú |
 |---|---|
-| Số event **trusted** `mousemove`, `touchstart`, `wheel`, `keydown`, `click` | Đếm, không lưu chi tiết. **Tương tác** = `mousemove + touchstart + wheel + keydown` trusted. Không tính `scroll`: cuộn bằng `window.scrollTo` cũng sinh event `scroll` trusted |
+| Số event **trusted** `mousemove`, `touchstart`, `wheel`, `keydown`, `click` | Đếm, không lưu chi tiết. **Tương tác** = `mousemove + touchstart + wheel + keydown + click` trusted. Tính `click` trusted vì screen reader (NVDA, VoiceOver) và điều khiển bằng giọng nói kích hoạt link bằng click trusted mà không có chuột / phím / chạm đi kèm (screen reader giữ lại phím). Không mất bot nào: lệnh click của Puppeteer / Playwright luôn di chuột (trusted) trước khi click. Không tính `scroll`: cuộn bằng `window.scrollTo` cũng sinh event `scroll` trusted |
 | Số event `mousemove`, `pointerdown`, `keydown`, `touchstart` có `isTrusted === false` | Bot tự tạo tương tác bằng `dispatchEvent`. **Không** đếm `click`, `scroll`, `change`, `input`: theme / site hay tự bắn các event này (`el.click()`, jQuery `.trigger()`, lazy-load bắn `scroll`) |
-| Số `click` (trusted hoặc không) | Để xét `click-without-pointer` |
+| Số `click` có `isTrusted === false` | Để xét `click-without-pointer` (click do JS trong trang gọi `el.click()`) |
 | Thời gian trên trang (ms, chỉ tính lúc trang hiển thị) | Từ `load` đến `leave` |
 
 | id | Server kết luận khi | Trọng số |
 |---|---|---|
-| `behavior.untrusted-events` | Số event giả ở trên > 0 | 80 |
-| `behavior.click-without-pointer` | Page view có `click` mà **cả page view** không có tương tác nào | 50 |
+| `behavior.untrusted-events` | Số event giả ở trên > 0 **và** page view không có tương tác trusted nào | 80 |
+| `behavior.click-without-pointer` | Page view có `click` không trusted mà **cả page view** không có tương tác nào | 50 |
 | `behavior.no-interaction` | **Ở cấp session:** ≥ 3 page view, mỗi trang hiển thị ≥ 2 giây, mà tổng tương tác = 0 | 40 |
 | `behavior.no-leave` | **Ở cấp session:** ≥ 3 beacon `load` mà 0 beacon `leave` / `load-leave`. Trình duyệt thật gần như luôn bắn `pagehide` / `visibilitychange` khi rời trang; bot đóng context thẳng thì không | 40 |
 
@@ -77,7 +79,9 @@ Script **chỉ đếm**, không lưu toạ độ hay nội dung phím.
 
 `click-without-pointer` xét cả page view chứ không xét "trước click": theme tự gọi `el.click()` lúc tải trang (chọn variant, mở tab) mà sau đó người dùng có di chuột / chạm thì không dính.
 
-**Lưu ý trợ năng:** người dùng chỉ dùng bàn phím vẫn có `keydown`. Click do screen reader kích hoạt có thể không đi kèm tương tác nào → `click-without-pointer` để trọng số 50, một mình chỉ ra `suspicious`.
+`untrusted-events` chỉ xét page view **không có tương tác trusted**: site có thư viện tự `dispatchEvent` (app "trì hoãn JS tới khi có tương tác" rồi phát lại sự kiện, accessibility overlay, carousel…) sẽ sinh event giả trên trang của người thật đang di chuột / chạm. Không mất bot nào: bot dùng `dispatchEvent` không có tương tác trusted, còn bot dùng CDP (Puppeteer / Playwright `mouse`, `keyboard`) thì sự kiện vốn đã trusted.
+
+**Lưu ý trợ năng:** người dùng chỉ dùng bàn phím vẫn có `keydown`. Screen reader và điều khiển bằng giọng nói kích hoạt link bằng click trusted → được tính là tương tác, không dính `no-interaction` lẫn `click-without-pointer`. Có trong ma trận người thật ([00 §9](00-scope.md#9-kiểm-thử--definition-of-done)).
 
 ## Không làm ở MVP1
 
@@ -99,6 +103,9 @@ Script **chỉ đếm**, không lưu toạ độ hay nội dung phím.
 | Script gọi `element.click()`, trang không có tương tác nào | `behavior.click-without-pointer` |
 | Script bắn `dispatchEvent(new MouseEvent('mousemove'))` để giả tương tác | `behavior.untrusted-events` |
 | Theme tự gọi `el.click()` / jQuery `.trigger('click')` / bắn `scroll` lúc tải, người thật có di chuột | Không tín hiệu hành vi |
+| Site có thư viện tự `dispatchEvent` `mousemove` / `keydown`, người thật có di chuột / chạm | Không `behavior.untrusted-events` |
+| Screen reader (NVDA browse mode, VoiceOver iOS) đi ≥ 3 trang, kích hoạt link | Không tín hiệu hành vi |
+| Puppeteer `page.click()` (di chuột trusted trước khi click) | Không `click-without-pointer` — ghi lại để không kỳ vọng sai |
 | Bot cuộn bằng `window.scrollTo`, không chuột / phím, ≥ 3 trang | `behavior.no-interaction` |
 | Bot mở ≥ 3 trang, đóng context thẳng không bắn `pagehide` | `behavior.no-leave` |
 | Bot sửa `navigator.userAgent` nhưng không sửa header | `client.ua-mismatch` |

@@ -21,7 +21,7 @@ Mọi tín hiệu trên chạy shadow (trọng số 0) trước khi bật, theo 
 ## 2. Tín hiệu gốc và tín hiệu dẫn xuất
 
 - **Dẫn xuất** là tín hiệu suy ra từ kết luận của chính hệ thống ở chỗ khác: `xshop.fingerprint-bot`, `xshop.ip-bot` (dựa trên "bot ở site khác") và `ml.*` (mô hình học từ nhãn). `xshop.shop-hopping` chỉ đếm số site nên là tín hiệu **gốc**.
-- **Điểm gốc** = `min(100, tổng trọng số các tín hiệu gốc)`. **Bot gốc** = điểm gốc ≥ 70 **và** có tín hiệu gốc thuộc nhóm trực tiếp (cùng quy tắc với `bot`).
+- **Điểm gốc** = `min(100, tổng trọng số các tín hiệu gốc)`. **Bot gốc** = điểm gốc ≥ 70 **và** tổng trọng số các tín hiệu gốc thuộc nhóm trực tiếp ≥ 40, đã gộp họ (cùng quy tắc với `bot`, [MVP1 06](../mvp1/06-scoring.md#nhóm-tín-hiệu)).
 - Quy tắc:
   - Chỉ **bot gốc** mới được ghi vào bộ đếm xuyên site ([01 §2](01-cross-shop.md#2-bộ-đếm-xuyên-site)).
   - Tín hiệu dẫn xuất không bao giờ là đầu vào của mô hình ([04 §1](04-ml-model.md#1-dữ-liệu)).

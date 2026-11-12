@@ -1,4 +1,4 @@
-# MVP2 (Shopify) — Shopify Flow trigger (E3) & API đọc nhãn bot
+# MVP2 (Shopify) — Shopify Flow trigger (E3) & API đọc nhãn bot (hoãn)
 
 > Phần riêng của app Shopify, dùng `bot-server` qua hook / `getVerdict()` — xem [00-integration.md](00-integration.md).
 
@@ -39,13 +39,23 @@ Tên trigger: **"Bot order detected"**. Kiểm tra danh sách kiểu field đư�
 
 Merchant cần đẩy sự kiện ra hệ thống khác (ERP, Slack, máy chủ riêng) → dùng action **"Send HTTP request"** của Flow ngay sau trigger. App không tự xây hệ thống webhook ra ngoài (ký, retry, quản lý endpoint). Kiểm tra gói Shopify nào có action này; nếu nhiều merchant không dùng được thì mới làm webhook riêng.
 
-## Phần B — API đọc nhãn bot
+## Phần B — API đọc nhãn bot (hoãn)
 
 ### Cái đã có sẵn
 
 App khác có quyền `read_orders` **đã đọc được** đánh giá rủi ro của app qua `Order.risk.assessments` (MVP1). Đây là kênh chuẩn mà các app chống gian lận / fulfillment dùng, nên chỉ cần nêu trong mô tả app, không làm thêm gì.
 
-### REST API cho merchant và hệ thống họ uỷ quyền
+### REST API: hoãn
+
+**Không làm ở MVP2**, chỉ làm khi có merchant hỏi. Lý do:
+
+- Bên dùng chính được nêu là storefront headless, nhưng headless (Hydrogen…) không dùng theme app extension nên không có app embed → không có session → API không có gì để trả.
+- App khác đã đọc được nhãn qua `Order.risk.assessments` ở trên.
+- Hệ thống của merchant cần đẩy dữ liệu ra ngoài đã có Flow "Send HTTP request" (Phần A).
+
+Thiết kế dưới đây giữ lại để dùng khi làm.
+
+### Thiết kế REST API cho merchant và hệ thống họ uỷ quyền
 
 Dùng cho: storefront headless, hệ thống của merchant, app khác được merchant cấp key.
 
@@ -79,9 +89,9 @@ Dùng cho: storefront headless, hệ thống của merchant, app khác được 
 | Job đơn hàng chạy lại (retry) | Trigger chỉ bắn một lần |
 | Shop chưa cài Flow | Không retry vô hạn; trang cài đặt có gợi ý |
 | Workflow "Send HTTP request" tới webhook.site | Nhận được payload |
-| API: key hợp lệ, đơn đã gắn cờ | `200` đúng dữ liệu |
-| API: key của shop A hỏi đơn của shop B | `404` |
-| API: key đã thu hồi | `401` |
-| API: 121 request trong một phút | Request thứ 121 nhận `429` |
-| API: `stats` khoảng 120 ngày | `400` |
-| DB chỉ lưu hash của key | Không tìm thấy key gốc trong DB |
+| (Phần B) API: key hợp lệ, đơn đã gắn cờ | `200` đúng dữ liệu |
+| (Phần B) API: key của shop A hỏi đơn của shop B | `404` |
+| (Phần B) API: key đã thu hồi | `401` |
+| (Phần B) API: 121 request trong một phút | Request thứ 121 nhận `429` |
+| (Phần B) API: `stats` khoảng 120 ngày | `400` |
+| (Phần B) DB chỉ lưu hash của key | Không tìm thấy key gốc trong DB |

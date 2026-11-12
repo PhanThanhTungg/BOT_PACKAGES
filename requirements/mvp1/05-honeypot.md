@@ -10,13 +10,13 @@ Trên Shopify đây là cách **duy nhất** thấy bot không chạy JS. Websit
 
 ## Cơ chế
 
-1. Bên dùng mount route bẫy: `GET <trapPath>/:siteId/:token` → `expressHandlers(bot).trap` (hoặc tự gọi `bot.trapHit()`).
+1. Bên dùng mount route bẫy: `GET <trapPath>/:siteId/:token` → `expressHandlers(bot).trap` (hoặc tự gọi `bot.trapHit()`). `trapPath` không nên chứa chữ `bot`, `trap`, `honeypot`: scraper có thể lọc link theo tên.
 2. Client chèn một link ẩn vào cuối `<body>`, trỏ tới `<trapPath>/<siteId>/<sessionId>`.
    - `rel="nofollow"`, ẩn bằng CSS (đẩy ra ngoài màn hình), `aria-hidden="true"`, `tabindex="-1"`.
    - Token là `sessionId` của chính trang, nên lượt gọi link chỉ ra **đúng session đã bấm**, không phải "ai đó cùng IP".
 3. **Bot không chạy JS không thấy link do JS chèn** → site đặt **thêm** một link tĩnh trong template HTML của mình. Tài liệu package cung cấp snippet:
    ```html
-   <a href="/bot/t/site_123/s" rel="nofollow" aria-hidden="true" tabindex="-1"
+   <a href="/bd/t/site_123/s" rel="nofollow" aria-hidden="true" tabindex="-1"
       style="position:absolute;left:-9999px;top:auto">&#8203;</a>
    ```
    Link tĩnh dùng token cố định (`s`).

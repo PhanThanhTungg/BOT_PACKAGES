@@ -48,7 +48,7 @@ Cách triển khai:
 - **Ngoại lệ** — không áp `no-client-hints` và `no-sec-fetch`: UA iOS (`CriOS`, `EdgiOS`, `FxiOS`), Android WebView (`; wv)`). Chrome Android ở chế độ "trang web cho máy tính" (UA `Linux`, platform `"Android"`) coi như khớp nền tảng.
 - Header cross-origin của Client Hints có thể bị chính sách quyền (`Permissions-Policy`) của site / theme chặn → **xác nhận bằng fixture header thật thu từ beacon trên `express-demo` (cùng domain) và dev store Shopify (cross-origin)** trước khi bật luật; nếu không ổn định thì đặt trọng số 0.
 
-Mọi tín hiệu header đều < 70 → một mình chỉ ra `suspicious`. Trình duyệt bị extension sửa UA sẽ không bị gắn `bot` chỉ vì header.
+Mọi tín hiệu header đều < 70 → một mình chỉ ra `suspicious`. `header.ch-mismatch` và `header.ch-on-non-chromium` thuộc **họ `ua`** cùng `client.ua-mismatch` / `client.platform-mismatch` ([06](06-scoring.md#họ-tín-hiệu)): trình duyệt bị extension sửa UA sinh ra vài tín hiệu trong họ này cùng lúc, nhưng chỉ tính tín hiệu nặng nhất → tối đa `suspicious`.
 Tín hiệu header và `server.origin-mismatch` thuộc nhóm **trực tiếp** ([06](06-scoring.md#nhóm-tín-hiệu)): trình duyệt thật hiếm khi sinh ra chúng, thường chỉ request bị giả hoặc bị sửa mới có. Fixture header phải có cả các trình duyệt Chromium mang brand riêng: Cốc Cốc, Brave, Opera, Samsung Internet, Edge (lấy version theo brand `Chromium`).
 
 ## 3. Xác thực bot tốt bằng DNS
@@ -88,9 +88,11 @@ Xác thực chạy trong bước "xử lý sau" của ingest ([03](03-ingest-api
 | `rate.pageviews-high` | Session có > 30 page view / phút | 40 |
 | `rate.pageviews-very-high` | > 90 page view / phút (thay cho dòng trên) | 80 |
 | `rate.sessions-per-ip` | Một IP có > 50 session mới / 10 phút trên cùng site | 40 |
+| `rate.ip-flood` | IP + UA của beacon từng bị giới hạn tần suất ở ingest trong 1 giờ qua ([03](03-ingest-api.md)) | 40 |
 
 - Đếm bằng `rate-limiter-flexible` bản memory (cửa sổ cố định), chỉ dùng để **đếm** — vượt ngưỡng thì cộng tín hiệu, không chặn. Số mặc định là điểm xuất phát, hiệu chỉnh từ dữ liệu thật.
 - `sessions-per-ip`: bot mở tab / context mới liên tục để có session sạch. Văn phòng / mạng di động chung IP có thể chạm ngưỡng → trọng số 40, nhóm môi trường.
+- `ip-flood`: beacon vượt giới hạn bị bỏ, nên không có cờ này thì bot càng nhanh càng vô hình. CGNAT lớn chung một UA phổ biến có thể chạm ngưỡng → nhóm môi trường.
 
 ## 5. Cờ bẫy
 

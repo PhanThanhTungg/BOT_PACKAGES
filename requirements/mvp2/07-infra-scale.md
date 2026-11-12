@@ -19,6 +19,7 @@ Bên dùng truyền một instance `ioredis` vào option `redis` của `createBo
 | Rate limit theo IP | `RateLimiterRedis` (cùng API với bản memory) |
 | Bộ đếm tần suất ([MVP1 04 §4](../mvp1/04-server-signals.md#4-tần-suất)) | `RateLimiterRedis`, chỉ dùng để đếm |
 | Cờ bẫy (`lru-cache`) | `SET trap:<siteId>:<ip>:<uaHash> 1 EX 86400` (cờ chỉ theo IP: TTL ngắn hơn, như MVP1) |
+| Cờ `rate.ip-flood` (`lru-cache`) | `SET flood:<ip>:<uaHash> 1 EX 3600` |
 | Cache DNS xác thực bot tốt | **Giữ** `lru-cache` riêng mỗi instance. Trùng vài lần tra DNS là chấp nhận được |
 | Cache `resolveSite()`, GeoIP, Tor list, dải IP bot | Giữ RAM, mỗi instance tự làm mới |
 
@@ -40,13 +41,15 @@ Interface store đã nguyên tử từ MVP1 (`mergeSession` / `raiseType`, [pack
 
 Vẫn gom theo `sessionId` trong mỗi instance 1 giây, nhưng ghi bằng toán tử nguyên tử, chia hai bước:
 
-**Bước 1 — cộng dồn** (`findOneAndUpdate`, `upsert`, `returnDocument: "after"`):
+**Bước 1 — cộng dồn** (`updateOne` với `upsert` trong một `bulkWrite({ ordered: false })`, rồi đọc lại):
 
 - `$inc`: `signals.<id>` (map `{id: count}`), `pageviews`, các bộ đếm hành vi (Shopify: thêm bộ đếm commerce)
-- `$min: { firstSeen }`, `$max: { lastSeen }`, `$setOnInsert`: siteId, visitorId, IP, UA, asn…
-- Filter theo cả `{ _id, ua }` ([02 §1](02-anti-forgery.md#1-gắn-session-với-trình-duyệt-tạo-ra-nó)): `sessionId` đã có với UA khác thì upsert trùng khoá → store trả `null`, `bot-server` bỏ beacon.
+- `$min: { firstSeen }`, `$max: { lastSeen }`, `$setOnInsert`: siteId, visitorId, IP, UA, asn…, `typeRank: -1` (chưa phân loại, [MVP1 06](../mvp1/06-scoring.md#đơn-vị-session))
+- `asns`: thêm ASN của beacon, giữ tối đa 5 phần tử ([01 §2](01-ip-reputation.md#2-tra-cứu)); dùng update pipeline (`$cond` theo `$size`), vì `$addToSet` không giới hạn được kích thước
+- Filter theo cả `{ _id, ua }` ([02 §1](02-anti-forgery.md#1-gắn-session-với-trình-duyệt-tạo-ra-nó)): `sessionId` đã có với UA khác thì upsert trùng khoá → lỗi của đúng lệnh đó (theo `index` trong `writeErrors`) → store trả `null` cho beacon đó, `bot-server` bỏ beacon. `ordered: false` để một lệnh lỗi không chặn cả lô.
+- `bulkWrite` không trả document sau khi update → `find({ _id: { $in: ids } })` đọc lại các session vừa ghi.
 
-**Bước 2 — chấm điểm & nâng nhãn:** tính `score`, `type` từ bản ghi trả về (logic của MVP1 06 giữ nguyên), rồi:
+**Bước 2 — chấm điểm & nâng nhãn:** tính `score`, `type` từ bản ghi đọc lại (logic của MVP1 06 giữ nguyên). Session có `newRank` không lớn hơn `typeRank` đã đọc → gom vào một `bulkWrite` chỉ `$max` điểm. Session cần nâng nhãn (số ít) → từng lệnh riêng, vì `bulkWrite` không cho biết từng lệnh có khớp điều kiện hay không:
 
 ```
 findOneAndUpdate(
@@ -56,11 +59,11 @@ findOneAndUpdate(
 )
 ```
 
-- Có bản ghi trả về → đúng lần này đã nâng nhãn → `bot-server` gọi `onSessionChange(session, prevType)` đúng một lần; bên dùng cập nhật `dailyStats` ở đó (`$inc` −1 ở loại cũ, +1 ở loại mới). Chỉ một lần ghi thắng được điều kiện `$lt`, nên không đếm trùng.
-- Không khớp → chỉ `$max` điểm (một `updateOne` riêng).
-- **Thứ hạng `typeRank`:** `human` 0 < `suspicious` 1 < `declared-bot` 2 < `bot` 3 < `good-bot` 4. Thứ hạng chỉ tăng nên quy tắc "nhãn chỉ nâng, không hạ" của MVP1 06 được giữ bằng `$lt`. Xác thực DNS thành công → `good-bot` có hạng cao nhất nên luôn thắng, đúng ngoại lệ của MVP1.
+- Có bản ghi trả về → đúng lần này đã nâng nhãn → `bot-server` gọi `onSessionChange(session, prevType)` đúng một lần (`prevType = null` nếu bản ghi cũ có `typeRank = -1`); bên dùng cập nhật `dailyStats` ở đó: lần đầu chỉ +1 ở loại mới, về sau −1 ở loại cũ, +1 ở loại mới, đều theo ngày `firstSeen` của session. Chỉ một lần ghi thắng được điều kiện `$lt`, nên không đếm trùng.
+- Không khớp (instance khác đã nâng trước) → chỉ `$max` điểm (một `updateOne` riêng).
+- **Thứ hạng `typeRank`:** chưa phân loại -1 < `human` 0 < `suspicious` 1 < `declared-bot` 2 < `bot` 3 < `good-bot` 4. Thứ hạng chỉ tăng nên quy tắc "nhãn chỉ nâng, không hạ" của MVP1 06 được giữ bằng `$lt`. Xác thực DNS thành công → `good-bot` có hạng cao nhất nên luôn thắng, đúng ngoại lệ của MVP1.
 - `behavior.no-interaction` (cấp session) tính từ các bộ đếm đã `$inc` trong bản ghi.
-- Mỗi lô 1 giây chỉ tốn hai lượt `bulkWrite` (bước 1, rồi bước 2).
+- Mỗi lô 1 giây: một `bulkWrite` (bước 1) + một `find` + một `bulkWrite` `$max` điểm + vài `findOneAndUpdate` cho session đổi nhãn. Đưa con số này vào load test (§Test case), không ước lượng theo "hai lượt ghi".
 
 ## 3. Hàng đợi
 
@@ -77,11 +80,11 @@ Package không quy định chạy bao nhiêu tiến trình. Phần chung:
 
 **(Shopify)** Cách app Shopify triển khai:
 
-- Hai entrypoint: `web/ingest.js` (`/v1/collect`, `/v1/pixel`) và `web/admin.js` (OAuth, trang admin, `/proxy`, webhook (kể cả `orders/create`), `/v1/api`, các job). Dùng chung mã nguồn và cấu hình.
+- Hai entrypoint: `web/ingest.js` (`/v1/e`, `/v1/ce`) và `web/admin.js` (OAuth, trang admin, `/proxy`, webhook (kể cả `orders/create`), các job). Dùng chung mã nguồn và cấu hình.
 - Ingest có domain riêng (chốt mục để ngỏ ở MVP1 §11). Script và pixel lấy URL ingest từ cấu hình app.
 - `GET /healthz` ở cả hai tiến trình: trả `200` khi kết nối được Mongo. Redis lỗi **không** làm health check fail.
 - Nhận SIGTERM → ngừng nhận request, flush lô đang chờ, rồi thoát (timeout 10 giây).
-- Các job (`features`, xoay khoá token, poller đơn hàng) chạy trong `admin`; tải Tor list do `bot-server` tự làm trong mỗi instance ([01](01-ip-reputation.md)). Nhiều instance `admin` vẫn an toàn vì job nào cũng có khoá (`lockedUntil` / điều kiện trong update).
+- Các job (`features`, poller đơn hàng) chạy trong `admin`; tải Tor list do `bot-server` tự làm trong mỗi instance ([01](01-ip-reputation.md)). Nhiều instance `admin` vẫn an toàn vì job nào cũng có khoá (`lockedUntil` / điều kiện trong update).
 
 ## Test case
 
@@ -89,6 +92,9 @@ Package không quy định chạy bao nhiêu tiến trình. Phần chung:
 |---|---|
 | Hai beacon cùng session, gửi song song tới 2 instance | Cả hai tín hiệu đều có trong `signals` |
 | Session `human` → `bot` do 2 instance gần như cùng lúc | `onSessionChange` chỉ gọi đúng một lần; `dailyStats` chỉ đổi đúng một lần |
+| Session mới, lần phân loại đầu ra `human` | `onSessionChange(session, null)` một lần; `dailyStats.human` +1, không loại nào bị trừ |
+| Session tạo 23:59, thành `bot` lúc 00:01 | `dailyStats` trừ / cộng cùng ngày `firstSeen`, không ngày nào âm |
+| Lô có một beacon lệch UA | Chỉ beacon đó bị bỏ; các beacon khác trong lô vẫn được ghi |
 | Session `bot` nhận beacon sạch | Vẫn `bot` |
 | Googlebot đã xác thực sau khi bị `suspicious` | `good-bot` |
 | Load test 2 instance, 1000 beacon/giây, 10 phút | p95 < 20 ms; tổng `pageviews` = số beacon `load` đã gửi |

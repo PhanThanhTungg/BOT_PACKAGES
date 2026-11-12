@@ -20,7 +20,7 @@ App embed không chạy trong checkout, còn web pixel thì có. Web pixel **th�
 | `payment_info_submitted` | `payment_submitted` | `checkoutToken` |
 
 - Không gửi `page_viewed` (app embed đã thấy page view) và `checkout_completed` (đơn đến qua webhook `orders/create`).
-- Endpoint `POST /v1/pixel`: `{ v, shop, type, visitorId, sessionId, clientId, checkoutToken?, ts, qty? }`. Đi qua cùng các bước của `/v1/collect` (CORS, ≤ 8 KB, rate limit theo IP, ajv, kiểm tra shop, luôn trả `204`).
+- Endpoint `POST /v1/ce`: `{ v, shop, type, visitorId, sessionId, clientId, checkoutToken?, ts, qty? }`. Đi qua cùng các bước của `/v1/e` (CORS, ≤ 8 KB, rate limit theo IP, ajv, kiểm tra shop, luôn trả `204`). Tên đường dẫn trung tính, tránh `pixel` / `collect` ([../mvp1/03](../mvp1/03-ingest-api.md#endpoint)).
 - Access scope thêm: `write_pixels`, `read_customer_events` (kiểm tra tên khi code).
 - **Spike đầu MVP2: pixel có đọc được `sessionId` / `visitorId` mà app embed đã ghi không** (API `browser.localStorage` / `browser.sessionStorage` của pixel; checkout có thể khác origin với storefront tuỳ cấu hình domain).
   - Đọc được → cộng vào đúng session.
@@ -39,9 +39,11 @@ App embed không chạy trong checkout, còn web pixel thì có. Web pixel **th�
 | `commerce.no-storefront` | Session pixel có `checkout_started` nhưng không có beacon storefront nào của `visitorId` / `sessionId` trong 24 giờ | 20 |
 
 - Đếm bằng `rate-limiter-flexible` bản Redis ([07](../mvp2/07-infra-scale.md)), cửa sổ cố định, chỉ để **đếm**.
-- `checkout-fast` đặt 30 (dưới 40) vì người mua bằng Shop Pay có thể đặt xong trong vài giây; tín hiệu này chỉ có tác dụng khi cộng với tín hiệu khác.
+- `checkout-fast` đặt 30 (dưới 40) vì người mua bằng Shop Pay có thể đặt xong trong vài giây; tín hiệu này chỉ có tác dụng khi cộng với tín hiệu khác, và một mình không đủ mở khoá `bot` kể cả khi khách dùng VPN ([../mvp1/06](../mvp1/06-scoring.md#nhóm-tín-hiệu)).
+- `atc-fast` và `checkout-fast` cùng **họ `buy-speed`** ([../mvp1/06](../mvp1/06-scoring.md#họ-tín-hiệu)): cả hai đo một sự việc là "khách mua nhanh", chỉ tính tín hiệu nặng nhất. Không gộp thì khách vào từ quảng cáo, thêm giỏ ngay rồi trả bằng Shop Pay có 40 + 30 = 70 → `bot`.
 - `no-storefront` chỉ xét khi shop đã bật app embed (checklist của MVP1 đã xong) **và** chế độ consent cho phép lưu ID. Cart permalink, Buy Button, link trong email đều hợp lệ nên trọng số thấp và thuộc nhóm môi trường ([../mvp1/06](../mvp1/06-scoring.md#nhóm-tín-hiệu)).
 - App nạp các tín hiệu này vào session bằng `bot.addSignals()`, nên cờ đơn hàng tự động hưởng lợi.
+- **Đơn không có `_bds`** (không có session để nạp): job đơn hàng gọi `bot.checkRequest({ siteId: shop, ip: browser_ip, ua, signals })` với `signals` gồm `commerce.no-storefront` khi đủ điều kiện ở trên. Có GeoIP thì `checkRequest` tự thêm `ip.datacenter` / `ip.tor`.
 
 **Thứ tự xử lý đơn:** job đơn hàng (§3) chạy lần đầu 30 giây sau khi nhận webhook để sự kiện pixel kịp về, tính `commerce.checkout-fast`, chấm lại điểm **trước**, rồi mới quyết định mức rủi ro.
 
@@ -82,6 +84,9 @@ Khối mới **"Hoạt động mua hàng bất thường"**: số session có `c
 | Script Playwright mở trang và thêm giỏ ngay | `commerce.atc-fast` |
 | Thêm giỏ 30 lần trong 1 phút | `commerce.atc-burst` |
 | Khách vào trang sản phẩm từ quảng cáo, mua bằng Shop Pay trong 12 giây | `commerce.checkout-fast` (30) → `human` |
+| Như trên, khách dùng VPN thương mại (`ip.datacenter`, `client.tz-mismatch`) | 90 nhưng trực tiếp 30 → `suspicious`, không ghi `HIGH` |
+| Khách thêm giỏ sau 2 giây, đặt hàng sau 14 giây | `atc-fast` + `checkout-fast` → 40 (họ `buy-speed`) → `suspicious` |
+| Đơn không có `_bds` từ IP AWS, đã bật app embed | `checkRequest` → `ip.datacenter`, `commerce.no-storefront` → `suspicious` |
 | 6 `checkout_started` từ một IP trong 10 phút | `commerce.checkouts-per-ip` |
 | 5 lần `payment_info_submitted` trong một checkout | `commerce.payment-attempts` |
 | Checkout qua cart permalink, không có beacon storefront | `commerce.no-storefront` (20) → `human` |

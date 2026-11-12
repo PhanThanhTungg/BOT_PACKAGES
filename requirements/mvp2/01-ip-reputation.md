@@ -2,9 +2,9 @@
 
 ## Mục đích
 
-Bot chạy JS gần như luôn chạy trên **máy chủ thuê** (cloud / VPS) hoặc đi qua proxy. Đó là đặc điểm hạ tầng, khó giấu hơn dấu vết trình duyệt. Riêng bot thuê **proxy dân cư** (residential proxy) thì vượt qua được nhóm tín hiệu này: đây là giới hạn đã biết ([00 §11](00-scope.md#11-còn-để-ngỏ)).
+Bot chạy JS gần như luôn chạy trên **máy chủ thuê** (cloud / VPS) hoặc đi qua proxy. Đó là đặc điểm hạ tầng, khó giấu hơn dấu vết trình duyệt. Bot thuê **proxy dân cư** (residential proxy) giữ cố định IP thì vượt qua được nhóm tín hiệu này: đây là giới hạn đã biết ([00 §11](00-scope.md#11-còn-để-ngỏ)). Loại xoay IP theo request thì để lại dấu `ip.asn-hopping` (§3).
 
-Mọi tín hiệu ở đây đều dưới 70 và thuộc **nhóm môi trường** ([MVP1 06](../mvp1/06-scoring.md#nhóm-tín-hiệu)): người thật vẫn dùng VPN, Tor, VDI / máy ảo trên cloud, nên không có tín hiệu trực tiếp đi kèm thì tối đa `suspicious`.
+Mọi tín hiệu ở đây đều dưới 70 và thuộc **nhóm môi trường** ([MVP1 06](../mvp1/06-scoring.md#nhóm-tín-hiệu)): người thật vẫn dùng VPN, Tor, VDI / máy ảo trên cloud, nên không đủ bằng chứng trực tiếp đi kèm (≥ 40) thì tối đa `suspicious`.
 
 **Package:** tra cứu và tín hiệu nằm trong `bot-server`; thu `tz` / `tzo` (§4) nằm trong `bot-client`.
 
@@ -45,7 +45,7 @@ Mỗi quý, chạy truy vấn trên dữ liệu `sessions` của bên dùng lớ
 - Mỗi giờ kiểm tra `mtime` của file; file đổi thì mở Reader mới rồi **đổi tham chiếu**. Không đóng Reader cũ khi còn request đang dùng (để GC tự dọn).
 - Tor: `Set` các chuỗi IP (vài nghìn IP, so khớp chính xác).
 - Không có file / tải lỗi lúc khởi động → log cảnh báo, không sinh tín hiệu `ip.*`, `bot-server` vẫn chạy.
-- Ghi vào session: `asn`, `asnOrg`, `country` (dùng cho dashboard và `features`).
+- Ghi vào session: `asn`, `asnOrg`, `country` (dùng cho dashboard và `features`) lúc tạo; `asns` — tập ASN đã gặp trong session, store thêm ở mỗi beacon, giữ tối đa 5 phần tử (đủ để kết luận ≥ 3).
 
 ## 3. Tín hiệu uy tín IP (A6)
 
@@ -53,7 +53,9 @@ Mỗi quý, chạy truy vấn trên dữ liệu `sessions` của bên dùng lớ
 |---|---|---|
 | `ip.datacenter` | ASN của IP có trong `hosting-asn.json` | 40 |
 | `ip.tor` | IP có trong Tor exit list | 40 |
+| `ip.asn-hopping` | Session (một tab) đã đi qua ≥ 3 ASN khác nhau | 40 |
 
+- `asn-hopping`: proxy dân cư xoay IP theo từng request đổi ASN liên tục trong một session; người thật chuyển Wi-Fi ↔ 4G chỉ có 2 ASN. Vẫn có người thật dính (đi tàu đổi sóng liên tục, bật / tắt VPN giữa chừng) → nhóm môi trường, chạy log-only trước như mọi tín hiệu MVP2.
 - Googlebot / Bingbot thật nằm trong datacenter: phân loại `good-bot` xét trước ([MVP1 06](../mvp1/06-scoring.md#phân-loại-type)) nên không bị ảnh hưởng.
 - Tor Browser cố ý đặt timezone `UTC` và đi qua lối ra ở nước khác → **khi có `ip.tor` thì không xét `client.tz-*`** ([08 §2](08-scoring.md#2-quy-tắc-mới)).
 
@@ -113,6 +115,9 @@ Nhiều bên công bố dải IP của crawler dưới dạng JSON: Google (Goog
 | Puppeteer headless trên AWS, `tz = UTC` | `ip.datacenter` + `client.tz-utc` + tín hiệu MVP1 → `bot` |
 | `patchright` trên AWS, không tín hiệu client | `ip.datacenter` + `client.tz-utc` = 60 → `suspicious` |
 | IP không có trong GeoLite2 | Không tín hiệu, không lỗi |
+| Bot xoay proxy dân cư mỗi request, 3 ASN trong một session | `ip.asn-hopping` |
+| Người dùng di động đổi Wi-Fi ↔ 4G nhiều lần (2 ASN) | Không `ip.asn-hopping` |
+| Bot đi qua 50 ASN trong một session | `asns` chỉ giữ 5 phần tử |
 | Khởi động khi chưa có file `.mmdb` / không truyền `geoip` | `bot-server` chạy, log cảnh báo, không `ip.*` |
 | Thay file `.mmdb` khi đang có tải | Không request nào lỗi |
 | Chuyển giờ DST (ví dụ châu Âu cuối tháng 3) | `offsetsByCountry` cập nhật trong 1 giờ; người dùng EU không dính `tz-mismatch` |

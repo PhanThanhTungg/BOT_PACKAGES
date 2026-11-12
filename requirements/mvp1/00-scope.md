@@ -9,7 +9,7 @@ Hai package `@tung/bot-client` và `@tung/bot-server` phát hiện bot truy cậ
 MVP1 coi là thành công khi:
 
 - Một site Express bất kỳ cài hai package, mount 2 route, và nhận được nhãn bot trong vài phút ([§8](#8-cấu-trúc-code-đề-xuất), `examples/express-demo`).
-- Bắt được: Selenium / Puppeteer / Playwright (mặc định và đa số bản stealth), bot giả Googlebot, crawler đi theo link (kể cả không chạy JS), bot chạy JS với tần suất cao.
+- Bắt được (`bot`): Selenium / Puppeteer / Playwright mặc định, bot giả Googlebot, crawler đi theo link (kể cả không chạy JS), bot chạy JS với tần suất cao. Bản stealth (`puppeteer-extra-plugin-stealth`): mục tiêu tối thiểu `suspicious`; `rebrowser-patches`, `patchright` và các công cụ chống phát hiện khác thì ghi lại kết quả thực tế, chưa đặt mục tiêu.
 - Trình duyệt thật phổ biến **không** bị gắn `bot` (ma trận ở mục 9).
 - Script không làm chậm website đo được.
 - (Shopify) Merchant cài app, thấy dashboard; đơn hàng từ session `bot` có cờ rủi ro ([../shopify/mvp1-merchant-output.md](../shopify/mvp1-merchant-output.md)).
@@ -62,7 +62,7 @@ Package không import gì từ `@shopify/*` và không biết DB nào.
 3. Server validate payload, chạy tín hiệu server (03, 04), cộng vào session bằng `store.mergeSession`, chấm lại điểm (06), nâng nhãn bằng `store.raiseType`. Nhãn đổi → `onSessionChange`.
 4. Khách rời trang → client gửi beacon `leave` với tóm tắt hành vi → chấm lại điểm.
 5. Crawler đi theo link bẫy → `trapHit` gắn cờ cho đúng session đã bấm (link do JS chèn mang `sessionId`) và cờ yếu cho IP + UA, gọi `onTrapHit` (05).
-6. Site cần biết một đơn / form có phải bot không → gọi `getVerdict({ sessionId })` hoặc `getVerdict({ visitorId })`.
+6. Site cần biết một đơn / form có phải bot không → gọi `getVerdict({ sessionId })` hoặc `getVerdict({ visitorId })`. Không có session (đơn tạo qua API, khách chặn script) → `checkRequest({ siteId, ip, ua })` chạy luật UA và xác thực bot tốt ngay trên IP / UA của đơn ([../packages.md §5](../packages.md#5-tungbot-server)).
 
 ## 6. Dữ liệu lưu
 
@@ -74,7 +74,7 @@ Gợi ý cho bên dùng lưu bền (app Shopify làm đúng như vậy bằng Mo
 |---|---|---|
 | Session | `store.mergeSession` / `store.raiseType` | 30 ngày (TTL) |
 | Lượt vào bẫy | `onTrapHit` | 30 ngày (TTL) |
-| Thống kê theo ngày, theo `type` | `onSessionChange` (trừ ở loại cũ, cộng ở loại mới) | 13 tháng |
+| Thống kê theo ngày, theo `type` | `onSessionChange`: lần phân loại đầu (`prevType = null`) chỉ cộng ở loại mới; về sau trừ ở loại cũ, cộng ở loại mới. Ghi theo ngày `firstSeen` của session (không theo ngày đổi nhãn, tránh lệch khi session vắt qua nửa đêm) | 13 tháng |
 
 Cờ tạm để trong RAM của process. Dùng thư viện, không tự viết store:
 
@@ -96,7 +96,7 @@ Cờ tạm để trong RAM của process. Dùng thư viện, không tự viết 
 | Phân phối | Registry private, `UNLICENSED`. Không đưa source map client lên production ([../packages.md §3](../packages.md#3-phân-phối-private)) |
 | Độ an toàn | Payload từ trình duyệt là không đáng tin: validate schema, giới hạn kích thước, giới hạn tần suất theo IP |
 | Cấu hình IP | Phần lớn beacon có IP private / loopback → `trust proxy` sai: cảnh báo qua `onError` và tắt mọi tín hiệu theo IP ([03](03-ingest-api.md#lấy-ip)) |
-| Quyền riêng tư | Không thu PII; IP chỉ dùng để chấm điểm. Thời hạn lưu do bên dùng quyết định, gợi ý ở §6 |
+| Quyền riêng tư | Thu dữ liệu cá nhân **tối thiểu**: theo GDPR, IP và `visitorId` là dữ liệu cá nhân; chỉ dùng để phát hiện bot / chống gian lận (cơ sở pháp lý dự kiến: lợi ích chính đáng, chờ pháp lý xác nhận ở §11). Không thu tên, email, nội dung form, query string. Thời hạn lưu do bên dùng quyết định, gợi ý ở §6 |
 
 ## 8. Cấu trúc code đề xuất
 
@@ -124,7 +124,7 @@ App Shopify ở repo riêng hoặc `apps/shopify/`, cài hai package như mọi 
 ## 9. Kiểm thử & Definition of Done
 
 - **Unit test** (`node:test`): từng tín hiệu server, chấm điểm, validate payload, `memoryStore`.
-- **Script trên trình duyệt thật**, chạy trên **`express-demo`** và trên **dev store Shopify** (theme Dawn và ≥ 2 theme phổ biến khác — theme hay tự bắn event giả). Phải ra `human`: Chrome, Edge, Firefox, Safari desktop; **Cốc Cốc**, Samsung Internet, Opera, Brave; Chrome Android; Safari iOS; Chrome iOS; in-app browser Facebook / Instagram / Zalo; Chrome bật "tải PDF thay vì mở". Chrome có DevTools mở: `suspicious` hoặc `human`, không được là `bot`.
+- **Script trên trình duyệt thật**, chạy trên **`express-demo`** và trên **dev store Shopify** (theme Dawn và ≥ 2 theme phổ biến khác — theme hay tự bắn event giả). Phải ra `human`: Chrome, Edge, Firefox, Safari desktop; **Cốc Cốc**, Samsung Internet, Opera, Brave; Chrome Android; Safari iOS; Chrome iOS; in-app browser Facebook / Instagram / Zalo; Chrome bật "tải PDF thay vì mở"; **screen reader** NVDA (Windows, browse mode) và VoiceOver (iOS) đi ≥ 3 trang; site có app / thư viện tự `dispatchEvent` (app "trì hoãn JS tới khi có tương tác", accessibility overlay) — chọn 1–2 app phổ biến trên Shopify. Chrome có DevTools mở, trình duyệt có extension đổi UA: `suspicious` hoặc `human`, không được là `bot`.
 - **Ma trận bot** (chạy script tự động trên cả hai môi trường). Phải ra `bot`: Puppeteer và Playwright mặc định; Selenium + ChromeDriver; Puppeteer + `puppeteer-extra-plugin-stealth`, Playwright + `rebrowser-patches`, `patchright` (ba loại này ghi lại kết quả thực tế — mục tiêu là `bot` hoặc `suspicious`); `curl` vào link bẫy; UA Googlebot từ máy thường. Ghi lại kết quả thực tế (chưa đặt mục tiêu): `nodriver`, SeleniumBase UC, `undetected-chromedriver`, Camoufox, AI agent (Browser Use), anti-detect browser nếu có tài khoản thử. Bot đóng trang < 1 giây sau khi tải: vẫn có beacon. Bot chặn script / chặn `<endpoint>`: không có session — giới hạn của MVP1 (chỉ link bẫy còn thấy), MVP2 xử lý ở `middleware()` bằng `type: 'unknown'`.
 - **Đo hiệu năng:** Lighthouse trang chủ khi bật và tắt client, chênh lệch không đáng kể.
 - **Chạy thử trước khi gắn cờ thật:** ≥ 2 tuần trên site / shop pilot, chỉ tính và lưu nhãn, không ghi cờ lên đơn. **Chỉ số báo động gắn nhầm** (không cần nhãn): trong các session có tương tác trusted (`mousemove` / `touchstart` / `wheel` / `keydown`), tỷ lệ thành `bot` mà không có tín hiệu trọng số 100 nào. Vượt 0,1% thì chưa bật cờ, xem lại luật.
@@ -146,7 +146,7 @@ App Shopify ở repo riêng hoặc `apps/shopify/`, cài hai package như mọi 
 - Beacon gửi thẳng tới `bot-server`, không qua proxy làm mất header.
 - Một session = một `sessionId` trong `sessionStorage` (một tab, tới khi đóng tab).
 - Cờ tạm để trong RAM; dữ liệu bền vững do bên dùng lưu.
-- Muốn thành `bot` phải có ít nhất một tín hiệu trực tiếp; chỉ có tín hiệu môi trường / mạng thì tối đa `suspicious` ([06](06-scoring.md#nhóm-tín-hiệu)).
+- Muốn thành `bot` thì tổng trọng số tín hiệu trực tiếp phải ≥ 40; chỉ có tín hiệu môi trường / mạng, hoặc cộng thêm một tín hiệu trực tiếp yếu, thì tối đa `suspicious` ([06](06-scoring.md#nhóm-tín-hiệu)). Tín hiệu cùng một sự việc (họ) chỉ tính tín hiệu nặng nhất ([06](06-scoring.md#họ-tín-hiệu)).
 - Store ghi nguyên tử ngay từ MVP1: một interface cho cả một lẫn nhiều instance.
 - Cờ đơn hàng ở MVP1 chỉ cho `bot` (`HIGH`); `suspicious` chỉ hiện ở dashboard.
 

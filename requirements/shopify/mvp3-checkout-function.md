@@ -22,7 +22,7 @@ Dùng dữ liệu MVP2 và một prototype Function trên dev store.
 | Q1 | Bao nhiêu % đơn `HIGH` có session **đã là `bot` trước** `checkout_started`? (chế độ `block-flagged` chặn được những đơn này) | Truy vấn `orderRisks` + `sessions` + mốc thời gian beacon / pixel, 30 ngày | ≥ 30% |
 | Q2 | Trong số đơn ở Q1, bao nhiêu % bị merchant đánh dấu "Không phải bot"? | `labels` | ≤ 1% |
 | Q3 | Merchant có cần chặn không (bán hàng drop số lượng giới hạn, bị thử thẻ)? | Phỏng vấn ≥ 5 merchant đang dùng app | ≥ 2 merchant muốn bật |
-| Q4 | Input của Function có đọc được: cart attribute, tag sản phẩm (`hasAnyTag`), `buyerJourney.step`, metafield cấu hình của validation, **ngày hiện tại** (`localTime` hoặc tương đương), **id / token của cart**? HMAC-SHA256 có nằm trong giới hạn instruction không? | Prototype Rust trên dev store | Đọc được tất cả, trừ id cart (có thì tốt hơn) |
+| Q4 | Input của Function có đọc được: cart attribute, tag sản phẩm (`hasAnyTag`), `buyerJourney.step`, metafield cấu hình của validation, **ngày hiện tại** (`localTime` hoặc tương đương), **id / token của cart**? HMAC-SHA256 có nằm trong giới hạn instruction không? | Prototype Rust trên dev store | Đọc được tất cả. Không đọc được id / token cart → **no-go cho `require-human`** (một token `h` lấy từ trình duyệt thật dùng được cho cart của cả đàn bot tới hết ngày hôm sau); `block-flagged` vẫn go được |
 
 Ghi kết quả vào tài liệu này. Không đạt → dừng E4, ghi lý do.
 
@@ -40,12 +40,12 @@ Chỉ thực thi ở bước `CHECKOUT_COMPLETION` (kiểm tra tên enum khi cod
 
 ### Verdict token
 
-- `POST /v1/verdict` (ingest, CORS) với body `{ shop, sessionId, tk, cartToken }`. Server đọc session hiện tại và trả `{ t }`:
+- `POST /v1/verdict` (ingest, CORS) với body `{ shop, sessionId, cartToken }`. Server đọc session hiện tại và trả `{ t }`:
   - `payload = base64url(JSON { s: shopId, v: "h" | "b", d: yyyymmdd, c: cartToken? })`
   - `t = kid + "." + payload + "." + hex(HMAC-SHA256(fnSecret, payload))`
   - `v = "b"` khi `type = bot`; `v = "h"` khi `type ∈ {human, good-bot}` và session có ≥ 1 beacon `leave` (đã có dữ liệu hành vi); các trường hợp khác không trả token.
-  - `c` chỉ có khi Q4 xác nhận Function đọc được id / token cart. Khi có, token không dùng lại được cho cart khác.
-- `fnSecret` tách riêng khỏi secret của token Liquid ([MVP2 02](../mvp2/02-anti-forgery.md)), lưu ở `shops.fnSecrets[]` và ở metafield của validation (§3); xoay mỗi 30 ngày, giữ 2 `kid`.
+  - `c` **bắt buộc** với `require-human` (Q4): token không dùng lại được cho cart khác. Với `block-flagged` thì `c` không bắt buộc — bot không có lợi gì khi dùng lại token `b`.
+- `fnSecret` lưu ở `shops.fnSecrets[]` và ở metafield của validation (§3); xoay mỗi 30 ngày, giữ 2 `kid`.
 - Rate limit `/v1/verdict`: 30 / phút / IP.
 
 ### Script ghi cờ vào cart
@@ -79,7 +79,7 @@ query Input {
 **Logic:**
 
 1. `step ≠ CHECKOUT_COMPLETION` hoặc `mode = off` → không lỗi.
-2. Tách `_bdv`, kiểm tra `kid`, HMAC, `d` ∈ {hôm nay, hôm qua}, `s`, `c` (nếu có).
+2. Tách `_bdv`, kiểm tra `kid`, HMAC, `d` ∈ {hôm nay, hôm qua}, `s`, `c` (bắt buộc khớp cart hiện tại ở `require-human`; có thì kiểm ở `block-flagged`).
 3. `block-flagged`: token hợp lệ và `v = "b"` → trả lỗi.
 4. `require-human`: có dòng `bot-protected` và (không có token hợp lệ **hoặc** `v ≠ "h"`) → trả lỗi.
 5. Thông báo lỗi: "Không thể hoàn tất đơn hàng lúc này. Vui lòng tải lại trang cửa hàng và thử lại." Merchant sửa được nội dung trong Cài đặt.
@@ -109,6 +109,7 @@ query Input {
 | `require-human`, bot không có token mua sản phẩm `bot-protected` | Bị chặn |
 | `require-human`, cart chỉ có sản phẩm không gắn tag | Không chặn |
 | Token của shop A dùng ở shop B | Không hợp lệ |
+| `require-human`, token `h` của cart A gắn vào cart B | Không hợp lệ → bị chặn |
 | Token cũ hơn hôm qua | Không hợp lệ |
 | Sửa `v` trong payload | Sai chữ ký → không hợp lệ |
 | Function panic / vượt giới hạn | Checkout vẫn hoàn tất (`blockOnFailure: false`) |

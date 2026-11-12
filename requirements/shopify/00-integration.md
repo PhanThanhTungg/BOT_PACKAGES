@@ -6,7 +6,7 @@
 |---|---|
 | [mvp1-merchant-output.md](mvp1-merchant-output.md) | Dashboard, cờ rủi ro đơn hàng (E1), GDPR |
 | [mvp2-commerce-signals.md](mvp2-commerce-signals.md) | Tín hiệu giỏ hàng / checkout qua web pixel (E2) |
-| [mvp2-flow-and-api.md](mvp2-flow-and-api.md) | Shopify Flow (E3), API nhãn bot cho app khác |
+| [mvp2-flow-and-api.md](mvp2-flow-and-api.md) | Shopify Flow (E3); API đọc nhãn (hoãn) |
 | [mvp3-checkout-function.md](mvp3-checkout-function.md) | Chặn ở checkout bằng Shopify Function (E4) |
 
 ## 1. Ràng buộc của nền tảng Shopify
@@ -24,13 +24,14 @@
 
 - Shopify đã có lớp bảo vệ riêng (CDN, hCaptcha cho form, bot protection cho Cart với shop Plus). App bổ sung **khả năng nhìn thấy và gắn cờ**, không thay thế lớp đó.
 - Hệ quả: A8, A9, A10, B4 và middleware chặn (M1) ở [../overview.md](../overview.md) **không làm được** trên Shopify.
+- Cào dữ liệu qua JSON công khai của shop (`/products.json`, `/collections/<handle>/products.json`, `/products/<handle>.js`) không đi qua HTML / JS và không chạm link bẫy → app **không thấy**. Không hứa với merchant phát hiện loại này.
 
 ## 2. Thành phần app
 
 | Thành phần | Dùng cho |
 |---|---|
 | App Express dùng `@shopify/shopify-app-express` | OAuth cài app, lưu session/token, xác thực webhook, chữ ký app proxy |
-| `bot-server` mount trong app | `POST /v1/collect` (beacon, cross-origin), `bot.trapHit()` từ route app proxy |
+| `bot-server` mount trong app | `POST /v1/e` (beacon, cross-origin), `bot.trapHit()` từ route app proxy, `bot.checkRequest()` cho đơn không có session |
 | Theme app extension, **app embed block** (target `body`) | Nạp `bot-client` (§3) |
 | Web pixel app extension (MVP2) | Sự kiện giỏ hàng / checkout cho tín hiệu `commerce.*` ([mvp2-commerce-signals.md](mvp2-commerce-signals.md)) |
 | App proxy (`/apps/<subpath>` → `/proxy`) | Link bẫy (§4) |
@@ -44,7 +45,7 @@
 | Tuỳ chọn | Giá trị trong app Shopify |
 |---|---|
 | `siteId` | Myshopify domain của shop |
-| `resolveSite(shop)` | Tra collection `shops` (cache RAM, làm mới vài phút): shop đang cài → `{ origins }` = myshopify domain + các domain của shop (lưu lúc cài, cập nhật định kỳ qua Admin API); đã gỡ → `null` |
+| `resolveSite(shop)` | Giữ **toàn bộ** shop đang cài trong một `Map` trong RAM, nạp lại từ collection `shops` mỗi vài phút; không truy vấn Mongo theo từng beacon (`siteId` ngẫu nhiên luôn trượt cache, [../mvp1/03](../mvp1/03-ingest-api.md#endpoint)). Shop đang cài → `{ origins }` = myshopify domain + các domain của shop (lưu lúc cài, cập nhật định kỳ qua Admin API); không có trong `Map` → `null` |
 | `store` | Store MongoDB, ghi lô (§5) |
 | `onSessionChange` | Cập nhật `dailyStats` |
 | `onTrapHit` | Ghi `trapHits` |
@@ -92,9 +93,9 @@ Index `sessions`: (`siteId`, `sessionId`) unique; (`siteId`, `visitorId`, `lastS
 ## 6. Luồng chính
 
 1. Merchant cài app → OAuth → trang admin hiện checklist, có **deep link bật app embed**.
-2. Khách mở trang → `bot-client` gửi beacon về `POST /v1/collect` của app → `bot-server` chấm điểm, lưu qua store Mongo.
+2. Khách mở trang → `bot-client` gửi beacon về `POST /v1/e` của app → `bot-server` chấm điểm, lưu qua store Mongo.
 3. Crawler đi theo link bẫy → app proxy → `/proxy/t` → `bot.trapHit()`.
-4. Khách đặt hàng → webhook `orders/create` mang `_bds` → app gọi `getVerdict({ sessionId })` → tạo đánh giá rủi ro nếu cần ([mvp1-merchant-output.md](mvp1-merchant-output.md)).
+4. Khách đặt hàng → webhook `orders/create` mang `_bds` → app gọi `getVerdict({ sessionId })`; không có `_bds` → `checkRequest()` trên IP / UA của đơn → tạo đánh giá rủi ro nếu cần ([mvp1-merchant-output.md](mvp1-merchant-output.md)).
 5. Merchant mở app → dashboard tổng hợp từ `dailyStats`, `trapHits`, `orderRisks`.
 
 ## 7. Test & Definition of Done (Shopify)
@@ -121,9 +122,9 @@ Ma trận người thật / bot chạy trên dev store như [../mvp1/00 §9](../
 
 | Việc | Cách làm trên Shopify | Đặc tả chung |
 |---|---|---|
-| Token có ký | **Hoãn** tới khi đo được beacon giả đáng kể: token chung cho mọi khách, tải một trang là có. Thiết kế Liquid ở phụ lục của [../mvp2/02](../mvp2/02-anti-forgery.md#phụ-lục--token-cho-shopify-hoãn) | [../mvp2/02](../mvp2/02-anti-forgery.md) |
+| Token có ký | **Không làm**: token chung cho mọi khách, tải một trang là có, không bao giờ là tín hiệu quyết định | [../mvp2/02 §2](../mvp2/02-anti-forgery.md#2-token-có-ký-không-làm) |
 | Bẫy form | Bản IIFE trong app embed gọi `protectForms('form:has(input[name="form_type"])')` khi merchant bật `formProtection`; `formType` = giá trị `form_type` | [../mvp2/04](../mvp2/04-form-honeypot.md) |
-| Tín hiệu `commerce.*` | Web pixel gửi sự kiện về `/v1/pixel`; app tính tín hiệu rồi nạp vào `bot-server` bằng `bot.addSignals({ siteId: shop, sessionId, signals })` | [mvp2-commerce-signals.md](mvp2-commerce-signals.md), [../mvp2/08](../mvp2/08-scoring.md) |
+| Tín hiệu `commerce.*` | Web pixel gửi sự kiện về `/v1/ce`; app tính tín hiệu rồi nạp vào `bot-server` bằng `bot.addSignals({ siteId: shop, sessionId, signals })` | [mvp2-commerce-signals.md](mvp2-commerce-signals.md), [../mvp2/08](../mvp2/08-scoring.md) |
 | Spike header qua app proxy | Kết quả ghi ở §4 | — |
 
 ## 9. Còn để ngỏ

@@ -64,7 +64,7 @@ Lưu `sampleRate` trong mỗi bản ghi để khi train có thể hiệu chỉnh
 | Header | Bitmap header có / không; **chữ ký thứ tự header** (§3.1) |
 | Kết quả | `signals` (map id → count), `score`, `type` |
 
-Không lưu: IP, `visitorId`, `path`, `referrer`, token.
+Không lưu: IP, `visitorId`, `path`, `referrer`.
 
 ### 3.1 Chữ ký thứ tự header (chuẩn bị A4)
 

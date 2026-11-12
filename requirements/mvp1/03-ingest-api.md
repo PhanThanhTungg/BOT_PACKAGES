@@ -8,15 +8,17 @@ Nhận beacon từ client ([01](01-storefront-script.md)). Đây là cửa ngõ 
 
 ## Endpoint
 
-Đường dẫn do bên dùng chọn khi mount (ví dụ `POST /bot/collect`). Adapter Express làm bước 1–2 và 7; hàm lõi `collect({ body, headers, ip })` làm bước 3–6 và 8.
+Đường dẫn do bên dùng chọn khi mount (ví dụ `POST /bd/e`). Adapter Express làm bước 1–2 và 7; hàm lõi `collect({ body, headers, ip })` làm bước 3–6 và 8.
+
+**Đặt tên trung tính:** tránh `collect`, `track`, `pixel`, `beacon`, `analytics` trong đường dẫn hay tên domain. Danh sách chặn của ad-blocker hay khớp các từ này → người dùng có ad-blocker mất beacon (giảm độ phủ; ở MVP2 thành `unknown` trong `middleware()`). README package ghi rõ.
 
 | Bước | Làm gì | Nếu sai |
 |---|---|---|
 | 1. CORS | Chỉ khi request có `Origin` khác domain của endpoint: trả `Access-Control-Allow-Origin` nếu `Origin` thuộc `origins` của site (`resolveSite`), trả lời preflight `OPTIONS`. Không dùng cookie nên không cần `Allow-Credentials`. Cùng domain thì bỏ qua bước này | — |
 | 2. Giới hạn kích thước | Body tối đa `maxBodyBytes` (mặc định 8 KB), đọc dạng text (vì client gửi `text/plain`) rồi `JSON.parse` | `413` / bỏ |
-| 3. Giới hạn tần suất theo IP | `rate-limiter-flexible` bản memory: quá `rateLimitPerIp` beacon / phút / IP (mặc định 600) thì **bỏ beacon**, chỉ tăng một bộ đếm "bị bỏ" để thống kê | Bỏ im lặng, vẫn trả `204` |
+| 3. Giới hạn tần suất theo IP | `rate-limiter-flexible` bản memory: quá `rateLimitPerIp` beacon / phút / IP (mặc định 600) thì **bỏ beacon**, tăng bộ đếm "bị bỏ", ghi cờ `ip + hash(ua)` (`lru-cache`, TTL 1 giờ) và gọi `onRateLimit({ ip, ua })` tối đa 1 lần / IP / phút. Beacon sau đó của cùng IP + UA (lọt dưới ngưỡng) nhận `rate.ip-flood` ([04 §4](04-server-signals.md#4-tần-suất)): bot không được càng nhanh càng vô hình | Bỏ im lặng, vẫn trả `204` |
 | 4. Validate schema | `ajv` với JSON Schema compile một lần khi khởi động; bật `removeAdditional` để bỏ trường lạ. Đúng các trường ở [01 §6](01-storefront-script.md#6-payload); kiểu dữ liệu, độ dài chuỗi, ID đúng dạng UUID; `v` nằm trong các phiên bản server còn đọc được ([../packages.md §6](../packages.md#6-phiên-bản)) | Bỏ, trả `204` |
-| 5. Kiểm tra site | `resolveSite(siteId)` của bên dùng trả `{ origins }`. Kết quả cache trong RAM vài phút. Site đơn lẻ trả cố định | `null` → bỏ, trả `204` |
+| 5. Kiểm tra site | `resolveSite(siteId)` của bên dùng trả `{ origins }`. Kết quả cache trong RAM vài phút, **kể cả `null`**. Site đơn lẻ trả cố định. `siteId` ngẫu nhiên luôn trượt cache → bên dùng nhiều site nên tra trong RAM, không truy vấn DB mỗi beacon (app Shopify giữ toàn bộ shop đang cài trong một `Map`) | `null` → bỏ, trả `204` |
 | 6. Kiểm tra Origin | `Origin` thuộc `origins` của site. Request cùng domain vẫn mang `Origin` với `POST` | Không bỏ; gắn tín hiệu `server.origin-mismatch` ([04](04-server-signals.md)) |
 | 7. Trả lời | `204 No Content` ngay | — |
 | 8. Xử lý sau | Hàng đợi trong process, tối đa `maxQueue` beacon (đầy thì bỏ beacon mới, tăng bộ đếm "bị bỏ"; không để bộ nhớ tăng vô hạn khi bị flood hoặc store chậm): tín hiệu server ([04](04-server-signals.md)) → `store.mergeSession` (cộng tín hiệu, bộ đếm) → chấm điểm ([06](06-scoring.md)) → `store.raiseType` → `onSessionChange` nếu `type` đổi | Lỗi (kể cả lỗi từ store / hook của bên dùng) thì nuốt và báo qua `onError` nếu có, không ảnh hưởng client |
@@ -30,13 +32,13 @@ Beacon đến từ trình duyệt của khách bất kỳ, nên không có bí m
 - Ai cũng gửi được beacon giả cho một site. Bước 3–6 giới hạn thiệt hại: bị giới hạn tần suất, phải đúng schema, phải là site thật.
 - Beacon giả "trông như người" chỉ làm bot đó **tránh bị đếm**, không ảnh hưởng người khác.
 - Beacon giả "trông như bot" cho `visitorId` của người khác → có thể làm bẩn số liệu. Rủi ro chấp nhận ở MVP1, vì `visitorId` ngẫu nhiên và không lộ ra ngoài trình duyệt của chủ nó.
-- MVP2: token ngắn hạn có ký, backend của site in vào trang bằng `issueToken()` ([../mvp2/02](../mvp2/02-anti-forgery.md)).
+- Không làm token có ký: tải một trang là có token, nên token không bao giờ là tín hiệu quyết định ([../mvp2/02 §2](../mvp2/02-anti-forgery.md#2-token-có-ký-không-làm)). Beacon giả bằng thư viện HTTP đã bị luật header bắt ([04 §2](04-server-signals.md#2-header-thiếu--mâu-thuẫn-chỉ-loại-browser)).
 
 ## Lấy IP
 
 - Hàm lõi nhận `ip` từ bên dùng, không tự đọc header.
 - Adapter Express dùng `req.ip`. Bên dùng đứng sau load balancer / CDN thì phải cấu hình `trust proxy` đúng số hop; tài liệu package ghi rõ điều này, vì cấu hình sai thì mọi beacon có chung IP của load balancer.
-- **Tự kiểm tra cấu hình:** nếu > 50% beacon trong cửa sổ gần nhất (1.000 beacon) có IP private / loopback (`10.`, `172.16–31.`, `192.168.`, `127.`, `::1`, `fc00::/7`) thì `trust proxy` gần như chắc chắn sai: báo qua `onError` và **tắt mọi tín hiệu theo IP** (`rate.sessions-per-ip`, cờ bẫy theo IP; `ip.*` ở MVP2) cho tới khi tỷ lệ về bình thường. Không tắt thì mọi người chung một IP và cùng dính các tín hiệu này.
+- **Tự kiểm tra cấu hình:** nếu > 50% beacon trong cửa sổ gần nhất (1.000 beacon) có IP private / loopback (`10.`, `172.16–31.`, `192.168.`, `127.`, `::1`, `fc00::/7`) thì `trust proxy` gần như chắc chắn sai: báo qua `onError` và **tắt mọi tín hiệu theo IP** (`rate.sessions-per-ip`, `rate.ip-flood`, cờ bẫy theo IP; `ip.*` ở MVP2) **và giới hạn tần suất theo IP** (bước 3) cho tới khi tỷ lệ về bình thường. Không tắt thì mọi người chung một IP: cùng dính các tín hiệu này, và beacon vượt 600 / phút của cả site bị bỏ.
 - Chuẩn hoá `::ffff:1.2.3.4` → `1.2.3.4`.
 - IP nằm trong `Session` (bên dùng lưu, gợi ý TTL 30 ngày) và cờ RAM.
 
@@ -61,11 +63,12 @@ Package gọi `store.mergeSession` cho mỗi beacon và `store.raiseType` khi ch
 | Body > 8 KB | Bị bỏ |
 | JSON lỗi / thiếu trường / ID sai dạng / `v` quá cũ | `204`, không gọi store |
 | `resolveSite` trả `null` | `204`, không gọi store |
-| IP gửi quá giới hạn | Beacon thừa bị bỏ, bộ đếm "bị bỏ" tăng |
+| Cùng `siteId` không hợp lệ gửi liên tục | `resolveSite` chỉ bị gọi 1 lần trong thời gian cache |
+| IP gửi quá giới hạn | Beacon thừa bị bỏ, bộ đếm "bị bỏ" tăng; `onRateLimit` gọi 1 lần / phút; beacon kế tiếp của cùng IP + UA có `rate.ip-flood` |
 | Preflight `OPTIONS` từ origin hợp lệ | Trả đúng header CORS |
 | Cùng domain | Không có header CORS thừa, beacon vẫn được xử lý |
 | `Origin` không thuộc site | Ghi với tín hiệu `server.origin-mismatch` |
 | `store.mergeSession` / hook throw | Vẫn `204`, process không sập, `onError` được gọi |
 | 1000 beacon / giây với `memoryStore` (load test) | p95 < 20 ms |
 | Hàng đợi đầy (`maxQueue`) | Beacon mới bị bỏ, bộ đếm "bị bỏ" tăng, bộ nhớ không tăng tiếp |
-| `trust proxy` sai: mọi beacon có IP `10.0.0.1` | Có cảnh báo qua `onError`; không ai dính `rate.sessions-per-ip` / cờ bẫy theo IP |
+| `trust proxy` sai: mọi beacon có IP `10.0.0.1` | Có cảnh báo qua `onError`; không ai dính `rate.sessions-per-ip` / `rate.ip-flood` / cờ bẫy theo IP; beacon không bị bỏ vì giới hạn theo IP |

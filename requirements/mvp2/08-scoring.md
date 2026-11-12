@@ -8,11 +8,9 @@ Bổ sung [MVP1 06](../mvp1/06-scoring.md). Bảng trọng số và quy tắc n�
 |---|---|---|---|
 | `ip.datacenter` | 40 | môi trường | [01](01-ip-reputation.md) |
 | `ip.tor` | 40 | môi trường | [01](01-ip-reputation.md) |
+| `ip.asn-hopping` | 40 | môi trường | [01](01-ip-reputation.md) |
 | `client.tz-mismatch` | 20 | môi trường | [01](01-ip-reputation.md) |
 | `client.tz-utc` | 20 | môi trường | [01](01-ip-reputation.md) |
-| `server.no-token` | 30 | trực tiếp | [02](02-anti-forgery.md) (chỉ khi bên dùng truyền `getTokenSecrets`) |
-| `server.bad-token` | 60 | trực tiếp | [02](02-anti-forgery.md) |
-| `server.token-expired` | 0 | — | [02](02-anti-forgery.md) |
 | `commerce.atc-fast` (Shopify) | 40 | trực tiếp | [shopify/mvp2-commerce-signals](../shopify/mvp2-commerce-signals.md) |
 | `commerce.atc-burst` (Shopify) | 60 | trực tiếp | [shopify/mvp2-commerce-signals](../shopify/mvp2-commerce-signals.md) |
 | `commerce.checkout-fast` (Shopify) | 30 | trực tiếp | [shopify/mvp2-commerce-signals](../shopify/mvp2-commerce-signals.md) |
@@ -28,10 +26,11 @@ Bổ sung [MVP1 06](../mvp1/06-scoring.md). Bảng trọng số và quy tắc n�
 
 ## 2. Quy tắc mới
 
-- **Không cộng điểm hai lần cho cùng một sự việc:**
-  - Có `client.tz-utc` thì không xét `client.tz-mismatch`.
+- **Không cộng điểm hai lần cho cùng một sự việc** ([MVP1 06 §Họ tín hiệu](../mvp1/06-scoring.md#họ-tín-hiệu)):
+  - Họ `tz`: `client.tz-utc`, `client.tz-mismatch` — chỉ tính một.
+  - Họ `buy-speed`: `commerce.atc-fast`, `commerce.checkout-fast` — khách mua nhanh không bị cộng hai lần.
   - Có `ip.tor` thì không xét `client.tz-*`.
-- **Tín hiệu mạng thuộc nhóm môi trường** ([MVP1 06](../mvp1/06-scoring.md#nhóm-tín-hiệu)): `ip.*`, `client.tz-*`, `commerce.no-storefront` cộng với `client.headless-renderer`, `client.cdp`… không bao giờ đủ thành `bot` khi thiếu tín hiệu trực tiếp. Người dùng VPN / Tor / VDI vì vậy tối đa `suspicious`. Giữ thành test bắt buộc.
+- **Tín hiệu mạng thuộc nhóm môi trường** ([MVP1 06](../mvp1/06-scoring.md#nhóm-tín-hiệu)): `ip.*`, `client.tz-*`, `commerce.no-storefront` cộng với `client.headless-renderer`, `client.cdp`… không bao giờ đủ thành `bot` khi tổng tín hiệu trực tiếp < 40. Người dùng VPN / Tor / VDI vì vậy tối đa `suspicious`, kể cả khi mua nhanh (`checkout-fast` 30). Giữ thành test bắt buộc.
 - Tín hiệu `commerce.*` chỉ có ở app Shopify: app tính rồi đưa vào `bot-server` như tín hiệu từ bên dùng (nạp bằng `bot.addSignals()`: [../shopify/00-integration.md §8](../shopify/00-integration.md#8-bổ-sung-ở-mvp2)). Chúng đến sau beacon storefront → session có thể nâng nhãn ở thời điểm checkout. Thứ tự xử lý đơn xem [shopify/mvp2-commerce-signals §2](../shopify/mvp2-commerce-signals.md#2-tín-hiệu).
 
 ## 3. Bật dần tín hiệu mới
@@ -50,7 +49,7 @@ Package chỉ trả `reasons` dạng id. Câu mô tả do bên dùng giữ; app 
 | `ip.tor` | Truy cập qua mạng Tor |
 | `client.tz-mismatch` | Giờ của thiết bị không khớp quốc gia của địa chỉ IP |
 | `client.tz-utc` | Thiết bị để múi giờ UTC (thường gặp ở máy chủ) |
-| `server.bad-token` | Dữ liệu gửi về bị giả mạo |
+| `ip.asn-hopping` | Đổi mạng liên tục trong một lượt truy cập (dấu hiệu proxy xoay vòng) |
 | `commerce.atc-burst` | Thêm vào giỏ hàng liên tục với tốc độ bất thường |
 | `commerce.payment-attempts` | Gửi thông tin thanh toán nhiều lần (dấu hiệu thử thẻ) |
 | `form.honeypot` | Điền vào ô ẩn mà người thật không nhìn thấy |
@@ -67,9 +66,10 @@ Package chỉ trả `reasons` dạng id. Câu mô tả do bên dùng giữ; app 
 | (Shopify) `patchright` trên AWS, thêm giỏ hàng loạt | `ip.datacenter`, `client.tz-utc`, `commerce.atc-burst` | 100 | `bot` |
 | (Shopify) Bot thử thẻ từ một IP | `commerce.payment-attempts`, `commerce.checkouts-per-ip` | 100 | `bot` |
 | (Shopify) Khách mua bằng Shop Pay trong 12 giây | `commerce.checkout-fast` (Shopify) | 30 | `human` |
+| (Shopify) Khách dùng NordVPN, mua nhanh bằng Shop Pay | `ip.datacenter`, `client.tz-mismatch`, `commerce.checkout-fast` | 90 (trực tiếp 30) | `suspicious` |
+| (Shopify) Khách thêm giỏ < 3 giây rồi đặt hàng < 15 giây | `commerce.atc-fast`, `commerce.checkout-fast` | 40 (họ `buy-speed`) | `suspicious` |
 | Bot điền mọi ô của form liên hệ | `form.honeypot` | 100 | `bot` |
-| `curl` gửi beacon đúng schema, không token, UA Chrome | `server.no-token`, `header.no-accept-language`, `header.no-sec-fetch`, `header.no-client-hints` | 100 | `bot` |
-| Site mới xoay khoá, trang cache còn `kid` cũ | — | 0 | `human` |
+| `curl` gửi beacon đúng schema, UA Chrome | `header.no-accept-language`, `header.no-sec-fetch`, `header.no-client-hints` | 100 | `bot` |
 | Nhân viên dùng VDI trên Azure | `ip.datacenter`, `client.headless-renderer` | 80 | `suspicious` (chỉ có tín hiệu môi trường) |
 | `middleware()`: `python-requests` gọi `/api/login`, UA Chrome, không có session | `header.no-accept-language`, `header.no-sec-fetch`, `header.no-client-hints`, `api.no-session` | 100 | `bot` |
 | `middleware()`: `curl_cffi` giả đủ header Chrome, không có session | `api.no-session` | 0 | `unknown` |
