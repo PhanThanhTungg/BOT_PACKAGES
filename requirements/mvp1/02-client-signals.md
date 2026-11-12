@@ -37,8 +37,9 @@ Script trả về **tên** các biến tìm thấy (để `reasons` rõ ràng), 
 
 - Kích hoạt cả khi **người dùng mở DevTools** → trọng số 60, một mình chỉ ra `suspicious`.
 - Hành vi phụ thuộc phiên bản Chrome và có thể bị vá → **kiểm tra lại trên Chrome mới nhất khi code**, giữ trong ma trận test.
-- Chỉ áp dụng cho trình duyệt nhân Chromium (Firefox không dùng CDP theo cách này).
+- Chỉ áp dụng cho trình duyệt nhân Chromium (Firefox không dùng CDP theo cách này) — Camoufox (anti-detect nhân Firefox) vì vậy không dính C2.
 - **Đối thủ trực tiếp:** `rebrowser-patches` và `patchright` vá đúng lỗ hổng này (tránh bật domain Runtime của CDP). Bot dùng chúng sẽ không dính `client.cdp` → phải dựa vào C3, C5 và tín hiệu server. Cả hai nằm trong ma trận test ([00 §9](00-scope.md#9-kiểm-thử--definition-of-done)).
+- Vì kích hoạt cả khi mở DevTools, `client.cdp` thuộc **nhóm môi trường** ([06](06-scoring.md#nhóm-tín-hiệu)): một mình hoặc cùng tín hiệu môi trường / mạng khác (ví dụ dev mở DevTools trên VPN) tối đa là `suspicious`.
 
 ## C3 — Môi trường bất thường (beacon `load`)
 
@@ -52,7 +53,7 @@ Script trả về **tên** các biến tìm thấy (để `reasons` rõ ràng), 
 | `client.no-plugins` | `navigator.plugins.length` | UA Chrome / Edge / Firefox desktop bản ≥ 100 mà bằng 0 (các bản này luôn có plugin PDF dựng sẵn) | 30 |
 | `client.platform-mismatch` | `navigator.platform` | Lệch hệ điều hành trong UA (ví dụ UA Windows, platform `Linux x86_64`) | 40 |
 
-Ngoại lệ (không áp `no-window-chrome`, `no-plugins`): trình duyệt mobile, iOS (`CriOS`, `FxiOS`, `EdgiOS`), Android WebView (`; wv)`), in-app browser. Máy ảo / VDI / Linux không có GPU có thể dính `headless-renderer` → trọng số thấp có chủ đích.
+Ngoại lệ (không áp `no-window-chrome`, `no-plugins`): trình duyệt mobile, iOS (`CriOS`, `FxiOS`, `EdgiOS`), Android WebView (`; wv)`), in-app browser. Máy ảo / VDI / Linux không có GPU có thể dính `headless-renderer`; Chrome bật "tải PDF thay vì mở" có `plugins` rỗng → trọng số thấp có chủ đích, và mọi tín hiệu C3 trừ `ua-mismatch` / `platform-mismatch` thuộc **nhóm môi trường** ([06](06-scoring.md#nhóm-tín-hiệu)).
 
 ## C5 — Tóm tắt hành vi (beacon `leave`)
 
@@ -60,20 +61,23 @@ Script **chỉ đếm**, không lưu toạ độ hay nội dung phím.
 
 | Script thu gì | Ghi chú |
 |---|---|
-| Số event `mousemove`, `touchstart`, `scroll`, `keydown`, `click` | Đếm, không lưu chi tiết |
-| Số event có `isTrusted === false` | Event do JS tạo ra (`dispatchEvent`), không phải người dùng thật |
-| Số `click` không có `mousemove` / `touchstart` / `pointerdown` nào trước đó trong trang | Bot hay gọi `.click()` trực tiếp |
+| Số event **trusted** `mousemove`, `touchstart`, `wheel`, `keydown`, `click` | Đếm, không lưu chi tiết. **Tương tác** = `mousemove + touchstart + wheel + keydown` trusted. Không tính `scroll`: cuộn bằng `window.scrollTo` cũng sinh event `scroll` trusted |
+| Số event `mousemove`, `pointerdown`, `keydown`, `touchstart` có `isTrusted === false` | Bot tự tạo tương tác bằng `dispatchEvent`. **Không** đếm `click`, `scroll`, `change`, `input`: theme / site hay tự bắn các event này (`el.click()`, jQuery `.trigger()`, lazy-load bắn `scroll`) |
+| Số `click` (trusted hoặc không) | Để xét `click-without-pointer` |
 | Thời gian trên trang (ms, chỉ tính lúc trang hiển thị) | Từ `load` đến `leave` |
 
 | id | Server kết luận khi | Trọng số |
 |---|---|---|
-| `behavior.untrusted-events` | Số event `isTrusted === false` > 0 | 80 |
-| `behavior.click-without-pointer` | Có click mà không có pointer / touch nào trước đó | 50 |
-| `behavior.no-interaction` | **Ở cấp session:** ≥ 3 page view, mỗi trang hiển thị ≥ 2 giây, mà tổng `mousemove + touchstart + scroll + keydown` = 0 | 40 |
+| `behavior.untrusted-events` | Số event giả ở trên > 0 | 80 |
+| `behavior.click-without-pointer` | Page view có `click` mà **cả page view** không có tương tác nào | 50 |
+| `behavior.no-interaction` | **Ở cấp session:** ≥ 3 page view, mỗi trang hiển thị ≥ 2 giây, mà tổng tương tác = 0 | 40 |
+| `behavior.no-leave` | **Ở cấp session:** ≥ 3 beacon `load` mà 0 beacon `leave` / `load-leave`. Trình duyệt thật gần như luôn bắn `pagehide` / `visibilitychange` khi rời trang; bot đóng context thẳng thì không | 40 |
 
-`no-interaction` tính ở cấp session ([06](06-scoring.md)), không tính theo từng trang: người thật có thể mở một trang rồi rời đi mà không động vào gì.
+`no-interaction`, `no-leave` tính ở cấp session ([06](06-scoring.md)), không tính theo từng trang: người thật có thể mở một trang rồi rời đi mà không động vào gì.
 
-**Lưu ý trợ năng:** người dùng screen reader hoặc chỉ dùng bàn phím vẫn có `keydown` / `scroll`. Click do screen reader kích hoạt có thể không có pointer trước đó → `click-without-pointer` để trọng số 50, một mình chỉ ra `suspicious`.
+`click-without-pointer` xét cả page view chứ không xét "trước click": theme tự gọi `el.click()` lúc tải trang (chọn variant, mở tab) mà sau đó người dùng có di chuột / chạm thì không dính.
+
+**Lưu ý trợ năng:** người dùng chỉ dùng bàn phím vẫn có `keydown`. Click do screen reader kích hoạt có thể không đi kèm tương tác nào → `click-without-pointer` để trọng số 50, một mình chỉ ra `suspicious`.
 
 ## Không làm ở MVP1
 
@@ -92,5 +96,10 @@ Script **chỉ đếm**, không lưu toạ độ hay nội dung phím.
 | Selenium + ChromeDriver | `client.webdriver`, `client.automation-globals` (`cdc_…`) |
 | Puppeteer + `puppeteer-extra-plugin-stealth` | Mục tiêu: `client.cdp` + một tín hiệu khác. Ghi lại kết quả thực tế |
 | Playwright + `rebrowser-patches`, `patchright` | Không có `client.cdp` (đã bị vá). Ghi lại tín hiệu nào còn bắt được — đây là giới hạn thật của MVP1 |
-| Script gọi `element.click()` | `behavior.click-without-pointer`, `behavior.untrusted-events` |
+| Script gọi `element.click()`, trang không có tương tác nào | `behavior.click-without-pointer` |
+| Script bắn `dispatchEvent(new MouseEvent('mousemove'))` để giả tương tác | `behavior.untrusted-events` |
+| Theme tự gọi `el.click()` / jQuery `.trigger('click')` / bắn `scroll` lúc tải, người thật có di chuột | Không tín hiệu hành vi |
+| Bot cuộn bằng `window.scrollTo`, không chuột / phím, ≥ 3 trang | `behavior.no-interaction` |
+| Bot mở ≥ 3 trang, đóng context thẳng không bắn `pagehide` | `behavior.no-leave` |
 | Bot sửa `navigator.userAgent` nhưng không sửa header | `client.ua-mismatch` |
+| Camoufox, `nodriver`, SeleniumBase UC | Ghi lại tín hiệu còn bắt được |

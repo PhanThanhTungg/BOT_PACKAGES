@@ -9,6 +9,7 @@ App không chặn được việc tải trang, nhưng **Cart & Checkout Validati
 - Chạy trong hạ tầng của Shopify (WebAssembly), **không gọi mạng** ra server app (network access chỉ có ở một số API / gói nhất định: kiểm tra khi code, không dựa vào nó).
 - Chỉ đọc được dữ liệu của cart. Muốn Function biết "session này là bot", script phải ghi **cờ vào cart**.
 - **Bot điều khiển được cart của chính nó** → bot gỡ cờ là né được (overview đã ghi rủi ro này).
+- `require-human` tin verdict `h`, mà session "sạch" thì bot đủ công phu tạo được bằng beacon giả (giá trị client và bộ đếm hành vi đều do client tự khai). `/v1/verdict` chỉ cấp token khi request cùng UA / ASN với session ([../mvp2/02 §1](../mvp2/02-anti-forgery.md#1-gắn-session-với-trình-duyệt-tạo-ra-nó)) và chạy luật header trên chính request — nâng chi phí, không loại bỏ.
 
 Vì vậy E4 phải **đánh giá trước**, và chỉ có giá trị ở hai chế độ hẹp (§2).
 

@@ -18,8 +18,9 @@ Xét theo thứ tự, dừng ở dòng đầu tiên khớp; mỗi beacon có t�
 | 2 | `tool` | `HeadlessChrome`, `PhantomJS` | `ua.headless` | 100 |
 | 3 | `tool` | Thư viện HTTP: `curl`, `python-requests`, `aiohttp`, `axios`, `node-fetch`, `undici`, `Go-http-client`, `okhttp`, `Java/`, `Scrapy`… | `ua.http-library` | 100 |
 | 4 | `claimed-good-bot` | Token bot tốt (bảng ở mục 3) | — (chờ xác thực DNS) | — |
-| 5 | `declared-bot` | `isbot(ua)` trả `true` | `ua.known-bot` | 0 — chỉ để gắn nhãn `declared-bot` ([06](06-scoring.md)) |
-| 6 | `browser` | Còn lại | — | — |
+| 5 | `declared-bot` | Token AI crawler / AI agent: `GPTBot`, `OAI-SearchBot`, `ChatGPT-User`, `ClaudeBot`, `Claude-User`, `PerplexityBot`, `Perplexity-User`, `Amazonbot`, `Meta-ExternalAgent`, `Bytespider`, `CCBot`… (kiểm tra danh sách khi code) | `ua.ai-crawler` | 0 — để dashboard tách riêng nhóm AI. MVP2 xác thực theo dải IP công bố ([../mvp2/01 §5](../mvp2/01-ip-reputation.md#5-dải-ip-bot-công-bố-mở-rộng-a5)) |
+| 6 | `declared-bot` | `isbot(ua)` trả `true` | `ua.known-bot` | 0 — chỉ để gắn nhãn `declared-bot` ([06](06-scoring.md)) |
+| 7 | `browser` | Còn lại | — | — |
 
 - Dùng package `isbot` (cộng đồng cập nhật) thay vì tự giữ danh sách crawler. Regex compile một lần.
 - Tách phiên bản / nền tảng từ UA bằng vài regex (mục 2). **Không** dùng `ua-parser-js` bản 2.x vì đã đổi sang AGPL-3.0; nếu thật cần parser đầy đủ thì dùng `bowser` (MIT).
@@ -48,6 +49,7 @@ Cách triển khai:
 - Header cross-origin của Client Hints có thể bị chính sách quyền (`Permissions-Policy`) của site / theme chặn → **xác nhận bằng fixture header thật thu từ beacon trên `express-demo` (cùng domain) và dev store Shopify (cross-origin)** trước khi bật luật; nếu không ổn định thì đặt trọng số 0.
 
 Mọi tín hiệu header đều < 70 → một mình chỉ ra `suspicious`. Trình duyệt bị extension sửa UA sẽ không bị gắn `bot` chỉ vì header.
+Tín hiệu header và `server.origin-mismatch` thuộc nhóm **trực tiếp** ([06](06-scoring.md#nhóm-tín-hiệu)): trình duyệt thật hiếm khi sinh ra chúng, thường chỉ request bị giả hoặc bị sửa mới có. Fixture header phải có cả các trình duyệt Chromium mang brand riêng: Cốc Cốc, Brave, Opera, Samsung Internet, Edge (lấy version theo brand `Chromium`).
 
 ## 3. Xác thực bot tốt bằng DNS
 
@@ -62,6 +64,7 @@ Googlebot render trang bằng Chrome nên **có chạy script và gửi beacon**
 | `baiduspider` | `Baiduspider` | `baidu.com`, `baidu.jp` |
 
 Kiểm tra lại tài liệu chính thức của từng bên khi code. **Không** chấp nhận `googleusercontent.com`: VM Google Cloud cũng có hostname dạng này.
+MVP2 xét dải IP công bố trước, DNS là dự phòng; AI crawler (không có reverse DNS) chỉ xác thực được theo dải IP ([../mvp2/01 §5](../mvp2/01-ip-reputation.md#5-dải-ip-bot-công-bố-mở-rộng-a5)).
 
 Cách làm:
 
@@ -87,11 +90,14 @@ Xác thực chạy trong bước "xử lý sau" của ingest ([03](03-ingest-api
 | `rate.sessions-per-ip` | Một IP có > 50 session mới / 10 phút trên cùng site | 40 |
 
 - Đếm bằng `rate-limiter-flexible` bản memory (cửa sổ cố định), chỉ dùng để **đếm** — vượt ngưỡng thì cộng tín hiệu, không chặn. Số mặc định là điểm xuất phát, hiệu chỉnh từ dữ liệu thật.
-- `sessions-per-ip`: bot mở tab / context mới liên tục để có session sạch. Văn phòng / mạng di động chung IP có thể chạm ngưỡng → trọng số 40.
+- `sessions-per-ip`: bot mở tab / context mới liên tục để có session sạch. Văn phòng / mạng di động chung IP có thể chạm ngưỡng → trọng số 40, nhóm môi trường.
 
 ## 5. Cờ bẫy
 
-Nếu IP + UA của beacon đang có cờ từ link bẫy ([05](05-honeypot.md)) → `honeypot.link` (100).
+| id | Điều kiện | Trọng số |
+|---|---|---|
+| `honeypot.link` | Link bẫy do JS chèn của **chính session này** bị gọi, cùng UA ([05](05-honeypot.md)) | 100 |
+| `honeypot.ip-ua` | IP + UA của beacon đang có cờ từ một lượt vào bẫy khác (link tĩnh, session khác) | 40, nhóm môi trường: chung IP (CGNAT, văn phòng, proxy dân cư) + chung UA phổ biến là chuyện thường |
 
 ## Test case
 
@@ -106,4 +112,6 @@ Nếu IP + UA của beacon đang có cờ từ link bẫy ([05](05-honeypot.md))
 | DNS timeout | `verify.unknown`, `declared-bot` |
 | 10 beacon song song cùng IP Googlebot | Resolver chỉ bị gọi 1 lần |
 | 100 page view / phút trong một session | `rate.pageviews-very-high` |
-| Beacon từ IP + UA đã dính bẫy | `honeypot.link` |
+| Session có link bẫy JS của chính nó bị gọi | `honeypot.link` |
+| Session khác, cùng IP + UA với một lượt vào bẫy | `honeypot.ip-ua` → tối đa `suspicious` |
+| UA `GPTBot` (chưa xác thực theo dải IP) | `ua.ai-crawler` → `declared-bot` |

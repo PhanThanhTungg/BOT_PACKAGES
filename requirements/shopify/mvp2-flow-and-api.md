@@ -24,7 +24,7 @@ Tên trigger: **"Bot order detected"**. Kiểm tra danh sách kiểu field đư�
 
 ### Bắn trigger
 
-- Ngay sau khi `orderRiskAssessmentCreate` thành công, trong cùng job đơn hàng ([mvp2-commerce-signals §3](mvp2-commerce-signals.md#3-job-đơn-hàng-bền--đối-chiếu-ip)).
+- Ngay sau khi `orderRiskAssessmentCreate` thành công, trong cùng job đơn hàng ([mvp2-commerce-signals §3](mvp2-commerce-signals.md#3-job-đơn-hàng-bền)).
 - Gọi `flowTriggerReceive(handle: "bot-order-detected", payload: {...})`. Payload có id đơn ở khoá mà Shopify quy định cho `order_reference` (**kiểm tra tên khoá khi code**) và các field trên. Payload ≤ 50 KB.
 - Ghi `orderRisks.flowFiredAt`. Đã có thì không bắn lại. Lỗi thì retry theo cùng lịch của job.
 - Shop không cài Flow → mutation không có tác dụng hoặc báo lỗi, ghi log, không retry vô hạn. Trang cài đặt hiện gợi ý cài Flow.
@@ -62,7 +62,7 @@ Dùng cho: storefront headless, hệ thống của merchant, app khác được 
 | Endpoint | Trả về |
 |---|---|
 | `GET /v1/api/orders/:orderId` | `{ orderId, riskLevel, type, score, reasons: [{ id, text }], assessedAt }`; không có thì `404` |
-| `GET /v1/api/visitors/:visitorId` | Session gần nhất của visitor trong 24 giờ: `{ type, score, reasons, lastSeenAt }`; không có thì `404` |
+| `GET /v1/api/visitors/:visitorId` | Session gần nhất của visitor trong 24 giờ: `{ type, score, reasons, lastSeen }`; không có thì `404` |
 | `GET /v1/api/stats?from=YYYY-MM-DD&to=YYYY-MM-DD` | Dữ liệu `dailyStats` theo ngày; tối đa 90 ngày, sai định dạng → `400` |
 
 - Chỉ trả dữ liệu của đúng shop sở hữu key.

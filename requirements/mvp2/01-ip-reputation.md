@@ -4,7 +4,7 @@
 
 Bot chạy JS gần như luôn chạy trên **máy chủ thuê** (cloud / VPS) hoặc đi qua proxy. Đó là đặc điểm hạ tầng, khó giấu hơn dấu vết trình duyệt. Riêng bot thuê **proxy dân cư** (residential proxy) thì vượt qua được nhóm tín hiệu này: đây là giới hạn đã biết ([00 §11](00-scope.md#11-còn-để-ngỏ)).
 
-Mọi tín hiệu ở đây đều dưới 70: người thật vẫn dùng VPN, Tor, máy ảo trên cloud.
+Mọi tín hiệu ở đây đều dưới 70 và thuộc **nhóm môi trường** ([MVP1 06](../mvp1/06-scoring.md#nhóm-tín-hiệu)): người thật vẫn dùng VPN, Tor, VDI / máy ảo trên cloud, nên không có tín hiệu trực tiếp đi kèm thì tối đa `suspicious`.
 
 **Package:** tra cứu và tín hiệu nằm trong `bot-server`; thu `tz` / `tzo` (§4) nằm trong `bot-client`.
 
@@ -17,6 +17,7 @@ Mọi tín hiệu ở đây đều dưới 70: người thật vẫn dùng VPN, 
 | `data/hosting-asn.json` (kèm trong `bot-server`) | ASN nào là datacenter | Sửa tay, review mỗi quý | Cập nhật theo bản phát hành package |
 | Tor exit list `https://check.torproject.org/torbulkexitlist` | Tor | 30 phút | `bot-server` tự `fetch` trong process; bên dùng truyền `cacheDir` thì lưu bản tốt gần nhất ra đó để dùng khi khởi động lại |
 | `data/country-zones.json` (kèm trong `bot-server`) | Quốc gia → các múi giờ IANA | Khi nâng Node / tzdata | Sinh từ `zone.tab` của tzdata (public domain) bằng `scripts/build-country-zones.js` |
+| Dải IP bot công bố (JSON) của Google, Bing, Apple, OpenAI, Perplexity | Xác thực bot tốt / AI crawler (§5) | Mỗi ngày | Như Tor list: `bot-server` tự `fetch`, lưu bản tốt gần nhất vào `cacheDir` |
 
 **Không đóng gói file `.mmdb` vào package**: EULA của MaxMind giới hạn việc phân phối lại (kiểm tra lại khi code). Không truyền `geoip` thì không có tín hiệu `ip.datacenter` / `client.tz-mismatch`, mọi thứ khác vẫn chạy.
 
@@ -83,6 +84,22 @@ Chrome trên Windows quy múi giờ hệ điều hành về một tên IANA đ�
 - `tz-utc` loại trừ `tz-mismatch`: cả hai cùng xuất phát từ một sự việc (máy để UTC), không cộng hai lần.
 - Người đi du lịch để máy theo giờ nhà → `tz-mismatch` (20), vẫn là `human`.
 
+## 5. Dải IP bot công bố (mở rộng A5)
+
+Nhiều bên công bố dải IP của crawler dưới dạng JSON: Google (Googlebot, crawler đặc biệt, fetcher do người dùng kích hoạt), Bing, Apple, OpenAI (GPTBot, OAI-SearchBot, ChatGPT-User), Perplexity (PerplexityBot, Perplexity-User). **Kiểm tra URL và danh sách bên công bố khi code.** OpenAI và Perplexity không có reverse DNS, nên đây là cách duy nhất xác thực AI crawler.
+
+- Tải lúc khởi động và mỗi 24 giờ, giữ trong RAM bằng `net.BlockList` của Node (`addSubnet`, `check`; không thêm thư viện). Lỗi tải → dùng bản trong `cacheDir`; không có thì bỏ qua bước này.
+- Xác thực ([MVP1 04 §3](../mvp1/04-server-signals.md#3-xác-thực-bot-tốt-bằng-dns)) xét dải IP **trước** DNS:
+
+| Trường hợp | Kết quả |
+|---|---|
+| UA tự nhận bot X, IP thuộc dải của X | `verified`, không cần DNS |
+| UA tự nhận bot X, đã có dải của X, IP không thuộc | Bot có reverse DNS (Google, Bing, Apple…) → thử DNS như MVP1 (dải công bố có thể chậm cập nhật). Không có reverse DNS (OpenAI, Perplexity) → `failed` → `ua.fake-good-bot` |
+| Chưa tải được dải của X | Như MVP1 (DNS; bot không có reverse DNS thì `verify.unknown`) |
+
+- AI crawler đã xác thực → `good-bot`, `verifiedBot = <tên>` (ví dụ `gptbot`). Bên dùng tách nhóm AI trên dashboard theo `verifiedBot` / `ua.ai-crawler`.
+- Bảng token UA ở [MVP1 04 §3](../mvp1/04-server-signals.md#3-xác-thực-bot-tốt-bằng-dns) thêm các AI crawler có dải IP công bố.
+
 ## Test case
 
 | Tình huống | Kỳ vọng |
@@ -94,8 +111,13 @@ Chrome trên Windows quy múi giờ hệ điều hành về một tên IANA đ�
 | iCloud Private Relay (ASN 36183) | Không `ip.datacenter` |
 | Googlebot thật (ASN 15169) | `good-bot` |
 | Puppeteer headless trên AWS, `tz = UTC` | `ip.datacenter` + `client.tz-utc` + tín hiệu MVP1 → `bot` |
-| Playwright stealth trên AWS, không tín hiệu client | `ip.datacenter` + `client.tz-utc` = 60 → `suspicious` |
+| `patchright` trên AWS, không tín hiệu client | `ip.datacenter` + `client.tz-utc` = 60 → `suspicious` |
 | IP không có trong GeoLite2 | Không tín hiệu, không lỗi |
 | Khởi động khi chưa có file `.mmdb` / không truyền `geoip` | `bot-server` chạy, log cảnh báo, không `ip.*` |
 | Thay file `.mmdb` khi đang có tải | Không request nào lỗi |
 | Chuyển giờ DST (ví dụ châu Âu cuối tháng 3) | `offsetsByCountry` cập nhật trong 1 giờ; người dùng EU không dính `tz-mismatch` |
+| VDI doanh nghiệp trên Azure (`ip.datacenter` + `client.headless-renderer`) | 80 nhưng chỉ có tín hiệu môi trường → `suspicious` |
+| UA `GPTBot` từ IP trong dải OpenAI | `good-bot`, `verifiedBot = gptbot`, không gọi DNS |
+| UA `GPTBot` từ VPS | `ua.fake-good-bot` → `bot` |
+| UA Googlebot, IP thuộc dải Google | `good-bot`, không gọi DNS |
+| Không tải được danh sách dải IP, không có `cacheDir` | Quay về DNS như MVP1, không lỗi |

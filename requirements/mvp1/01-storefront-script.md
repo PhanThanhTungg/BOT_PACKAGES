@@ -32,7 +32,7 @@
 
 | Beacon | Khi nào | Nội dung |
 |---|---|---|
-| `load` | Sau khi trang tải xong, trong `requestIdleCallback` (fallback `setTimeout`) | ID, URL (không kèm query string), tín hiệu môi trường ([02](02-client-signals.md) nhóm C1–C3) |
+| `load` | Kiểm tra rẻ (C1, UA, ngôn ngữ…) chạy ngay khi script chạy; phần nặng (WebGL) trong `requestIdleCallback` (fallback `setTimeout`), xong thì gửi. Tới `pagehide` mà chưa gửi thì gửi gộp với `leave` (`type = load-leave`): bot đóng trang nhanh vẫn để lại dấu vết | ID, URL (không kèm query string), tín hiệu môi trường ([02](02-client-signals.md) nhóm C1–C3) |
 | `leave` | `visibilitychange` sang `hidden` hoặc `pagehide` — gửi **một lần** mỗi page view | ID, thời gian trên trang, tóm tắt hành vi ([02](02-client-signals.md) nhóm C5) |
 
 Cách gửi:
@@ -40,6 +40,7 @@ Cách gửi:
 - Dùng `navigator.sendBeacon`, fallback `fetch(..., { keepalive: true })`.
 - Body là JSON nhưng gửi với kiểu `text/plain`. Lý do: khi `endpoint` khác domain, `sendBeacon` không chạy được CORS preflight, nên chỉ dùng được kiểu nội dung "đơn giản". Cùng domain thì không cần, nhưng giữ một kiểu cho đơn giản.
 - Không retry. Mất một beacon thì bỏ qua.
+- **Prerender** (Speculation Rules): `document.prerendering === true` thì chưa làm gì, đợi sự kiện `prerenderingchange`. Trang prerender mà người dùng không mở thì không có beacon, không tính page view.
 
 **SPA (đổi trang không tải lại):** MVP1 chỉ tính page view theo lần tải trang. Site SPA sẽ có ít page view hơn thực tế, ảnh hưởng `rate.pageviews-*` và `behavior.no-interaction`. Thêm `bot.pageview()` khi có bên dùng SPA cần.
 
@@ -68,7 +69,7 @@ Package không biết site dùng banner consent nào. Site truyền vào `consen
 
 Không tin payload: server validate lại toàn bộ ([03](03-ingest-api.md)). Script chỉ gửi:
 
-- `v` (phiên bản package), `siteId`, `type` (`load` / `leave`), `visitorId`, `sessionId`, `pageviewId`
+- `v` (phiên bản package), `siteId`, `type` (`load` / `leave` / `load-leave`), `visitorId`, `sessionId`, `pageviewId`
 - `path` (bỏ query string để không vô tình gửi token/email trong URL), `referrerHost`
 - `signals`: object theo [02](02-client-signals.md) — giá trị thô hoặc boolean, không gửi fingerprint đầy đủ
 
@@ -89,6 +90,9 @@ Chạy trên `express-demo` và dev store Shopify ([00 §9](00-scope.md#9-kiểm
 | `consent()` trả `false`, `requireConsent: true` | Không gửi gì |
 | `endpoint` trả lỗi / không phản hồi | Trang không bị ảnh hưởng, console sạch |
 | Script nạp 2 lần / `init()` gọi 2 lần | Chỉ chạy 1 lần |
+| Trang bị đóng / chuyển đi < 1 giây sau khi tải | Vẫn có 1 beacon `load-leave` |
+| Trang được prerender, người dùng không mở | Không gửi gì |
+| Trang prerender rồi người dùng mở | Beacon `load` gửi sau khi mở |
 | URL có `?email=...` | `path` gửi đi không có query string |
 | Lighthouse bật / tắt client | Chênh lệch điểm không đáng kể |
 | Kích thước build | ≤ 10 KB gzip, cả bản ESM lẫn IIFE |

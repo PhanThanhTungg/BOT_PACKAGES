@@ -2,7 +2,7 @@
 
 ## Mục đích
 
-MVP3 (ML, hồ sơ thứ tự header, hiệu chỉnh trọng số) cần **dữ liệu thật đã gắn nhãn**. Dữ liệu này cần thời gian để tích luỹ, nên thu ngay từ giai đoạn 2.0 ([00 §7](00-scope.md#7-kế-hoạch-triển-khai)).
+MVP3 (hiệu chỉnh trọng số, ML) cần **dữ liệu thật đã gắn nhãn**. Dữ liệu này cần thời gian để tích luỹ, nên thu ngay từ giai đoạn 2.0 ([00 §7](00-scope.md#7-kế-hoạch-triển-khai)).
 
 Hai thứ cần có: **nhãn** (session này đúng là bot / người) và **đặc trưng** (các giá trị thô của session, lưu lâu hơn TTL 30 ngày của `sessions`).
 
@@ -14,20 +14,21 @@ Collection `labels` (của bên dùng): `{ siteId, sessionId, orderId?, label: "
 
 | `source` | Nhãn | Độ tin | Cách thu |
 |---|---|---|---|
-| `synthetic` | bot | Cao | Ma trận bot (MVP1 §9 + MVP2 §8) chạy theo lịch hằng ngày trên dev store và `express-demo`, từ một dải IP cố định đã khai báo trong cấu hình; gắn nhãn theo IP + `siteId` dev |
-| `internal-human` | human | Cao | Team QA duyệt dev store / `express-demo` bằng ma trận trình duyệt thật, từ IP văn phòng đã khai báo |
+| `synthetic` | bot | Cao | Ma trận bot (MVP1 §9 + MVP2 §8) chạy theo lịch hằng ngày trên dev store và `express-demo`, **qua nhiều mạng** (vài region cloud, proxy dân cư, mạng di động) và nhiều kích thước cửa sổ / hệ điều hành; runner đọc `sessionId` ngay trong trang (`page.evaluate`) và ghi nhãn theo `sessionId`, không theo IP |
+| `internal-human` | human | Cao | Team QA duyệt dev store / `express-demo` bằng ma trận trình duyệt thật; mỗi máy QA khai báo `visitorId` của mình một lần, nhãn ghi theo `visitorId` (không theo IP văn phòng) |
 | `merchant` | bot / human | Trung bình – cao | (Shopify) Nút phản hồi trên đơn bị gắn cờ (§2) |
 | `honeypot` | bot | Cao | Session có `honeypot.link` hoặc `form.honeypot` |
 | `cancel-fraud` | fraud | Thấp | (Shopify) Webhook `orders/cancelled` với `cancel_reason = "fraud"` (thêm topic này). Gian lận không đồng nghĩa với bot nên để nhãn riêng |
 | `completed-order` | human | **Yếu** | (Shopify) Đơn sau 30 ngày không bị huỷ / hoàn tiền / tranh chấp. Bot gom hàng vẫn trả tiền thật → `weight = 0.3` và loại các shop có dấu hiệu bị gom hàng |
 
 **Lưu ý thiên lệch:** nhãn `honeypot` là sản phẩm của luật hiện tại. Mô hình học từ đó sẽ học lại luật. MVP3 xử lý bằng cách **không** cho tín hiệu dùng làm nhãn vào làm đầu vào ([MVP3 04](../mvp3/04-ml-model.md)).
+**Lưu ý rò nhãn qua môi trường chạy:** nếu ma trận bot chạy từ một dải IP cố định và QA ngồi một văn phòng, thì `asn`, `country`, `tzo`, kích thước cửa sổ… gắn chặt với nguồn nhãn. Mô hình sẽ học "ASN máy test = bot, ASN văn phòng = người" thay vì học bot. Vì vậy ma trận phải chạy qua nhiều mạng / cấu hình như bảng trên, và MVP3 không đưa đặc trưng mạng vào mô hình ([MVP3 04 §1](../mvp3/04-ml-model.md#1-dữ-liệu)).
 
 ## 2. Phản hồi của merchant
 
 > (Shopify) Phần này thuộc app Shopify ([../shopify/mvp1-merchant-output.md](../shopify/mvp1-merchant-output.md)). Site tự host có quy trình xử lý đơn riêng thì tự ghi nhãn tương đương.
 
-- Trong danh sách "Đơn hàng bị gắn cờ" của dashboard, mỗi đơn có hai nút: **"Đúng là bot"** / **"Không phải bot"**. Có thể đổi lựa chọn; bản ghi cuối cùng là bản có hiệu lực.
+- Trong danh sách "Đơn hàng bị gắn cờ" và "Đơn từ session đáng ngờ" của dashboard, mỗi đơn có hai nút: **"Đúng là bot"** / **"Không phải bot"**. Có thể đổi lựa chọn; bản ghi cuối cùng là bản có hiệu lực.
 - "Không phải bot":
   - Ghi `labels` (`human`, `merchant`) và `orderRisks.feedback`.
   - Tạo đánh giá rủi ro mới mức `NONE` với fact "Merchant xác nhận khách thật" để trang đơn không còn hiện cảnh báo. **Kiểm tra cách Shopify hiển thị nhiều đánh giá của cùng một app khi code.**
@@ -38,7 +39,7 @@ Collection `labels` (của bên dùng): `{ siteId, sessionId, orderId?, label: "
 
 ### Khi nào ghi
 
-Job của bên dùng (app Shopify: tiến trình `admin`), chạy mỗi phút: lấy các session có `lastSeenAt < now − 30 phút` và chưa có `featuresLoggedAt`, gọi `toFeatures(session)`, ghi bản ghi trả về, đặt `featuresLoggedAt`. Cần index `(featuresLoggedAt, lastSeenAt)`.
+Job của bên dùng (app Shopify: tiến trình `admin`), chạy mỗi phút: lấy các session có `lastSeen < now − 30 phút` và chưa có `featuresLoggedAt`, gọi `toFeatures(session)`, ghi bản ghi trả về, đặt `featuresLoggedAt`. Cần index `(featuresLoggedAt, lastSeen)`.
 
 ### Lấy mẫu
 
@@ -68,6 +69,7 @@ Không lưu: IP, `visitorId`, `path`, `referrer`, token.
 ### 3.1 Chữ ký thứ tự header (chuẩn bị A4)
 
 `bot-server` lấy từ raw headers của beacon `load` đầu tiên (adapter Express truyền `req.rawHeaders`; hàm lõi `collect()` nhận thêm `rawHeaders`) rồi lưu vào `session.headerSig`: tên header viết thường, **chỉ giữ** các header do trình duyệt sinh ra (`host`, `connection`, `content-length`, `sec-ch-ua`, `sec-ch-ua-mobile`, `sec-ch-ua-platform`, `user-agent`, `content-type`, `accept`, `origin`, `sec-fetch-site`, `sec-fetch-mode`, `sec-fetch-dest`, `referer`, `accept-encoding`, `accept-language`, `priority`), giữ nguyên thứ tự, nối bằng `,`. Bỏ mọi header của hạ tầng (`x-forwarded-*`, `via`, `cf-*`, `x-amzn-*`…).
+A4 không làm thành luật ([MVP3 03](../mvp3/03-header-order.md)); chữ ký vẫn ghi vì rẻ và có ích khi phân tích / làm đầu vào ML.
 
 ### Giữ và xoá
 

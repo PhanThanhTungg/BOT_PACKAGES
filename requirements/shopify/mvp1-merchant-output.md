@@ -11,18 +11,20 @@ Trang admin nhúng trong Shopify (App Bridge + Polaris), phục vụ từ Expres
 | Bước | Kiểm tra bằng | Hành động |
 |---|---|---|
 | Bật app embed | Đã nhận beacon từ shop trong 24 giờ qua (cách chắc chắn nhất, không phụ thuộc theme) | Nút **deep link** mở theme editor, bật sẵn app embed |
-| Web pixel đã kết nối | Pixel đã được tạo cho shop qua Admin API | Tự tạo khi cài; nút thử lại nếu lỗi |
+| Webhook đơn hàng | Webhook `orders/create` đã đăng ký cho shop | Tự đăng ký khi cài; nút thử lại nếu lỗi |
 | Gợi ý robots.txt (tuỳ chọn) | — | Hướng dẫn thêm `Disallow` cho link bẫy ([00 §4](00-integration.md#4-link-bẫy-qua-app-proxy)) |
 
 ### Nội dung dashboard (khoảng thời gian: 24 giờ / 7 ngày / 30 ngày)
 
 | Khối | Dữ liệu |
 |---|---|
-| Thẻ tổng | Số session; % `bot`, `suspicious`, `good-bot`, `declared-bot`, `human` |
+| Thẻ tổng | Số session; % `bot`, `suspicious`, `good-bot`, `declared-bot`, `human`. Tách riêng AI crawler (`ua.ai-crawler`, `verifiedBot`) |
 | Biểu đồ theo ngày | Số session theo `type` (`dailyStats`, cập nhật trong `onSessionChange`) |
 | Lý do hàng đầu | Top reason của session `bot` / `suspicious`, mô tả bằng lời dễ hiểu ("Trình duyệt bị điều khiển tự động", "Giả danh Googlebot"…) |
 | Crawler phát hiện bằng bẫy | Số lượt vào link bẫy, top IP / UA (`onTrapHit`, [00 §4](00-integration.md#4-link-bẫy-qua-app-proxy)) |
 | Đơn hàng bị gắn cờ | Danh sách đơn kèm mức rủi ro, link sang trang đơn trong admin |
+| Đơn từ session đáng ngờ | Đơn từ session `suspicious` (không ghi lên Shopify): để merchant tự xem, và để đo gắn nhầm trước khi bật `MEDIUM` ([mvp2-commerce-signals](mvp2-commerce-signals.md)) |
+| Độ phủ | % đơn gắn được session (có `_bds`). Thấp → app embed chưa bật, khách dùng nút mua nhanh ở trang sản phẩm, hoặc bot bỏ qua script |
 
 Mỗi reason id có một câu mô tả bằng ngôn ngữ của merchant, giữ trong một bảng dịch duy nhất ở frontend.
 
@@ -30,24 +32,31 @@ Mỗi reason id có một câu mô tả bằng ngôn ngữ của merchant, giữ
 
 ### Luồng
 
-1. **Web pixel** đăng ký sự kiện `checkout_completed`.
-2. Pixel đọc `visitorId` (và `sessionId` nếu có) bằng API `browser.localStorage` / `browser.sessionStorage` của pixel. **Spike cần xác nhận:** pixel đọc được đúng giá trị mà app embed đã ghi trên storefront không — checkout có thể nằm khác origin với storefront tuỳ cấu hình domain.
-3. Pixel gửi `POST /v1/order` (CORS, `keepalive`) gồm `shop`, `orderId` (từ dữ liệu checkout của sự kiện — kiểm tra đúng field khi code), `clientId` của Shopify, `visitorId`, `sessionId`.
-4. Server:
-   1. Validate schema + giới hạn tần suất như [../mvp1/03](../mvp1/03-ingest-api.md).
-   2. Tìm nhãn: `bot.getVerdict({ siteId: shop, sessionId })`; không có thì `getVerdict({ siteId: shop, visitorId })` (session gần nhất trong 24 giờ).
-   3. `type` là `bot` → `HIGH`; `suspicious` → `MEDIUM`; còn lại → không làm gì.
-   4. Gọi Admin API kiểm tra đơn: tồn tại, thuộc shop, tạo trong vòng 1 giờ, chưa có đánh giá của app → nếu không thoả thì bỏ.
-   5. Gọi `orderRiskAssessmentCreate` với `riskLevel` và các `facts` (mô tả bằng lời các reason chính, `sentiment` tiêu cực).
-   6. Ghi `orderRisks`.
+1. App embed ghi `sessionId` vào cart attribute `_bds`, mỗi session một lần ([00 §3](00-integration.md#3-nạp-bot-client-qua-app-embed-block)). Attribute đi theo đơn thành `note_attributes`.
+2. Shopify gửi webhook `orders/create`. App xác thực HMAC bằng thư viện Shopify; sai → bỏ. Trả `200` ngay, xử lý tiếp ở nền.
+3. Đọc `_bds` trong `note_attributes`. Không có → không đánh giá, tính vào "Độ phủ".
+4. `bot.getVerdict({ siteId: shop, sessionId: _bds })`. `bot` → `HIGH`. Còn lại (kể cả `suspicious`) → không ghi lên Shopify; đơn `suspicious` chỉ hiện ở khối "Đơn từ session đáng ngờ".
+5. Đơn đã có đánh giá của app (webhook có thể được gửi lại nhiều lần) → bỏ.
+6. Gọi `orderRiskAssessmentCreate` với `riskLevel` và các `facts` (mô tả bằng lời các reason chính, `sentiment` tiêu cực).
+7. Ghi `orderRisks`.
 
-### Vì sao kiểm tra đơn ở bước 4.4
+**Chạy thử trước khi bật cho mọi shop:** ≥ 2 tuần trên các shop pilot với bước 6 tắt (chỉ ghi `orderRisks`, dashboard hiện "sẽ gắn cờ"), đo chỉ số báo động gắn nhầm ([../mvp1/00 §9](../mvp1/00-scope.md#9-kiểm-thử--definition-of-done)).
 
-`/v1/order` là endpoint công khai: kẻ xấu có thể gửi `orderId` của người khác kèm `sessionId` của một session bot để gắn cờ oan cho đơn thật. Bước 4.4 thu hẹp rủi ro: đơn phải mới, chưa có đánh giá. **Giới hạn còn lại:** trong khoảng 1 giờ, một đơn có thể bị gắn cờ oan nếu kẻ xấu biết `orderId` — chấp nhận được với MVP1 vì `orderId` không công khai; MVP2 có thể đối chiếu thêm với dữ liệu đơn (IP khách nếu Shopify cung cấp).
+### Vì sao dùng cart attribute + webhook, không dùng web pixel
+
+| | Web pixel → endpoint công khai | Cart attribute + webhook |
+|---|---|---|
+| Giả mạo | Ai biết `orderId` gửi kèm `sessionId` của một session bot là gắn cờ oan được → phải thêm kiểm tra tuổi đơn, đối chiếu IP | Webhook có chữ ký của Shopify, không có endpoint công khai |
+| Consent | Pixel chỉ nạp khi khách đồng ý các quyền riêng tư mà pixel khai báo; bot không bao giờ đồng ý | Theo chế độ consent của beacon |
+| Bot chặn pixel / script | Mất liên kết | Mất liên kết (như nhau) |
+| Mua nhanh ở trang sản phẩm (Shop Pay / Apple Pay) | Có liên kết (đọc `localStorage`) | Không qua giỏ → không có `_bds` (kiểm tra khi code) |
+| Thành phần cần có ở MVP1 | Pixel extension, spike đọc storage, endpoint công khai, kiểm tra đơn | Một lệnh `/cart/update.js`, một webhook |
+
+Web pixel vẫn dùng ở MVP2 cho tín hiệu giỏ hàng / thanh toán ([mvp2-commerce-signals](mvp2-commerce-signals.md)).
 
 ### Thiếu dữ liệu
 
-Pixel chỉ được nạp khi khách đồng ý các quyền riêng tư mà pixel khai báo; bot hoặc khách từ chối → không có sự kiện → đơn **không có đánh giá** (không phải "an toàn"). Dashboard ghi rõ: "Đơn không có đánh giá ≠ đơn sạch".
+Đơn không có `_bds` hoặc session đã hết hạn → **không có đánh giá** (không phải "an toàn"). Dashboard ghi rõ: "Đơn không có đánh giá ≠ đơn sạch" và hiện "Độ phủ".
 
 ## Phần C — Dữ liệu & GDPR
 
@@ -67,9 +76,13 @@ Pixel chỉ được nạp khi khách đồng ý các quyền riêng tư mà pix
 |---|---|
 | Cài mới, chưa bật app embed | Checklist hiện, deep link mở đúng theme editor |
 | Bật app embed, duyệt vài trang | Checklist chuyển "đã xong" trong vài phút; dashboard có số liệu |
+| Duyệt trang, thêm giỏ bằng AJAX, đi thẳng checkout | Đơn có `_bds` đúng `sessionId` |
 | Đặt đơn test từ trình duyệt Puppeteer | Đơn có đánh giá rủi ro `HIGH`, facts dễ hiểu |
 | Đặt đơn từ trình duyệt thật | Không có đánh giá của app |
-| Gửi `/v1/order` với `orderId` cũ hơn 1 giờ | Bỏ qua |
-| Gửi `/v1/order` hai lần cho cùng đơn | Chỉ một đánh giá |
+| Session `suspicious` đặt đơn | Không ghi lên Shopify; có trong khối "Đơn từ session đáng ngờ" |
+| Webhook sai HMAC | Bỏ, không ghi |
+| Webhook giao 2 lần cho cùng đơn | Chỉ một đánh giá |
+| Đơn mua nhanh ở trang sản phẩm (không có `_bds`) | Không đánh giá; "Độ phủ" giảm |
+| Chế độ chạy thử | `orderRisks` có bản ghi, Shopify không có đánh giá |
 | Gửi các webhook GDPR | Dữ liệu được trả / xoá đúng |
 | Gỡ app | Beacon của shop bị bỏ ở ingest |

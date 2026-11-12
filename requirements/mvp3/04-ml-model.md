@@ -12,6 +12,12 @@ Luật bắt từng dấu hiệu rõ ràng. Mô hình bắt **tổ hợp nhiều
 | Mô hình mặc định | Kèm trong `bot-server`, train từ dữ liệu app Shopify. Bên dùng ghi đè bằng option `mlModel` (object JSON của §3) |
 | Export dataset, train Python, model card (§1, §3) | Nội bộ, chạy trên dữ liệu `features` + `labels` của app Shopify; không phát hành trong package |
 
+## 0. Hiệu chỉnh trọng số luật trước
+
+Khi đủ nhãn, việc đầu tiên **không** phải là train mô hình mà là đo từng tín hiệu của luật trên dữ liệu có nhãn: tỷ lệ dính trên nhãn `human` mạnh và trên nhãn `bot` không phải từ luật. Tín hiệu dính nhiều trên người thật → hạ trọng số / sửa luật; tín hiệu gần như chỉ có ở bot → nâng. Script nội bộ đọc `features.signals` + `labels`, xuất bảng đề xuất; bảng trọng số mặc định mới phát hành cùng `bot-server`, qua shadow 2 tuần.
+
+Việc này rẻ, giải thích được, và thường lấy được phần lớn lợi ích. Mô hình GBDT (§1–6) chỉ làm khi sau bước này vẫn còn nhiều bot `synthetic` stealth bị luật bỏ sót.
+
 ## 1. Dữ liệu
 
 ### Nguồn
@@ -34,6 +40,8 @@ Luật bắt từng dấu hiệu rõ ràng. Mô hình bắt **tổ hợp nhiều
 
 - Lý do: nhãn `honeypot` sinh ra từ luật. Nếu cho `honeypot.link` vào làm đầu vào thì mô hình chỉ học lại luật (rò rỉ nhãn).
 - Không dùng `xshop.*` và `ml.*` làm đầu vào (tín hiệu dẫn xuất, [06 §2](06-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất)).
+- **Không dùng đặc trưng mạng** (`asn`, `asnKind`, `country`, chênh lệch timezone theo quốc gia): nhãn `synthetic` / `internal-human` dễ gắn chặt với mạng của máy chạy ([MVP2 06 §1](../mvp2/06-labels-and-data.md#1-nguồn-nhãn)), đưa vào thì mô hình học "ASN máy test = bot". Mạng đã có luật `ip.*` lo.
+- **Kiểm tra rò nhãn** trong model card: 10 đặc trưng quan trọng nhất không được là đặc trưng gắn với môi trường chạy ma trận (kích thước cửa sổ, `scriptVersion`, thời điểm trong ngày); có thì xem lại dữ liệu trước khi phát hành.
 
 ## 2. Trích đặc trưng: một hàm dùng cho cả train lẫn chạy
 
@@ -47,14 +55,14 @@ Luật bắt từng dấu hiệu rõ ràng. Mô hình bắt **tổ hợp nhiều
 Thư mục `ml/` (Python, chạy offline, không deploy).
 
 - LightGBM nhị phân: ≤ 200 cây, `max_depth ≤ 6`, ≤ 100 đặc trưng.
-- **Chia tập theo site và theo thời gian:** tuần mới nhất làm test; giữ hẳn 10% số site cho test. Một đợt bot thường dính tới một site / một khoảng thời gian, chia ngẫu nhiên sẽ cho điểm ảo.
+- **Chia tập theo site và theo thời gian:** tuần mới nhất làm test; giữ hẳn 10% số site cho test. Một đợt bot thường dính tới một site / một khoảng thời gian, chia ngẫu nhiên sẽ cho điểm ảo. Nhãn `synthetic` chỉ có ở vài site dev nên chỉ chia theo thời gian.
 - Xuất `booster.dump_model()` → `packages/bot-server/models/<version>.json`, kèm **model card** `<version>.md` cùng thư mục (không đưa model card vào bản publish): khoảng ngày của dữ liệu, số mẫu theo nguồn, `FEATURE_VERSION`, các chỉ số, ngưỡng đã chọn.
 
 ### Chỉ số và chọn ngưỡng
 
 | Chỉ số | Đo trên |
 |---|---|
-| FPR (tỷ lệ gắn nhầm) | Tập test `human` mạnh, **tách theo** họ trình duyệt, iOS, in-app browser |
+| FPR (tỷ lệ gắn nhầm) | Chủ yếu nhãn `merchant` (human) và `completed-order` (người dùng thật, đa dạng), **tách theo** họ trình duyệt, iOS, in-app browser. `internal-human` (ít máy, ít mạng) chỉ để kiểm tra sơ bộ, không đại diện |
 | Recall | Tập test `bot`, tách riêng nhóm **luật bỏ sót** (session `synthetic` mà luật chỉ cho `human` / `suspicious`) |
 
 - `T1` = ngưỡng cho FPR ≤ 0,5% → `ml.high`.

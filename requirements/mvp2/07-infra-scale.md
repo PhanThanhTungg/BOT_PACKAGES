@@ -20,7 +20,7 @@ Bên dùng truyền một instance `ioredis` vào option `redis` của `createBo
 | Bộ đếm tần suất ([MVP1 04 §4](../mvp1/04-server-signals.md#4-tần-suất)) | `RateLimiterRedis`, chỉ dùng để đếm |
 | Cờ bẫy (`lru-cache`) | `SET trap:<siteId>:<ip>:<uaHash> 1 EX 86400` (cờ chỉ theo IP: TTL ngắn hơn, như MVP1) |
 | Cache DNS xác thực bot tốt | **Giữ** `lru-cache` riêng mỗi instance. Trùng vài lần tra DNS là chấp nhận được |
-| Cache `resolveSite()`, GeoIP, Tor list | Giữ RAM, mỗi instance tự làm mới |
+| Cache `resolveSite()`, GeoIP, Tor list, dải IP bot | Giữ RAM, mỗi instance tự làm mới |
 
 - (Shopify) Bộ đếm commerce ([shopify/mvp2-commerce-signals](../shopify/mvp2-commerce-signals.md)) do app Shopify tự đếm trên cùng Redis.
 - `ioredis` là peer dependency tuỳ chọn của `bot-server`, không cài thì không dùng được option `redis`.
@@ -32,25 +32,19 @@ Bên dùng truyền một instance `ioredis` vào option `redis` của `createBo
 
 ### Vấn đề
 
-Store cơ bản (`getSession` / `saveSession`, [packages §5](../packages.md#store)) đọc–sửa–ghi nên chỉ đúng khi một instance thấy mọi beacon của session. MVP1 (app Shopify) gom thay đổi theo `sessionId` trong RAM 1 giây rồi bulk upsert. Cách này chỉ đúng khi một instance thấy **mọi** beacon của session. Với load balancer chia vòng tròn, hai instance cùng ghi một session thì bản ghi sau đè bản ghi trước.
+Đọc–sửa–ghi chỉ đúng khi một instance thấy **mọi** beacon của session. Với load balancer chia vòng tròn, hai instance cùng ghi một session thì bản ghi sau đè bản ghi trước.
 
 ### Cách làm
 
-Store dùng cho nhiều instance hiện thực thêm hai hàm nguyên tử; `bot-server` thấy store có hai hàm này thì dùng thay cho `saveSession`:
-
-| Hàm | Ý nghĩa |
-|---|---|
-| `mergeSession(delta)` | Bước 1 dưới đây, trả session sau khi cộng |
-| `raiseType(session, newType, newRank, newScore)` | Bước 2, trả loại cũ nếu lần này nâng được nhãn, không thì `null` |
-
-Logic chấm điểm vẫn nằm trong package; store chỉ lo ghi nguyên tử. `memoryStore()` không cần (một instance). Bản Mongo dưới đây là của app Shopify, site tự host dùng Mongo có thể chép lại.
+Interface store đã nguyên tử từ MVP1 (`mergeSession` / `raiseType`, [packages §5](../packages.md#store)), nên `bot-server` không đổi gì khi chạy nhiều instance: chỉ store phải ghi bằng toán tử nguyên tử của DB. Logic chấm điểm vẫn nằm trong package. `memoryStore()` chỉ chạy một instance. Bản Mongo dưới đây là của app Shopify, site tự host dùng Mongo có thể chép lại.
 
 Vẫn gom theo `sessionId` trong mỗi instance 1 giây, nhưng ghi bằng toán tử nguyên tử, chia hai bước:
 
 **Bước 1 — cộng dồn** (`findOneAndUpdate`, `upsert`, `returnDocument: "after"`):
 
 - `$inc`: `signals.<id>` (map `{id: count}`), `pageviews`, các bộ đếm hành vi (Shopify: thêm bộ đếm commerce)
-- `$min: { firstSeenAt }`, `$max: { lastSeenAt }`, `$setOnInsert`: siteId, visitorId, IP, UA, asn…
+- `$min: { firstSeen }`, `$max: { lastSeen }`, `$setOnInsert`: siteId, visitorId, IP, UA, asn…
+- Filter theo cả `{ _id, ua }` ([02 §1](02-anti-forgery.md#1-gắn-session-với-trình-duyệt-tạo-ra-nó)): `sessionId` đã có với UA khác thì upsert trùng khoá → store trả `null`, `bot-server` bỏ beacon.
 
 **Bước 2 — chấm điểm & nâng nhãn:** tính `score`, `type` từ bản ghi trả về (logic của MVP1 06 giữ nguyên), rồi:
 
@@ -71,7 +65,7 @@ findOneAndUpdate(
 ## 3. Hàng đợi
 
 - Xử lý beacon: vẫn dùng hàng đợi trong RAM của `bot-server` như MVP1. Chấp nhận mất beacon khi process chết.
-- (Shopify) Việc **không được mất** (ghi đánh giá rủi ro, bắn Flow trigger): lưu trạng thái trong `orderRisks` + poller ([shopify/mvp2-commerce-signals §3](../shopify/mvp2-commerce-signals.md#3-job-đơn-hàng-bền--đối-chiếu-ip)).
+- (Shopify) Việc **không được mất** (ghi đánh giá rủi ro, bắn Flow trigger): lưu trạng thái trong `orderRisks` + poller ([shopify/mvp2-commerce-signals §3](../shopify/mvp2-commerce-signals.md#3-job-đơn-hàng-bền)).
 - Chỉ thêm queue bền (RabbitMQ / Redis Streams) khi đo được mất dữ liệu đáng kể, hoặc khi có service thứ hai cần tiêu thụ sự kiện.
 
 ## 4. Triển khai
@@ -83,7 +77,7 @@ Package không quy định chạy bao nhiêu tiến trình. Phần chung:
 
 **(Shopify)** Cách app Shopify triển khai:
 
-- Hai entrypoint: `web/ingest.js` (`/v1/collect`, `/v1/order`, `/v1/pixel`) và `web/admin.js` (OAuth, trang admin, `/proxy`, webhook, `/v1/api`, các job). Dùng chung mã nguồn và cấu hình.
+- Hai entrypoint: `web/ingest.js` (`/v1/collect`, `/v1/pixel`) và `web/admin.js` (OAuth, trang admin, `/proxy`, webhook (kể cả `orders/create`), `/v1/api`, các job). Dùng chung mã nguồn và cấu hình.
 - Ingest có domain riêng (chốt mục để ngỏ ở MVP1 §11). Script và pixel lấy URL ingest từ cấu hình app.
 - `GET /healthz` ở cả hai tiến trình: trả `200` khi kết nối được Mongo. Redis lỗi **không** làm health check fail.
 - Nhận SIGTERM → ngừng nhận request, flush lô đang chờ, rồi thoát (timeout 10 giây).
