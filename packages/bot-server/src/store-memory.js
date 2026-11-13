@@ -30,6 +30,7 @@ export function memoryStore({ max = 100_000, ttl = DAY } = {}) {
           pageviews: 0, leaves: 0, counters: {}, firstSeen: d.firstSeen, lastSeen: d.lastSeen,
         }
       }
+      if (d.verifiedBot) s.verifiedBot = d.verifiedBot // 04 §3: xác thực DNS thành công
       add(s.signals, d.signals)
       add(s.counters, d.counters)
       s.pageviews += d.pageviews ?? 0

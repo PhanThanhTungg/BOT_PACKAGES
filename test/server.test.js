@@ -87,7 +87,7 @@ test('beacon sai schema / sai version / site lạ → không gọi store; trư�
   await flush()
   assert.equal(spy.calls, 1)
   assert.equal(spy.last.ip, '1.2.3.4')
-  assert.deepEqual(spy.last.signals, { 'client.webdriver': 1 })
+  assert.deepEqual(spy.last.signals, { 'client.webdriver': 1, 'ua.empty': 1 }) // không UA → ua.empty (04)
 })
 
 test('resolveSite cache cả null; IP gửi siteId rác > 60 / phút bị bỏ trước validate', async () => {

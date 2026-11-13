@@ -1,0 +1,119 @@
+// 04 §1–3 — tín hiệu từ UA / header / DNS của chính request. Trọng số / nhóm / họ ở scoring (06).
+import { createRequire } from 'node:module'
+import { Resolver } from 'node:dns/promises'
+import { isbot } from 'isbot'
+import { LRUCache } from 'lru-cache'
+
+const DAY = 864e5
+const HEADLESS = /HeadlessChrome|PhantomJS/
+const HTTP_LIB = /(?:^|[\s;(])(?:curl|Wget|python-requests|python-urllib|python-httpx|aiohttp|axios|node-fetch|undici|Go-http-client|okhttp|Apache-HttpClient|libwww-perl|Scrapy|Deno|Bun)\b|Java\/|^node$/i
+
+// §3. Kiểm lại tài liệu từng bên khi đổi. Không nhận googleusercontent.com (VM Google Cloud).
+const GOOD_BOTS = [
+  ['googlebot', /Googlebot|Google-InspectionTool|GoogleOther|Storebot-Google|AdsBot-Google/, ['googlebot.com', 'google.com']],
+  ['bingbot', /bingbot|adidxbot/i, ['search.msn.com']],
+  ['applebot', /Applebot/, ['applebot.apple.com']],
+  ['yandexbot', /YandexBot|yandex\.com\/bots/, ['yandex.ru', 'yandex.net', 'yandex.com']],
+  ['baiduspider', /Baiduspider/, ['baidu.com', 'baidu.jp']],
+]
+const SUFFIXES = Object.fromEntries(GOOD_BOTS.map(([name, , s]) => [name, s]))
+
+// Khớp nguyên token sản phẩm (`Name/…`, `; Name;`): danh sách có tên chung chung (`Code`, `Cursor`, `Dot`)
+// trùng app Electron → UA có `Electron/` là người thật (§1), không xét.
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const AI = new RegExp(`(?:^|[\\s;(])(?:${createRequire(import.meta.url)('./ai-robots.json').map(esc).join('|')})(?=[/;)\\s]|$)`, 'i')
+
+/** §1: `{ signal }` (tool / declared-bot), `{ bot }` (bot tốt tự nhận, chờ DNS) hoặc `{}` (browser). */
+export function uaInfo(ua) {
+  if (!ua) return { signal: 'ua.empty' }
+  if (HEADLESS.test(ua)) return { signal: 'ua.headless' }
+  if (HTTP_LIB.test(ua)) return { signal: 'ua.http-library' }
+  const good = GOOD_BOTS.find(([, re]) => re.test(ua))
+  if (good) return { bot: good[0] }
+  if (!/Electron\//.test(ua) && AI.test(ua)) return { signal: 'ua.ai-crawler' }
+  if (isbot(ua)) return { signal: 'ua.known-bot' }
+  return {}
+}
+
+// UA không gửi Client Hints / Sec-Fetch đầy đủ dù là Chromium: iOS (WebKit) và Android WebView
+const NO_HINTS = /CriOS|EdgiOS|FxiOS|; wv\)/
+// UA → giá trị sec-ch-ua-platform. Android trước Linux; Chrome Android "trang cho máy tính" có UA Linux, platform Android.
+const PLATFORM = [
+  [/Windows NT/, /^Windows$/],
+  [/Android/, /^Android$/],
+  [/CrOS/, /^Chrom(e|ium) OS$/],
+  [/Macintosh/, /^macOS$/],
+  [/Linux/, /^(Linux|Android)$/],
+]
+
+function chMismatch(ua, major, h) {
+  const brands = [...h['sec-ch-ua'].matchAll(/"([^"]+)";\s*v="(\d+)"/g)].filter((m) => !m[1].startsWith('Not'))
+  const v = brands.find((m) => m[1] === 'Chromium') ?? brands.find((m) => m[1] === 'Google Chrome' || m[1] === 'Microsoft Edge')
+  if (v && Number(v[2]) !== major) return true
+  const platform = h['sec-ch-ua-platform']?.replace(/"/g, '')
+  const os = PLATFORM.find(([re]) => re.test(ua))
+  if (platform && os && !os[1].test(platform)) return true
+  const mobile = h['sec-ch-ua-mobile']
+  return mobile != null && (mobile === '?1') !== /Mobile/.test(ua)
+}
+
+/** §2, chỉ cho UA loại browser. `beacon = false` (checkRequest): request trang / API hợp lệ có Sec-Fetch khác beacon. */
+export function headerSignals(ua, h, beacon = true) {
+  const out = []
+  const add = (id, cond) => cond && out.push(id)
+  const chrome = Number(ua.match(/Chrome\/(\d+)/)?.[1] ?? 0)
+  const firefox = Number(ua.match(/Firefox\/(\d+)/)?.[1] ?? 0)
+  const hints = !NO_HINTS.test(ua)
+  const ch = h['sec-ch-ua']
+  const dest = h['sec-fetch-dest'], mode = h['sec-fetch-mode']
+
+  add('header.no-accept-language', !h['accept-language'])
+  add('header.no-accept-encoding', !h['accept-encoding'])
+  add('header.no-sec-fetch', hints && Math.max(chrome, firefox) >= 100 && !h['sec-fetch-site'] && !mode)
+  add('header.no-client-hints', hints && chrome >= 100 && !ch)
+  add('header.ch-mismatch', chrome > 0 && !!ch && chMismatch(ua, chrome, h))
+  add('header.ch-on-non-chromium', !chrome && /Firefox\/|Safari\//.test(ua) && !!ch)
+  add('header.sec-fetch-invalid', beacon && ((dest != null && dest !== 'empty') || (mode != null && mode !== 'cors' && mode !== 'no-cors')))
+  return out
+}
+
+async function forwardConfirmed(resolver, ip, suffixes) {
+  for (const host of await resolver.reverse(ip)) {
+    const h = host.toLowerCase()
+    if (!suffixes.some((s) => h === s || h.endsWith('.' + s))) continue
+    const addrs = await (ip.includes(':') ? resolver.resolve6(host) : resolver.resolve4(host))
+    if (addrs.includes(ip)) return true
+  }
+  return false
+}
+
+/**
+ * UA + header + xác thực DNS cho một request. `verifyIp = false` khi `trust proxy` sai (03): IP không đáng tin → `verify.unknown`.
+ * Trả `{ ids, verifiedBot? }`.
+ */
+export function serverSignals() {
+  const resolver = new Resolver({ timeout: 1500, tries: 1 })
+  // ip + tên bot → verified / failed (24 giờ) / unknown (1 phút). fetch() gộp các lượt tra trùng đang chạy.
+  const dns = new LRUCache({
+    max: 10_000, ttl: DAY,
+    fetchMethod: async (key, _, { options }) => {
+      const [ip, bot] = key.split('\n')
+      try {
+        return (await forwardConfirmed(resolver, ip, SUFFIXES[bot])) ? 'verified' : 'failed'
+      } catch (e) {
+        if (e.code === 'ENOTFOUND' || e.code === 'ENODATA') return 'failed' // không có PTR / bản ghi: câu trả lời chắc chắn
+        options.ttl = 60_000
+        return 'unknown'
+      }
+    },
+  })
+
+  return async ({ ip, ua, headers, beacon = true, verifyIp = true }) => {
+    const u = uaInfo(ua)
+    if (u.signal) return { ids: [u.signal] }
+    if (!u.bot) return { ids: headers ? headerSignals(ua, headers, beacon) : [] }
+    const r = verifyIp && ip ? await dns.fetch(ip + '\n' + u.bot) : 'unknown'
+    if (r === 'verified') return { ids: [], verifiedBot: u.bot }
+    return { ids: [r === 'failed' ? 'ua.fake-good-bot' : 'verify.unknown'] }
+  }
+}

@@ -5,6 +5,7 @@ import { LRUCache } from 'lru-cache'
 import { RateLimiterMemory } from 'rate-limiter-flexible'
 import { score } from './scoring.js'
 import { loadSignals, leaveSignals, sessionSignals } from './client-signals.js'
+import { serverSignals } from './server-signals.js'
 
 export { memoryStore } from './store-memory.js'
 
@@ -37,6 +38,7 @@ const okVersion = (v) => {
   const [a, b] = v.split('.').map(Number)
   return a === MAJOR && b <= MINOR && b >= MINOR - 2
 }
+const normIp = (ip) => (typeof ip == 'string' ? ip.replace(/^::ffff:(?=\d+\.)/, '') : '')
 const parse = (body) => {
   try { return JSON.parse(body) } catch { return null }
 }
@@ -93,10 +95,16 @@ export function createBotServer(opts = {}) {
   }
 
   const toCounts = (ids) => Object.fromEntries(ids.map((id) => [id, 1]))
+  const signalsOf = serverSignals()
 
-  // Luật cấp session (02 C5) có thể thêm tín hiệu → ghi thêm một delta không đổi pageviews / thời gian
-  async function addSessionSignals(session, now) {
-    const ids = sessionSignals(session, now)
+  // 04 §4: bộ đếm cửa sổ cố định, chỉ penalty() để đếm, không chặn
+  const counter = (duration) => new RateLimiterMemory({ points: 1, duration })
+  const pvPerSession = counter(60), newPerIp = counter(600), newPerIpUa = counter(600), leavesPerIpUa = counter(600)
+  const count = async (rl, key) => (await rl.penalty(key)).consumedPoints
+
+  // Luật cấp session (02 C5) và tín hiệu của session mới (04 §4) → ghi thêm một delta không đổi pageviews / thời gian
+  async function addSessionSignals(session, now, more = []) {
+    const ids = [...more, ...sessionSignals(session, now)]
     if (!ids.length) return null
     const { siteId, sessionId, visitorId, ip, ua, firstSeen, lastSeen } = session
     return store.mergeSession({ siteId, sessionId, visitorId, ip, ua, signals: toCounts(ids), counters: {}, pageviews: 0, leaves: 0, firstSeen, lastSeen })
@@ -111,27 +119,47 @@ export function createBotServer(opts = {}) {
     return next
   }
 
-  async function processBeacon({ beacon, headers, ip, extra }) {
-    // ponytail: tín hiệu server còn lại (04) chưa có
+  async function processBeacon({ beacon, headers, ip, ipUa, byIp, mismatch, extra }) {
     const now = Date.now()
     const raw = beacon.signals ?? {}
-    const ids = beacon.type === 'leave' ? [...extra] : [...extra, ...loadSignals(raw, headers)]
+    const { siteId, sessionId, type } = beacon
+    const ua = typeof headers['user-agent'] == 'string' ? headers['user-agent'] : ''
+    const server = await signalsOf({ ip, ua, headers, verifyIp: byIp })
+    const ids = [...extra, ...server.ids]
+    if (type !== 'leave') ids.push(...loadSignals(raw, headers))
     let counters = {}
-    if (beacon.type !== 'load') {
+    if (type !== 'load') {
       const l = leaveSignals(raw)
       ids.push(...l.signals)
       counters = l.counters
     }
+
+    // Beacon lệch Origin (site khác bắn hộ được) / IP không đáng tin không góp vào bộ đếm theo IP, IP + UA
+    const countIp = byIp && !mismatch
+    const ipUaKey = siteId + '\n' + ipUa
+    if (countIp && type !== 'load') await leavesPerIpUa.penalty(ipUaKey)
+    if (type !== 'leave') {
+      const pv = await count(pvPerSession, siteId + '\n' + sessionId)
+      if (pv > 90) ids.push('rate.pageviews-very-high')
+      else if (pv > 30) ids.push('rate.pageviews-high')
+    }
+
     let session = await store.mergeSession({
-      siteId: beacon.siteId, sessionId: beacon.sessionId, visitorId: beacon.visitorId,
-      ip, ua: typeof headers['user-agent'] == 'string' ? headers['user-agent'] : '',
-      signals: toCounts(ids), counters,
-      pageviews: beacon.type === 'leave' ? 0 : 1,
-      leaves: beacon.type === 'load' ? 0 : 1,
+      siteId, sessionId, visitorId: beacon.visitorId, ip, ua,
+      signals: toCounts(ids), counters, verifiedBot: server.verifiedBot,
+      pageviews: type === 'leave' ? 0 : 1,
+      leaves: type === 'load' ? 0 : 1,
       firstSeen: now, lastSeen: now,
     })
     if (!session) return
-    session = (await addSessionSignals(session, now)) ?? session
+
+    // Session mới = beacon tải trang đầu tiên của nó. ponytail: hai cửa sổ cố định (session mới, leave) không thẳng hàng — đủ cho ngưỡng thô
+    const more = []
+    if (countIp && type !== 'leave' && session.pageviews === 1) {
+      if ((await count(newPerIp, siteId + '\n' + ip)) > 50) more.push('rate.sessions-per-ip')
+      if ((await count(newPerIpUa, ipUaKey)) > 20 && !(await leavesPerIpUa.get(ipUaKey))?.consumedPoints) more.push('rate.single-page-sessions')
+    }
+    session = (await addSessionSignals(session, now, more)) ?? session
     await classify(session)
   }
 
@@ -145,7 +173,7 @@ export function createBotServer(opts = {}) {
     /** 03 bước 3–6 và 8. body: chuỗi thô. Luôn resolve, không bao giờ throw. */
     async collect({ body, headers = {}, ip } = {}) {
       try {
-        ip = typeof ip == 'string' ? ip.replace(/^::ffff:(?=\d+\.)/, '') : ''
+        ip = normIp(ip)
         trackIp(ip)
         const byIp = !ipOff
         if (byIp && (await bad.get(ip))?.consumedPoints >= BAD_PER_MIN) return
@@ -178,7 +206,7 @@ export function createBotServer(opts = {}) {
         const extra = []
         if (mismatch) extra.push('server.origin-mismatch')
         if (byIp && flooded.has(ipUa)) extra.push('rate.ip-flood')
-        queue.push({ beacon, headers, ip, extra })
+        queue.push({ beacon, headers, ip, ipUa, byIp, mismatch, extra })
         if (!draining) { draining = true; setImmediate(drain) }
       } catch (e) {
         report(e)
@@ -203,10 +231,13 @@ export function createBotServer(opts = {}) {
       return { type: s.type, score: s.score, reasons: Object.keys(s.signals) }
     },
 
+    /** Không đọc / ghi store. Luật header chỉ chạy khi có `headers`. */
     async checkRequest({ siteId, ip, ua, headers, signals } = {}) {
-      // ponytail: luật UA / header / DNS (04) chưa có
-      const { type, score: sc, reasons } = score({ signals: { ...signals } }, opts)
-      return { type, score: sc, reasons }
+      if (typeof ua != 'string') ua = typeof headers?.['user-agent'] == 'string' ? headers['user-agent'] : ''
+      const s = await signalsOf({ ip: normIp(ip), ua, headers, beacon: false, verifyIp: !ipOff })
+      const sig = { ...signals, ...toCounts(s.ids) }
+      const { type, score: sc } = score({ signals: sig, verifiedBot: s.verifiedBot }, opts)
+      return { type, score: sc, reasons: Object.keys(sig) }
     },
   }
 }
