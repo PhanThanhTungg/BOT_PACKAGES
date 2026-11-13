@@ -1,0 +1,12 @@
+{
+  "name": "bot-packages",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*", "examples/*"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "npm run build -w @tung/bot-client",
+    "test": "node --test",
+    "demo": "npm run build && npm start -w express-demo"
+  }
+}

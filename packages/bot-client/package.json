@@ -1,0 +1,22 @@
+{
+  "name": "@tung/bot-client",
+  "version": "0.1.0",
+  "license": "UNLICENSED",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": "./dist/bot-client.mjs",
+    "./iife": "./dist/bot-client.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

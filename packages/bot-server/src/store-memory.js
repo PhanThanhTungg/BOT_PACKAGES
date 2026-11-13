@@ -1,0 +1,65 @@
+import { LRUCache } from 'lru-cache'
+
+const DAY = 864e5
+const key = (a, b) => `${a}\n${b}`
+const add = (into, from = {}) => {
+  for (const k in from) into[k] = (into[k] ?? 0) + from[k]
+}
+
+/**
+ * Store trong RAM cho dev / site nhỏ một instance; restart là mất (packages.md §5 Store).
+ * Mỗi hàm chạy đồng bộ trong một tick nên tự nhiên là nguyên tử.
+ */
+export function memoryStore({ max = 100_000, ttl = DAY } = {}) {
+  const sessions = new LRUCache({ max, ttl })
+  const latest = new LRUCache({ max, ttl }) // siteId+visitorId → session mới nhất
+
+  return {
+    async getSession(siteId, sessionId) {
+      const s = sessions.get(key(siteId, sessionId))
+      return s ? structuredClone(s) : null
+    },
+
+    async mergeSession(d) {
+      const k = key(d.siteId, d.sessionId)
+      let s = sessions.get(k)
+      if (!s) {
+        s = {
+          siteId: d.siteId, sessionId: d.sessionId, visitorId: d.visitorId, ip: d.ip, ua: d.ua,
+          signals: {}, score: 0, type: null, typeRank: -1,
+          pageviews: 0, leaves: 0, counters: {}, firstSeen: d.firstSeen, lastSeen: d.lastSeen,
+        }
+      }
+      add(s.signals, d.signals)
+      add(s.counters, d.counters)
+      s.pageviews += d.pageviews ?? 0
+      s.leaves += d.leaves ?? 0
+      s.firstSeen = Math.min(s.firstSeen, d.firstSeen)
+      s.lastSeen = Math.max(s.lastSeen, d.lastSeen)
+      sessions.set(k, s) // làm mới TTL
+
+      if (s.visitorId) {
+        const vk = key(s.siteId, s.visitorId)
+        const cur = latest.get(vk)
+        if (!cur || s.lastSeen >= cur.lastSeen) latest.set(vk, s)
+      }
+      return structuredClone(s)
+    },
+
+    async raiseType(session, newType, newRank, newScore) {
+      const s = sessions.get(key(session.siteId, session.sessionId))
+      if (!s) return null
+      s.score = Math.max(s.score, newScore)
+      if (newRank <= s.typeRank) return null
+      const prevType = s.type
+      s.type = newType
+      s.typeRank = newRank
+      return { prevType }
+    },
+
+    async findLatestByVisitor(siteId, visitorId, sinceMs) {
+      const s = latest.get(key(siteId, visitorId))
+      return s && s.lastSeen >= sinceMs ? structuredClone(s) : null
+    },
+  }
+}
