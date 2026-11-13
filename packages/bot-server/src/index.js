@@ -39,6 +39,9 @@ const okVersion = (v) => {
   return a === MAJOR && b <= MINOR && b >= MINOR - 2
 }
 const normIp = (ip) => (typeof ip == 'string' ? ip.replace(/^::ffff:(?=\d+\.)/, '') : '')
+const uaHash = (ua) => hash('sha1', ua, 'base64')
+// 05: cờ IP + UA; không có UA thì chỉ theo IP (TTL ngắn hơn)
+const ipKey = (siteId, ip, ua) => siteId + '\n' + ip + (ua ? '\n' + uaHash(ua) : '')
 const parse = (body) => {
   try { return JSON.parse(body) } catch { return null }
 }
@@ -70,6 +73,9 @@ export function createBotServer(opts = {}) {
   const bad = new RateLimiterMemory({ points: BAD_PER_MIN, duration: 60 }) // beacon trượt bước 3–4, khoá ip
   const flooded = new LRUCache({ max: 100_000, ttl: 3_600_000 }) // ip + hash(ua) từng bị giới hạn → rate.ip-flood
   const notified = new LRUCache({ max: 100_000, ttl: 60_000 }) // onRateLimit tối đa 1 lần / IP / phút
+  // 05: cờ bẫy. siteId + sessionId → hash(ua) của lượt bấm; ipKey → token của lượt bấm
+  const trapSessions = new LRUCache({ max: 100_000, ttl: DAY })
+  const trapIps = new LRUCache({ max: 100_000, ttl: DAY })
 
   // Tự kiểm tra `trust proxy`: > 50% trong 1000 beacon gần nhất là IP private → tắt mọi thứ theo IP.
   // ponytail: chờ đủ 100 mẫu để một beacon nội bộ lúc khởi động không tắt nhầm
@@ -127,6 +133,13 @@ export function createBotServer(opts = {}) {
     const server = await signalsOf({ ip, ua, headers, verifyIp: byIp })
     const ids = [...extra, ...server.ids]
     if (type !== 'leave') ids.push(...loadSignals(raw, headers))
+    const trapKey = siteId + '\n' + sessionId
+    if (trapSessions.get(trapKey) === uaHash(ua)) {
+      ids.push('honeypot.link')
+      trapSessions.delete(trapKey)
+    }
+    const trapToken = byIp ? trapIps.get(ipKey(siteId, ip, ua)) : undefined
+    if (trapToken !== undefined && trapToken !== sessionId) ids.push('honeypot.ip-ua')
     let counters = {}
     if (type !== 'load') {
       const l = leaveSignals(raw)
@@ -188,7 +201,7 @@ export function createBotServer(opts = {}) {
         const origin = headers.origin
         const mismatch = typeof origin == 'string' && !(Array.isArray(site.origins) && site.origins.includes(origin))
         const ua = typeof headers['user-agent'] == 'string' ? headers['user-agent'] : ''
-        const ipUa = ip + '\n' + hash('sha1', ua, 'base64')
+        const ipUa = ip + '\n' + uaHash(ua)
         if (byIp) {
           const over = await limiter.consume(ip + '\n' + beacon.siteId).then(() => false, () => true)
           if (over) {
@@ -213,11 +226,33 @@ export function createBotServer(opts = {}) {
       }
     },
 
-    async trapHit({ siteId, ip, ua, token }) {
-      if (!(await sites.fetch(siteId))) return
-      // ponytail: cờ session / IP+UA và xác thực bot tốt → 05
-      const source = UUID.test(token) ? 'js' : token === 'r' ? 'robots' : 'static'
-      try { await onTrapHit?.({ siteId, ip, ua, source, verified: false }) } catch (e) { report(e) }
+    /** 05 §Xử lý ở server. Adapter lọc prefetch / cross-site trước khi gọi. Không bao giờ throw. */
+    async trapHit({ siteId, ip, ua, token } = {}) {
+      try {
+        ip = normIp(ip)
+        if (typeof ua != 'string') ua = ''
+        if (!(await sites.fetch(siteId))) return
+        const source = UUID.test(token) ? 'js' : token === 'r' ? 'robots' : 'static'
+        const { verifiedBot } = await signalsOf({ ip, ua, verifyIp: !ipOff })
+        if (verifiedBot) {
+          try { await onTrapHit?.({ siteId, ip, ua, source, verified: true, verifiedBot }) } catch (e) { report(e) }
+          return
+        }
+        if (source === 'js') {
+          const k = siteId + '\n' + token
+          trapSessions.set(k, uaHash(ua))
+          const s = await store.getSession(siteId, token)
+          if (s && s.ua === ua) {
+            trapSessions.delete(k)
+            const more = await addSessionSignals(s, Date.now(), ['honeypot.link'])
+            if (more) await classify(more)
+          }
+        }
+        if (!ipOff) trapIps.set(ipKey(siteId, ip, ua), String(token), ua ? undefined : { ttl: 3_600_000 })
+        try { await onTrapHit?.({ siteId, ip, ua, source, verified: false }) } catch (e) { report(e) }
+      } catch (e) {
+        report(e)
+      }
     },
 
     /** Có thể nâng nhãn: `behavior.no-leave` phụ thuộc thời gian nên xét lại ở đây (06 §Tổng hợp điểm). */
