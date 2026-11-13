@@ -12,13 +12,15 @@ Script gửi **giá trị thô / boolean**. Việc quy ra tín hiệu và trọn
 
 ## Dùng BotD hay tự viết
 
-[BotD](https://github.com/fingerprintjs/BotD) (`@fingerprintjs/botd`, MIT) là thư viện mã nguồn mở phát hiện bot trong trình duyệt, phủ phần lớn C1 và C3.
+**Đã chốt (13/11/2026): tự viết**, dùng mã nguồn [BotD](https://github.com/fingerprintjs/BotD) (`@fingerprintjs/botd`, MIT) làm tham chiếu danh sách dấu hiệu.
 
-1. **Việc đầu tiên khi code:** build thử script có nhúng BotD, đo kích thước gzip.
-2. Vừa ngân sách 10 KB ([01 §4](01-storefront-script.md#4-hiệu-năng--an-toàn-cho-website)) → nhúng BotD cho C1 / C3, gửi kết quả chi tiết của nó (từng detector, không chỉ kết luận cuối) về server để quy ra các tín hiệu trong bảng dưới.
-3. Không vừa → tự viết các kiểm tra trong bảng dưới, dùng mã nguồn BotD làm tham chiếu danh sách dấu hiệu.
+Đo BotD 2.0.0: 4,2 KB gzip, vừa ngân sách 10 KB ([01 §4](01-storefront-script.md#4-hiệu-năng--an-toàn-cho-website)), nhưng không phủ được phần lớn C1 / C3 như dự kiến:
 
-C2 (CDP) và C5 (hành vi) BotD không làm → luôn tự viết.
+- WebGL đọc `RENDERER` (Chromium luôn trả `WebKit WebGL`), không đọc `UNMASKED_RENDERER_WEBGL` → không bắt được `SwiftShader` / `llvmpipe`.
+- Biến automation chỉ trả loại bot, không trả **tên** biến; danh sách có `window.emit`, `window.spawn`, `window.webdriver` mà site thật có thể tự định nghĩa (trọng số 100 → gắn nhầm); thiếu `__playwright__binding__`, `__pwInitScripts`.
+- Không có `platform`, `window.chrome`, `userAgentData`, C3d.
+
+Phần dùng được (webdriver, kích thước cửa sổ, languages, plugins, notification) tự viết khoảng 300 B. Toàn bộ client (C1–C3d, C5, beacon) hiện ~2,3 KB gzip.
 
 ## C1 — Cờ automation (beacon `load`)
 
@@ -38,6 +40,7 @@ Script trả về **tên** các biến tìm thấy (để `reasons` rõ ràng), 
 - Kích hoạt cả khi **người dùng mở DevTools** → trọng số 60, một mình chỉ ra `suspicious`.
 - **Cách kinh điển đã bị vá:** getter đặt trên thuộc tính `stack` của chính object `Error` không còn bị gọi từ sau hai commit V8 tháng 5/2025 (preview của error không chạy getter do trang định nghĩa). Vài biến thể được báo là còn chạy (getter đặt trên prototype; Proxy + `console.groupEnd`) nhưng có thể bị vá tiếp.
 - **Spike trước khi code:** thử các biến thể trên Chrome stable hiện hành với Puppeteer / Playwright mặc định. Không biến thể nào ổn định thì vẫn thu, đặt trọng số 0 (chỉ làm dữ liệu) và sửa các ví dụ có `client.cdp` ở [06](06-scoring.md#ví-dụ). Giữ trong ma trận test để biết ngay khi Chrome vá.
+- **Kết quả spike (13/11/2026, Chrome 154):** đạt, giữ trọng số 60. Biến thể dùng: lớp con `class E extends Error { get stack() {…} }`, `delete` thuộc tính `stack` riêng của instance, rồi `console.debug(instance)`. Getter chạy dưới Puppeteer và Playwright mặc định (headless lẫn có giao diện), không chạy khi Chrome không có CDP. Getter trên chính `Error`, getter `message` trên prototype, Proxy + `console.debug` / `console.groupEnd`: không chạy.
 - Chỉ áp dụng cho trình duyệt nhân Chromium (Firefox không dùng CDP theo cách này) — Camoufox (anti-detect nhân Firefox) vì vậy không dính C2.
 - **Đối thủ trực tiếp:** `rebrowser-patches` và `patchright` vá đúng lỗ hổng này (tránh bật domain Runtime của CDP). Bot dùng chúng sẽ không dính `client.cdp` → phải dựa vào C3, C5 và tín hiệu server. Cả hai nằm trong ma trận test ([00 §9](00-scope.md#9-kiểm-thử--definition-of-done)).
 - Vì kích hoạt cả khi mở DevTools, `client.cdp` thuộc **nhóm môi trường** ([06](06-scoring.md#nhóm-tín-hiệu)): một mình hoặc cùng tín hiệu môi trường / mạng khác (ví dụ dev mở DevTools trên VPN) tối đa là `suspicious`.
@@ -124,7 +127,7 @@ Ca còn hở: người thật **không** tương tác trên trang có thư việ
 | Puppeteer / Playwright headless mặc định | `client.webdriver` (và thường cả `headless-renderer`) |
 | Selenium + ChromeDriver | `client.webdriver`, `client.automation-globals` (`cdc_…`) |
 | Puppeteer + `puppeteer-extra-plugin-stealth` | Mục tiêu: `client.cdp` (nếu spike C2 đạt) + một tín hiệu khác. Ghi lại kết quả thực tế |
-| Puppeteer + `puppeteer-extra-plugin-stealth` (C3d) | `client.tampered-api` hoặc `client.worker-mismatch` (họ `tamper`) |
+| Puppeteer + `puppeteer-extra-plugin-stealth` (C3d) | `client.tampered-api` hoặc `client.worker-mismatch` (họ `tamper`). Thực tế (Chrome 154 headless): `tampered-api` (`permissions.query`), `worker-mismatch` (`hardwareConcurrency`, renderer), `worker-ua-mismatch` (platform), `cdp` |
 | Brave, Firefox `resistFingerprinting`, Safari | Không `client.tampered-api` / `client.worker-mismatch` |
 | Extension đổi UA chỉ vá window | Có thể `client.worker-ua-mismatch` (họ `ua`), không `client.tampered-api` |
 | Extension chống fingerprint canvas | Chỉ `client.tampered-render` (0) |
@@ -140,7 +143,7 @@ Ca còn hở: người thật **không** tương tác trên trang có thư việ
 | Bot cuộn bằng `window.scrollTo`, không chuột / phím, ≥ 3 trang | `behavior.no-interaction` |
 | Bot mở ≥ 3 trang, đóng context thẳng không bắn `pagehide`, rồi ≥ 60 giây sau gọi `getVerdict()` | `behavior.no-leave` |
 | Người thật Ctrl+click mở 3 tab sản phẩm, gọi `getVerdict()` ngay | Không `behavior.no-leave` |
-| Chrome `--headless=new` hoặc `patchright` headless, UA desktop | `client.no-browser-ui` |
+| Chrome `--headless=new` hoặc `patchright` headless, UA desktop | `client.no-browser-ui`. Thực tế: Puppeteer / Chrome 154 headless mặc định có `outerHeight` ≠ `innerHeight` (578 / 493) → **không** dính; Playwright headless thì dính |
 | Chrome thật bật F11 | `client.no-browser-ui` → tối đa `suspicious` |
 | `page.setUserAgent()` đổi UA JS, header `sec-ch-ua` vẫn bản gốc | `client.uach-mismatch` (họ `ua`) |
 | Bot sửa `navigator.userAgent` nhưng không sửa header | `client.ua-mismatch` |

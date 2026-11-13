@@ -1,4 +1,5 @@
 import { score } from './scoring.js'
+import { loadSignals, leaveSignals, sessionSignals } from './client-signals.js'
 
 export { memoryStore } from './store-memory.js'
 
@@ -26,26 +27,47 @@ export function createBotServer(opts = {}) {
     draining = false
   }
 
+  const toCounts = (ids) => Object.fromEntries(ids.map((id) => [id, 1]))
+
+  // Luật cấp session (02 C5) có thể thêm tín hiệu → ghi thêm một delta không đổi pageviews / thời gian
+  async function addSessionSignals(session, now) {
+    const ids = sessionSignals(session, now)
+    if (!ids.length) return null
+    const { siteId, sessionId, visitorId, ip, ua, firstSeen, lastSeen } = session
+    return store.mergeSession({ siteId, sessionId, visitorId, ip, ua, signals: toCounts(ids), counters: {}, pageviews: 0, leaves: 0, firstSeen, lastSeen })
+  }
+
+  // Chấm điểm (06) → raiseType → onSessionChange nếu nhãn đổi. Trả nhãn sau khi nâng.
+  async function classify(session) {
+    const v = score(session, opts)
+    const raised = await store.raiseType(session, v.type, v.rank, v.score)
+    const next = raised ? { ...session, type: v.type, typeRank: v.rank, score: Math.max(session.score, v.score) } : session
+    if (raised) try { await onSessionChange?.(next, raised.prevType) } catch (e) { report(e) }
+    return next
+  }
+
   async function processBeacon({ beacon, headers, ip }) {
-    // ponytail: tín hiệu server (04) chưa có → signals rỗng
+    // ponytail: tín hiệu server (04) chưa có
     const now = Date.now()
-    const session = await store.mergeSession({
+    const raw = beacon.signals && typeof beacon.signals == 'object' ? beacon.signals : {}
+    const ids = beacon.type === 'leave' ? [] : loadSignals(raw, headers)
+    let counters = {}
+    if (beacon.type !== 'load') {
+      const l = leaveSignals(raw)
+      ids.push(...l.signals)
+      counters = l.counters
+    }
+    let session = await store.mergeSession({
       siteId: beacon.siteId, sessionId: beacon.sessionId, visitorId: beacon.visitorId,
       ip, ua: headers['user-agent'] ?? '',
-      signals: {}, counters: {},
+      signals: toCounts(ids), counters,
       pageviews: beacon.type === 'leave' ? 0 : 1,
       leaves: beacon.type === 'load' ? 0 : 1,
       firstSeen: now, lastSeen: now,
     })
     if (!session) return
-    const v = score(session, opts)
-    const raised = await store.raiseType(session, v.type, v.rank, v.score)
-    if (raised) {
-      await onSessionChange?.(
-        { ...session, type: v.type, typeRank: v.rank, score: Math.max(session.score, v.score) },
-        raised.prevType,
-      )
-    }
+    session = (await addSessionSignals(session, now)) ?? session
+    await classify(session)
   }
 
   return {
@@ -74,11 +96,14 @@ export function createBotServer(opts = {}) {
       try { await onTrapHit?.({ siteId, ip, ua, source, verified: false }) } catch (e) { report(e) }
     },
 
+    /** Có thể nâng nhãn: `behavior.no-leave` phụ thuộc thời gian nên xét lại ở đây (06 §Tổng hợp điểm). */
     async getVerdict({ siteId, sessionId, visitorId }) {
-      const s = sessionId
+      let s = sessionId
         ? await store.getSession(siteId, sessionId)
         : await store.findLatestByVisitor(siteId, visitorId, Date.now() - DAY)
       if (!s || s.typeRank < 0) return null
+      const more = await addSessionSignals(s, Date.now())
+      if (more) s = await classify(more)
       return { type: s.type, score: s.score, reasons: Object.keys(s.signals) }
     },
 
