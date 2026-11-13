@@ -13,6 +13,8 @@ Bổ sung [MVP1 06](../mvp1/06-scoring.md) và [MVP2 08](../mvp2/08-scoring.md).
 | `behavior.teleport-click` | 40 | gốc | trực tiếp | [02](02-behavior-detail.md) |
 | `behavior.robotic-typing` | 60 | gốc | trực tiếp | [02](02-behavior-detail.md) |
 | `behavior.uniform-scroll` | 40 | gốc | trực tiếp | [02](02-behavior-detail.md) |
+| `behavior.synthetic-input` | 50 | gốc | trực tiếp | [02](02-behavior-detail.md) |
+| `ip.proxy-leak` | 40 | gốc | môi trường | [05](05-webrtc-proxy.md) |
 | `ml.high` | 40 | dẫn xuất | trực tiếp | [04](04-ml-model.md) |
 | `ml.very-high` | 70 (thay cho `ml.high`) | dẫn xuất | trực tiếp | [04](04-ml-model.md) |
 
@@ -42,6 +44,8 @@ Package chỉ trả id. Câu mô tả do bên dùng giữ, ví dụ:
 | `behavior.teleport-click` | Click vào vị trí mà chuột không di chuyển tới |
 | `behavior.robotic-typing` | Nhịp gõ phím đều bất thường |
 | `behavior.uniform-scroll` | Cuộn trang đều tăm tắp như máy |
+| `behavior.synthetic-input` | Sự kiện chuột có dấu vết do phần mềm điều khiển tạo ra |
+| `ip.proxy-leak` | Thiết bị đi qua proxy: IP thật khác IP truy cập |
 | `ml.high`, `ml.very-high` | Mô hình đánh giá tổng thể hành vi bất thường |
 
 Không nêu tên site khác trong câu mô tả hiển thị cho chủ site.
@@ -53,6 +57,8 @@ Không nêu tên site khác trong câu mô tả hiển thị cho chủ site.
 | `patchright` trên proxy dân cư, chỉ xem trang | — | 0 | 0 | `human` (giới hạn; mục tiêu của `ml.*`) |
 | `patchright` + `page.type()` không delay | `behavior.robotic-typing` | 60 | 60 | `suspicious` |
 | `patchright` + `mouse.move` steps + `type()` | `behavior.robotic-mouse`, `behavior.robotic-typing` | 100 | 100 | `bot` |
+| `patchright` + `ghost-cursor`, gõ form bằng `type()` không delay | `behavior.synthetic-input`, `behavior.robotic-typing` | 100 | 100 | `bot` |
+| `patchright` trên proxy dân cư sticky, WebRTC rò | `ip.proxy-leak` | 40 | 40 | `suspicious` |
 | Bot stealth cùng fp với bot đã bị bắt ở 3 site | `xshop.fingerprint-bot` | 0 | 60 | `suspicious` |
 | Như trên + `ip.datacenter` | `xshop.fingerprint-bot`, `ip.datacenter` | 40 | 100 (một họ trực tiếp) | `suspicious` |
 | Như trên + `behavior.teleport-click` | `xshop.fingerprint-bot`, `ip.datacenter`, `behavior.teleport-click` | 80 | 100 (hai họ trực tiếp) | `bot` (không ghi vào bộ đếm xuyên site: điểm gốc 80 nhưng gốc trực tiếp chỉ 40 một họ) |

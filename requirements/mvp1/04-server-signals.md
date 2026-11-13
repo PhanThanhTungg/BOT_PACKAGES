@@ -18,7 +18,7 @@ Xét theo thứ tự, dừng ở dòng đầu tiên khớp; mỗi beacon có t�
 | 2 | `tool` | `HeadlessChrome`, `PhantomJS` | `ua.headless` | 100 |
 | 3 | `tool` | Thư viện HTTP: `curl`, `python-requests`, `aiohttp`, `axios`, `node-fetch`, `undici`, `Go-http-client`, `okhttp`, `Java/`, `Scrapy`… | `ua.http-library` | 100 |
 | 4 | `claimed-good-bot` | Token bot tốt (bảng ở mục 3) | — (chờ xác thực DNS) | — |
-| 5 | `declared-bot` | Token AI crawler / AI agent: `GPTBot`, `OAI-SearchBot`, `ChatGPT-User`, `ClaudeBot`, `Claude-User`, `PerplexityBot`, `Perplexity-User`, `Amazonbot`, `Meta-ExternalAgent`, `Bytespider`, `CCBot`… (kiểm tra danh sách khi code) | `ua.ai-crawler` | 0 — để dashboard tách riêng nhóm AI. MVP2 xác thực theo dải IP công bố ([../mvp2/01 §5](../mvp2/01-ip-reputation.md#5-dải-ip-bot-công-bố-mở-rộng-a5)) |
+| 5 | `declared-bot` | Token AI crawler / AI agent: `GPTBot`, `OAI-SearchBot`, `ChatGPT-User`, `ClaudeBot`, `Claude-User`, `PerplexityBot`, `Perplexity-User`, `Amazonbot`, `Meta-ExternalAgent`, `Bytespider`, `CCBot`… (sinh lúc build từ `robots.json` của dự án `ai.robots.txt`, MIT; cập nhật theo bản phát hành package) | `ua.ai-crawler` | 0 — để dashboard tách riêng nhóm AI. MVP2 xác thực theo dải IP công bố ([../mvp2/01 §5](../mvp2/01-ip-reputation.md#5-dải-ip-bot-công-bố-mở-rộng-a5)) |
 | 6 | `declared-bot` | `isbot(ua)` trả `true` | `ua.known-bot` | 0 — chỉ để gắn nhãn `declared-bot` ([06](06-scoring.md)) |
 | 7 | `browser` | Còn lại | — | — |
 
@@ -95,6 +95,8 @@ Xác thực chạy trong bước "xử lý sau" của ingest ([03](03-ingest-api
 - Đếm bằng `rate-limiter-flexible` bản memory (cửa sổ cố định), chỉ dùng để **đếm** — vượt ngưỡng thì cộng tín hiệu, không chặn. Số mặc định là điểm xuất phát, hiệu chỉnh từ dữ liệu thật.
 - `sessions-per-ip`: bot mở tab / context mới liên tục để có session sạch. Văn phòng / mạng di động chung IP có thể chạm ngưỡng → trọng số 40, nhóm môi trường.
 - `single-page-sessions`: nhắm vào mô hình scraper phổ biến nhất — **mỗi trang một context mới**: mỗi session chỉ có 1 `load`, không bao giờ đủ 3 page view cho `no-interaction` / `no-leave`. Người thật chung IP (CGNAT, văn phòng) vẫn sinh `leave`, nên "0 leave trên toàn IP + UA" tách được bot khỏi IP dùng chung → nhóm trực tiếp. Hai bộ đếm theo `ip + hash(ua)`: session mới và beacon `leave`. Tín hiệu gắn cho mọi session mới của IP + UA đó trong cửa sổ.
+- `single-page-sessions` là **ngoại lệ có chủ đích** của nguyên tắc "bộ đếm theo IP là môi trường" ([../overview.md §3](../overview.md#3-nguyên-tắc), [../mvp2/08 §2](../mvp2/08-scoring.md#2-quy-tắc-mới)): điều kiện 0 `leave` trên toàn IP + UA là bằng chứng về **mọi** session của IP + UA đó, không phải đặc điểm của mạng. Tín hiệu mới theo IP không được viện dẫn ngoại lệ này.
+- Beacon có `server.origin-mismatch` **không góp** vào các bộ đếm theo IP / IP + UA (session mới, `leave`) và không ghi cờ `ip-flood` ([03](03-ingest-api.md#endpoint)). Lý do: trang ở site khác bắn được beacon cross-origin từ trình duyệt của khách (`sendBeacon` kiểu `text/plain` không cần preflight), tức là đẩy được bộ đếm của IP + UA người đó để họ dính `sessions-per-ip` / `single-page-sessions` / `ip-flood` khi vào site thật.
 - `ip-flood`: beacon vượt giới hạn bị bỏ, nên không có cờ này thì bot càng nhanh càng vô hình. CGNAT lớn chung một UA phổ biến có thể chạm ngưỡng → nhóm môi trường.
 
 ## 5. Cờ bẫy
@@ -119,6 +121,7 @@ Xác thực chạy trong bước "xử lý sau" của ingest ([03](03-ingest-api
 | 100 page view / phút trong một session | `rate.pageviews-very-high` |
 | Playwright mỗi trang một context mới, 30 trang / 10 phút, cùng IP + UA | Các session mới có `rate.single-page-sessions` |
 | Văn phòng 60 người cùng IP + cùng bản Chrome, có `leave` bình thường | `rate.sessions-per-ip`, **không** `rate.single-page-sessions` |
+| Trang ở domain khác bắn 30 beacon `load` với `sessionId` mới từ trình duyệt của người thật; người đó vào site ngay sau | Session thật không có `rate.sessions-per-ip` / `rate.single-page-sessions` |
 | Beacon giả có `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document` | `header.sec-fetch-invalid` |
 | Session có link bẫy JS của chính nó bị gọi | `honeypot.link` |
 | Session khác, cùng IP + UA với một lượt vào bẫy | `honeypot.ip-ua` → tối đa `suspicious` |

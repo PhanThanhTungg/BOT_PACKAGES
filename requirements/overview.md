@@ -37,7 +37,7 @@ Chi tiết ràng buộc của Shopify (app proxy xoá cookie, pixel chạy trong
 | Nguyên tắc | Vì sao |
 |---|---|
 | Chấm điểm, không phán quyết bằng một tín hiệu | Không tín hiệu đơn lẻ nào chắc chắn; nhiều tín hiệu yếu cộng lại đáng tin hơn |
-| Tín hiệu môi trường / mạng không bao giờ mở khoá `bot` | VPN, VDI, máy ảo, DevTools đang mở, IP dùng chung đều có ở người thật; muốn thành `bot` thì bằng chứng trực tiếp phải ≥ 40 **và** đến từ ≥ 2 họ, hoặc một tín hiệu trực tiếp ≥ 70 ([mvp1/06](mvp1/06-scoring.md#nhóm-tín-hiệu)). Bộ đếm theo IP (session, checkout, thanh toán) luôn là môi trường |
+| Tín hiệu môi trường / mạng không bao giờ mở khoá `bot` | VPN, VDI, máy ảo, DevTools đang mở, IP dùng chung đều có ở người thật; muốn thành `bot` thì bằng chứng trực tiếp phải ≥ 40 **và** đến từ ≥ 2 họ, hoặc một tín hiệu trực tiếp ≥ 70 ([mvp1/06](mvp1/06-scoring.md#nhóm-tín-hiệu)). Bộ đếm theo IP (session, checkout, thanh toán) luôn là môi trường; ngoại lệ có chủ đích duy nhất: `rate.single-page-sessions` ([mvp1/04 §4](mvp1/04-server-signals.md#4-tần-suất)) |
 | Một sự việc chỉ tính một lần | Các tín hiệu cùng nguồn (UA bị sửa, khách mua nhanh) gộp thành họ, chỉ lấy tín hiệu nặng nhất ([mvp1/06](mvp1/06-scoring.md#họ-tín-hiệu)) |
 | Không thấy dữ liệu ≠ sạch | Bot chặn script là hết beacon. Chỗ cần chặn (API của site) coi "không có session" là `unknown`, không phải `human` ([mvp2/00](mvp2/00-scope.md#botmiddleware)) |
 | Tín hiệu khó giả nặng ký hơn tín hiệu dễ giả | UA ai cũng sửa được; dính bẫy, DNS của IP, dấu vết CDP thì khó |
@@ -58,26 +58,31 @@ Cột "Chạy ở": **Client** = `bot-client` · **Server** = `bot-server` · **
 | A2 | Thư viện HTTP / headless trong UA | Server | Headless mặc định | Dễ | MVP1 |
 | A3 | Header thiếu / mâu thuẫn với UA | Server | Trình duyệt bị sửa UA, client giả beacon | Trung bình | MVP1 |
 | A4 | Thứ tự header | — | — | — | Không làm: client giả dùng `curl_cffi` / `curl-impersonate` sao chép đúng thứ tự header của Chrome; chỉ ghi `headerSig` làm dữ liệu ([mvp3/03](mvp3/03-header-order.md)) |
-| A5 | Xác thực bot tốt: DNS (MVP1), dải IP công bố gồm cả AI crawler (MVP2) | Server | Bot giả Googlebot / GPTBot; tách bot thật | Rất khó | MVP1, MVP2 |
-| A6 | Uy tín IP (datacenter, ASN, Tor, đổi ASN liên tục trong session) | Server | Bot chạy trên cloud, bot xoay proxy dân cư theo request | Trung bình | MVP2 |
+| A5 | Xác thực bot tốt: DNS (MVP1), dải IP công bố gồm cả AI crawler, chữ ký Web Bot Auth (MVP2) | Server | Bot giả Googlebot / GPTBot; tách bot thật | Rất khó | MVP1, MVP2 |
+| A6 | Uy tín IP (datacenter theo dải IP cloud công bố + ASN, Tor, đổi ASN liên tục trong session) | Server | Bot chạy trên cloud, bot xoay proxy dân cư theo request | Trung bình | MVP2 |
 | A7 | Tần suất (page view / phút theo session, beacon / phút theo IP) | Server | Crawler chạy JS | Trung bình | MVP1 |
-| A8 | Không giữ cookie | — | — | — | Shopify: không làm được. Tự host: MVP2 đã ghi cookie `sessionId` cho `middleware()`; luật "không giữ cookie" để ngỏ ([mvp2/00 §11](mvp2/00-scope.md#11-còn-để-ngỏ)). ID chính vẫn nằm trong `localStorage` |
+| A8 | Không giữ cookie | Server | Scraper HTTP không giữ cookie (chỉ báo cáo) | Dễ | MVP2, chỉ tự host: `middleware({ html: { cookie: true } })` ([mvp2/00](mvp2/00-scope.md#middleware-trên-route-html)). Shopify: không làm được. ID chính vẫn nằm trong `localStorage` |
 | A9 | Không tải tài nguyên | — | — | — | Shopify: không làm được. Tự host: làm được, chưa lên kế hoạch |
 | A10 | Fingerprint TLS / HTTP2 | — | — | — | Không làm: TLS thường do CDN / load balancer terminate |
+| A11 | Lộ IP thật qua WebRTC (STUN) | Client + Server | Proxy dân cư giữ cố định IP | Trung bình (anti-detect browser giả được) | MVP3, tuỳ chọn, cần pháp lý ([mvp3/05](mvp3/05-webrtc-proxy.md)) |
 | B1 | Link bẫy | Client + Server | Crawler đi theo link (kể cả không chạy JS) | Khó | MVP1 |
+| B3 | Bẫy robots.txt (đường dẫn chỉ khai trong `Disallow`, không trang nào trỏ tới) | Server | Bot đọc robots.txt rồi cố tình vi phạm | Khó | MVP1 ([mvp1/05](mvp1/05-honeypot.md#bẫy-robotstxt)) |
 | B2 | Field bẫy trong form | Client | Bot spam form | Trung bình | MVP2 |
-| B4 | JS challenge / proof-of-work | — | — | — | Shopify: không áp dụng. Tự host: chưa lên kế hoạch |
+| B4 | Proof-of-work + clearance gắn session | Client + Server | Tăng chi phí cho bot giả beacon / gọi API hàng loạt; thay CAPTCHA bên thứ ba cho `unknown` / `suspicious` | Trung bình (chỉ tăng chi phí) | MVP2, chỉ tự host ([mvp2/03](mvp2/03-challenge.md)). Shopify: không áp dụng |
 | C1 | Cờ automation (`navigator.webdriver`, `cdc_*`, `__playwright__binding__`…) | Client | Selenium, Puppeteer, Playwright chưa che giấu | Trung bình | MVP1 |
 | C2 | Phát hiện CDP | Client | Puppeteer/Playwright kể cả bản stealth | Khó | MVP1 |
 | C3 | Môi trường bất thường (WebGL phần mềm, `outerWidth = 0`, thiếu `window.chrome`…) | Client | Trình duyệt headless | Trung bình | MVP1 |
 | C3b | UA trong JS khác UA trong header | Client + Server | Bot sửa UA không đồng bộ | Trung bình | MVP1 |
 | C3c | Timezone lệch quốc gia của IP | Client + Server | Bot dùng proxy nước khác | Trung bình | MVP2 |
+| C3d | API bị sửa (getter không native) & lệch giữa window / Web Worker | Client | Stealth plugin, script vá thuộc tính `navigator` | Khó | MVP1 ([mvp1/02](mvp1/02-client-signals.md#c3d--api-bị-sửa--lệch-ngữ-cảnh-beacon-load)) |
 | C4 | Fingerprint nhất quán — **xuyên nhiều site** | Client + Server | Bot farm, bot đi càn nhiều site | Khó | MVP3, chỉ có nghĩa với bên vận hành nhiều site (app Shopify) |
 | C5a | Hành vi tóm tắt (có / không tương tác, event `isTrusted = false`) | Client | Bot không giả tương tác | Trung bình | MVP1 |
 | C5b | Hành vi chi tiết (quỹ đạo chuột, nhịp phím) | Client | Bot tinh vi | Rất khó | MVP3 |
+| C5c | Dấu vết input do CDP tạo (toạ độ màn hình, `movementX/Y`) | Client | Bot dùng `ghost-cursor` / chuột giả lập qua CDP | Khó | MVP3, cần spike ([mvp3/02](mvp3/02-behavior-detail.md)) |
 | D1 | Chấm điểm có trọng số theo session | Server | Tổng hợp | — | MVP1 |
 | D2 | Mô hình ML | Server | Tổng hợp | — | MVP3 |
 | M1 | Middleware gắn nhãn cho request API của site, cho phép chặn | Server | Bot gọi login / đăng ký / thêm giỏ, kể cả HTTP thô không chạy JS | — | MVP2 |
+| M2 | Tín hiệu theo tài khoản ở login (`reportOutcome`) | Server | Dò mật khẩu phân tán qua nhiều IP | Trung bình | MVP2 ([mvp2/05](mvp2/05-account-signals.md)) |
 | E1 | Gắn cờ rủi ro lên đơn hàng (nối đơn ↔ session qua cart attribute + webhook `orders/create`; đơn không có session thì chạy `checkRequest()` trên IP / UA của đơn) | Shopify | Đơn do bot đặt, kể cả bot checkout qua API không tải script | — | MVP1. Site tự host tự làm bằng `getVerdict()` / `checkRequest()` |
 | E2 | Tốc độ thêm giỏ / checkout bất thường | Shopify | Bot gom hàng | Trung bình | MVP2 |
 | E3 | Trigger Shopify Flow ("phát hiện đơn bot") | Shopify | Để merchant tự động huỷ / tag đơn | — | MVP2 |
@@ -89,7 +94,7 @@ Cột "Chạy ở": **Client** = `bot-client` · **Server** = `bot-server` · **
 
 **Link bẫy (B1).** `bot-client` chèn link ẩn trỏ tới `trapPath`, mang `sessionId` của trang: bot JS bấm vào bị gắn đúng session của nó (100). Site đặt thêm link tĩnh trong HTML để bắt bot không chạy JS; link tĩnh chỉ cho cờ theo IP + UA (40), vì người thật dùng chung IP với crawler là chuyện thường. Đây là cách duy nhất thấy bot không chạy JS khi server không thấy request trang (Shopify). Chi tiết: [mvp1/05](mvp1/05-honeypot.md).
 
-**C2 — phát hiện CDP.** Khi công cụ tự động hoá điều khiển Chrome qua DevTools Protocol, các lệnh `console.*` bị serialize để gửi về công cụ, nên getter cài trên object được log sẽ bị gọi. Kích hoạt cả khi người dùng mở DevTools → chỉ cộng điểm. Hành vi có thể đổi theo phiên bản Chrome → kiểm tra lại khi code.
+**C2 — phát hiện CDP.** Khi công cụ tự động hoá điều khiển Chrome qua DevTools Protocol, các lệnh `console.*` bị serialize để gửi về công cụ, nên getter cài trên object được log sẽ bị gọi. Kích hoạt cả khi người dùng mở DevTools → chỉ cộng điểm. Cách kinh điển (getter trên `stack` của `Error`) đã bị V8 vá từ 5/2025 → phải spike biến thể còn chạy trước khi code ([mvp1/02](mvp1/02-client-signals.md#c2--phát-hiện-cdp-beacon-load)).
 
 **C3b — so UA hai phía.** Client gửi `navigator.userAgent`; server so với header `User-Agent` của chính beacon đó.
 
@@ -106,6 +111,8 @@ Các kỹ thuật A1–A7, C1, C3, C5, D1, D2 áp lên **beacon** ở cả hai m
 | Tên | License | Dùng ở | Liên quan |
 |---|---|---|---|
 | `isbot` | Unlicense | Server | A1 |
+| `ai.robots.txt` (`robots.json`) | MIT | Server (dữ liệu, sinh lúc build) | Token AI crawler cho A1 / A5 |
+| CreepJS | MIT | Client (tham chiếu mã nguồn, không nhúng) | C3d |
 | `@fingerprintjs/botd` (BotD) | MIT | Client | C1, C3 — nhúng nếu vừa ngân sách kích thước, không thì tham chiếu mã nguồn |
 | `rate-limiter-flexible` | ISC | Server | A7, giới hạn ingest — bản memory, sau đổi Redis cùng API |
 | `lru-cache` | BlueOak-1.0.0 | Server | Cache DNS, cờ bẫy, `memoryStore` |
@@ -121,18 +128,24 @@ Các kỹ thuật A1–A7, C1, C3, C5, D1, D2 áp lên **beacon** ở cả hai m
 | MaxMind GeoLite2 ASN / Country + `@maxmind/geoip2-node` | Dữ liệu theo điều khoản MaxMind (bên dùng tự tải, không đóng vào package); thư viện Apache-2.0 | A6, C3c |
 | Danh sách dải IP bot do Google, Bing, Apple, OpenAI, Perplexity công bố (JSON) | Công khai | Mở rộng A5 (MVP2); so khớp bằng `net.BlockList` có sẵn trong Node |
 | CrowdSec | Agent mã nguồn mở; xem điều khoản dữ liệu | A6 |
+| DB-IP Lite ASN / Country (`.mmdb`) | CC BY 4.0 (ghi nguồn) | A6, C3c — mặc định khi bên dùng không có GeoLite2 (MVP2) |
+| Dải IP cloud công bố (AWS, GCP, Azure, Oracle, DigitalOcean…) | Công khai | A6 (MVP2), so khớp bằng `net.BlockList` |
+| ALTCHA | MIT | B4 — tham chiếu giao thức PoW; package tự cài bằng `node:crypto` (MVP2) |
+| `web-bot-auth` (Cloudflare) | Kiểm tra khi dùng; chỉ tham chiếu, kiểm chữ ký bằng `node:crypto` | A5 (MVP2) |
+| HIBP Pwned Passwords (range API) | Miễn phí | README gợi ý cho login, bên dùng tự làm (MVP2) |
+| scikit-learn `IsolationForest` | BSD-3 | Nội bộ, tìm bot luật bỏ sót (MVP3) |
 | `@fingerprintjs/fingerprintjs` | MIT (bản 5.x; license từng đổi giữa các bản lớn — kiểm tra lại khi dùng) | C4 |
 
-**Công cụ test bot:** Puppeteer, Playwright, Selenium, `puppeteer-extra-plugin-stealth` (MIT, không cập nhật từ 2023), `rebrowser-patches` (MIT) và `patchright` (Apache-2.0) — hai công cụ sau vá đúng lỗ hổng CDP mà C2 dựa vào. Thêm: `nodriver`, SeleniumBase UC, `undetected-chromedriver`; Camoufox (anti-detect nhân Firefox, C2 không áp dụng); anti-detect browser (Multilogin, GoLogin, AdsPower — bot gom hàng dùng nhiều); `curl_cffi` (giả request với header và TLS giống Chrome); AI agent (Browser Use…).
+**Công cụ test bot:** Puppeteer, Playwright, Selenium, `puppeteer-extra-plugin-stealth` (MIT, không cập nhật từ 2023), `rebrowser-patches` (MIT) và `patchright` (Apache-2.0) — hai công cụ sau vá đúng lỗ hổng CDP mà C2 dựa vào. Thêm: `nodriver`, SeleniumBase UC, `undetected-chromedriver`; Camoufox (anti-detect nhân Firefox, C2 không áp dụng); anti-detect browser (Multilogin, GoLogin, AdsPower — bot gom hàng dùng nhiều); `curl_cffi` (giả request với header và TLS giống Chrome); AI agent (Browser Use, Stagehand…); `zendriver`, `botasaurus`; cloud browser có sẵn stealth + proxy dân cư (Browserbase, Steel).
 
-**Không dùng:** `ua-parser-js` 2.x (AGPL-3.0, không hợp package thương mại đóng nguồn) — dùng regex hoặc `bowser` (MIT). Anubis, SafeLine và các WAF/proxy khác: là sản phẩm đứng chắn trước traffic, khác hướng của package (nhúng vào site) và không áp được cho Shopify.
+**Không dùng:** `ua-parser-js` 2.x (AGPL-3.0, không hợp package thương mại đóng nguồn) — dùng regex hoặc `bowser` (MIT). Anubis, SafeLine và các WAF/proxy khác: là sản phẩm đứng chắn trước traffic, khác hướng của package (nhúng vào site) và không áp được cho Shopify. mCaptcha (AGPL-3.0). JA4+ ngoài JA4 gốc (FoxIO License, hạn chế thương mại) — JA4 gốc (BSD-3) bên dùng tự tính ở nginx / HAProxy rồi nạp qua `extraSignals`.
 
 ## 7. Lộ trình
 
 | Giai đoạn | Package (mọi website) | Shopify | Chi tiết |
 |---|---|---|---|
-| **MVP1** | Client (C1, C2, C3, C3b, C5a) · Server (A1, A2, A3, A5, A7, D1) · Link bẫy (B1) · Adapter Express, `memoryStore`, site demo | App embed, app proxy, dashboard, cờ đơn hàng (E1) qua cart attribute + webhook | [mvp1/](mvp1/00-scope.md) |
-| **MVP2** | A6, C3c · A5 theo dải IP (gồm AI crawler) · B2 · M1 middleware (+ cookie, `skip`) · gắn session với trình duyệt · Redis · hook dữ liệu cho MVP3 | Web pixel, E2, E3, uy tín IP trên đơn không có session | [mvp2/](mvp2/00-scope.md) |
-| **MVP3** | C5b · hiệu chỉnh trọng số từ nhãn, rồi D2 · C4 xuyên site (bên vận hành nhiều site) | C4 xuyên shop · E4 | [mvp3/](mvp3/00-scope.md) |
+| **MVP1** | Client (C1, C2, C3, C3b, C3d, C5a) · Server (A1, A2, A3, A5, A7, D1) · Link bẫy (B1), bẫy robots.txt (B3) · Adapter Express, `memoryStore`, site demo | App embed, app proxy, dashboard, cờ đơn hàng (E1) qua cart attribute + webhook | [mvp1/](mvp1/00-scope.md) |
+| **MVP2** | A6 (+ dải IP cloud), C3c · A5 theo dải IP (gồm AI crawler) + Web Bot Auth · B2 · B4 PoW + clearance · M1 middleware (+ cookie, `skip`) · M2 tín hiệu theo tài khoản · A8 (route HTML) · gắn session với trình duyệt · Redis · hook dữ liệu cho MVP3 | Web pixel, E2, E3, uy tín IP trên đơn không có session | [mvp2/](mvp2/00-scope.md) |
+| **MVP3** | C5b, C5c · A11 WebRTC (tuỳ chọn) · phát hiện bất thường không nhãn (nội bộ) · hiệu chỉnh trọng số từ nhãn, rồi D2 · C4 xuyên site (bên vận hành nhiều site) | C4 xuyên shop · E4 | [mvp3/](mvp3/00-scope.md) |
 
 MVP1–3 chỉ gồm cột **Package**, kiểm thử trên `express-demo`. Cột **Shopify** triển khai sau, theo [shopify/01-roadmap.md](shopify/01-roadmap.md), không nằm trong DoD của MVP nào.

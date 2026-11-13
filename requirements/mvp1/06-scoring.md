@@ -41,7 +41,8 @@ Vài tín hiệu khác nhau thật ra sinh ra từ **một** sự việc; cộng
 
 | Họ | Tín hiệu | Sự việc chung |
 |---|---|---|
-| `ua` | `client.ua-mismatch`, `client.platform-mismatch`, `client.uach-mismatch`, `header.ch-mismatch`, `header.ch-on-non-chromium` | UA bị sửa. Extension đổi UA của dev / tester sinh ra 2–3 tín hiệu này cùng lúc |
+| `ua` | `client.ua-mismatch`, `client.platform-mismatch`, `client.uach-mismatch`, `client.worker-ua-mismatch`, `header.ch-mismatch`, `header.ch-on-non-chromium` | UA bị sửa. Extension đổi UA của dev / tester sinh ra 2–3 tín hiệu này cùng lúc |
+| `tamper` | `client.tampered-api`, `client.worker-mismatch` | Script của bot vá thuộc tính `navigator`: getter không còn native và Worker không được vá cùng lúc |
 | `pageviews` | `rate.pageviews-high`, `rate.pageviews-very-high` | Cùng một session lướt nhanh; vượt ngưỡng sau thay ngưỡng trước |
 | `tz` (MVP2) | `client.tz-utc`, `client.tz-mismatch` | Máy để múi giờ khác nơi truy cập |
 | `ml` (MVP3) | `ml.high`, `ml.very-high` | Cùng một dự đoán của mô hình |
@@ -69,6 +70,10 @@ Vài tín hiệu khác nhau thật ra sinh ra từ **một** sự việc; cộng
 | `client.no-browser-ui` | 30 | môi trường | [02](02-client-signals.md) |
 | `client.notification-mismatch` | 30 | môi trường | [02](02-client-signals.md) |
 | `client.uach-mismatch` | 50 | trực tiếp | [02](02-client-signals.md) |
+| `client.tampered-api` | 60 | trực tiếp | [02](02-client-signals.md#c3d--api-bị-sửa--lệch-ngữ-cảnh-beacon-load) |
+| `client.worker-mismatch` | 60 | trực tiếp | [02](02-client-signals.md#c3d--api-bị-sửa--lệch-ngữ-cảnh-beacon-load) |
+| `client.worker-ua-mismatch` | 50 | trực tiếp | [02](02-client-signals.md#c3d--api-bị-sửa--lệch-ngữ-cảnh-beacon-load) |
+| `client.tampered-render` | 0 | — | [02](02-client-signals.md#c3d--api-bị-sửa--lệch-ngữ-cảnh-beacon-load) |
 | `behavior.untrusted-events` | 80 | trực tiếp | [02](02-client-signals.md) |
 | `behavior.click-without-pointer` | 50 | trực tiếp | [02](02-client-signals.md) |
 | `behavior.no-interaction` | 40 | trực tiếp | [02](02-client-signals.md) |
@@ -91,7 +96,7 @@ Vài tín hiệu khác nhau thật ra sinh ra từ **một** sự việc; cộng
 | `rate.pageviews-high` | 40 | trực tiếp | [04](04-server-signals.md) |
 | `rate.pageviews-very-high` | 80 | trực tiếp | [04](04-server-signals.md) |
 | `rate.sessions-per-ip` | 40 | môi trường (IP dùng chung) | [04](04-server-signals.md) |
-| `rate.single-page-sessions` | 40 | trực tiếp | [04](04-server-signals.md) |
+| `rate.single-page-sessions` | 40 | trực tiếp (ngoại lệ có chủ đích của bộ đếm theo IP, [04 §4](04-server-signals.md#4-tần-suất)) | [04](04-server-signals.md) |
 | `rate.ip-flood` | 40 | môi trường (IP + UA dùng chung) | [03](03-ingest-api.md), [04](04-server-signals.md) |
 | `honeypot.link` | 100 | trực tiếp | [05](05-honeypot.md) |
 | `honeypot.ip-ua` | 40 | môi trường (IP + UA dùng chung) | [05](05-honeypot.md) |
@@ -136,6 +141,8 @@ Ngưỡng 70 / 40 là tuỳ chọn `thresholds`, hiệu chỉnh sau giai đoạn
 | Puppeteer + stealth, gọi `el.click()` trong trang, không tương tác | `client.cdp`, `behavior.click-without-pointer` | 100 (một họ trực tiếp) | `suspicious` |
 | Puppeteer + stealth, dùng `page.click()` | `client.cdp` (lệnh click của Puppeteer di chuột trusted trước, nên không có tín hiệu hành vi) | 60 | `suspicious` |
 | Puppeteer + stealth, xem ≥ 3 trang rồi đóng context | `client.cdp`, `behavior.no-interaction`, `behavior.no-leave` | 100 (hai họ trực tiếp) | `bot` |
+| Puppeteer + stealth, C3d bắt được, gọi `el.click()` trong trang | `client.tampered-api`, `behavior.click-without-pointer` | 100 (hai họ trực tiếp) | `bot` |
+| Puppeteer + stealth, C3d bắt được, dùng `page.click()` | `client.cdp`, `client.tampered-api` | 100 (một họ trực tiếp; `cdp` là môi trường) | `suspicious` |
 | Playwright mỗi trang một context mới, 30 trang trong 10 phút | `rate.single-page-sessions`, `rate.sessions-per-ip`, `client.headless-renderer` | 100 (một họ trực tiếp) | `suspicious`; thêm `client.cdp` hay `header.*` nào nữa cũng vẫn một họ — cần tín hiệu trực tiếp thứ hai |
 | Khách mở 3 tab sản phẩm bằng Ctrl+click, chưa đóng tab nào | — (`no-leave` chưa được xét vì beacon `load` cuối chưa đủ 60 giây) | 0 | `human` |
 | Khách mobile trên VPN vào 1 trang, theme tự gọi `el.click()`, không chạm | `ip.datacenter`, `behavior.click-without-pointer` (MVP2) | 90 (một họ trực tiếp) | `suspicious` |
@@ -147,12 +154,17 @@ Ngưỡng 70 / 40 là tuỳ chọn `thresholds`, hiệu chỉnh sau giai đoạn
 | Bot JS bấm link bẫy của chính trang | `honeypot.link` | 100 | `bot` |
 | Người thật chung IP CGNAT và chung UA với crawler đã vào link tĩnh | `honeypot.ip-ua` | 40 | `suspicious` |
 | Người dùng extension đổi UA (header + JS), `sec-ch-ua` vẫn là bản thật | `client.platform-mismatch`, `header.ch-mismatch` | 50 (họ `ua`) | `suspicious` |
+| Extension đổi UA chỉ vá window, Worker giữ UA thật | `client.worker-ua-mismatch`, `header.ch-mismatch` | 50 (họ `ua`) | `suspicious` |
+| Brave / Firefox `resistFingerprinting`, có tương tác | — (`client.tampered-render` nếu có extension chống fingerprint, trọng số 0) | 0 | `human` |
 | Người dùng screen reader (NVDA, VoiceOver) đi 5 trang | — (click trusted tính là tương tác) | 0 | `human` |
+
+Các dòng có `client.cdp` giả định spike C2 đạt ([02](02-client-signals.md#c2--phát-hiện-cdp-beacon-load)). Không đạt (trọng số 0) thì mỗi dòng mất 60 điểm: ba dòng Puppeteer + stealth lần lượt còn `suspicious` (50), `human` (0), `bot` (80, hai họ trực tiếp); Chrome thật mở DevTools là `human`.
 
 ## Test case
 
 - Toàn bộ bảng ví dụ thành test case.
 - Họ `ua`: `client.ua-mismatch` + `header.ch-mismatch` → điểm 60 (lấy max), không phải 110; `reasons` vẫn có cả hai.
+- Họ `tamper`: `client.tampered-api` + `client.worker-mismatch` → điểm 60, `suspicious`; thêm `behavior.no-interaction` → `bot`.
 - Tín hiệu môi trường tổng 80 + một tín hiệu trực tiếp 30 → `suspicious`.
 - Tín hiệu môi trường 40 + một tín hiệu trực tiếp 50 → `suspicious` (một họ trực tiếp); + thêm tín hiệu trực tiếp 40 họ khác → `bot`.
 - Một tín hiệu trực tiếp 80 (`behavior.untrusted-events`) → `bot` dù chỉ một họ.

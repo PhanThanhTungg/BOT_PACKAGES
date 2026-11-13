@@ -36,6 +36,8 @@ Thiết kế cũ: backend của site in vào trang một token `HMAC(secret, sit
 
 Xem lại khi dữ liệu cho thấy nhiều beacon giả qua được luật header (tỷ lệ beacon `human` không có `leave`, không có tương tác, từ cùng IP / ASN tăng bất thường).
 
+Thay thế đã làm: **clearance** cấp sau proof-of-work, gắn session / UA / ASN ([03](03-challenge.md)). Khác token này ở chỗ không lấy được chỉ bằng cách tải trang.
+
 ## 3. Mã hoá chuỗi automation
 
 **Ưu tiên thấp**, làm cuối MVP2 nếu còn thời gian: BotD đã công khai đúng danh sách dấu hiệu này, nên lợi ích chỉ là chặn mức `grep` bundle.

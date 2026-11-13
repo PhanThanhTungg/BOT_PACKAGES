@@ -33,10 +33,11 @@ Script trả về **tên** các biến tìm thấy (để `reasons` rõ ràng), 
 
 | id | Cách thu | Trọng số |
 |---|---|---|
-| `client.cdp` | Tạo một object có getter (ví dụ trên thuộc tính `stack` của một `Error`), gọi `console.debug` với object đó. Khi Chrome đang bị điều khiển qua DevTools Protocol, object bị serialize nên getter bị gọi; trình duyệt thường thì không | 60 |
+| `client.cdp` | Tạo một object có getter, gọi `console.debug` với object đó (biến thể cụ thể chọn theo spike bên dưới). Khi Chrome đang bị điều khiển qua DevTools Protocol, object bị serialize nên getter bị gọi; trình duyệt thường thì không | 60 |
 
 - Kích hoạt cả khi **người dùng mở DevTools** → trọng số 60, một mình chỉ ra `suspicious`.
-- Hành vi phụ thuộc phiên bản Chrome và có thể bị vá → **kiểm tra lại trên Chrome mới nhất khi code**, giữ trong ma trận test.
+- **Cách kinh điển đã bị vá:** getter đặt trên thuộc tính `stack` của chính object `Error` không còn bị gọi từ sau hai commit V8 tháng 5/2025 (preview của error không chạy getter do trang định nghĩa). Vài biến thể được báo là còn chạy (getter đặt trên prototype; Proxy + `console.groupEnd`) nhưng có thể bị vá tiếp.
+- **Spike trước khi code:** thử các biến thể trên Chrome stable hiện hành với Puppeteer / Playwright mặc định. Không biến thể nào ổn định thì vẫn thu, đặt trọng số 0 (chỉ làm dữ liệu) và sửa các ví dụ có `client.cdp` ở [06](06-scoring.md#ví-dụ). Giữ trong ma trận test để biết ngay khi Chrome vá.
 - Chỉ áp dụng cho trình duyệt nhân Chromium (Firefox không dùng CDP theo cách này) — Camoufox (anti-detect nhân Firefox) vì vậy không dính C2.
 - **Đối thủ trực tiếp:** `rebrowser-patches` và `patchright` vá đúng lỗ hổng này (tránh bật domain Runtime của CDP). Bot dùng chúng sẽ không dính `client.cdp` → phải dựa vào C3, C5 và tín hiệu server. Cả hai nằm trong ma trận test ([00 §9](00-scope.md#9-kiểm-thử--definition-of-done)).
 - Vì kích hoạt cả khi mở DevTools, `client.cdp` thuộc **nhóm môi trường** ([06](06-scoring.md#nhóm-tín-hiệu)): một mình hoặc cùng tín hiệu môi trường / mạng khác (ví dụ dev mở DevTools trên VPN) tối đa là `suspicious`.
@@ -59,6 +60,25 @@ Script trả về **tên** các biến tìm thấy (để `reasons` rõ ràng), 
 Ngoại lệ (không áp `no-window-chrome`, `no-plugins`, `no-browser-ui`): trình duyệt mobile, iOS (`CriOS`, `FxiOS`, `EdgiOS`), Android WebView (`; wv)`), in-app browser. Ba kiểm tra mới đều có trong BotD; thêm vì `rebrowser-patches` / `patchright` chỉ vá lỗ CDP chứ không đổi hình dạng cửa sổ hay quyền. Máy ảo / VDI / Linux không có GPU có thể dính `headless-renderer`; Chrome bật "tải PDF thay vì mở" có `plugins` rỗng → trọng số thấp có chủ đích, và mọi tín hiệu C3 trừ `ua-mismatch` / `platform-mismatch` thuộc **nhóm môi trường** ([06](06-scoring.md#nhóm-tín-hiệu)).
 
 `ua-mismatch`, `platform-mismatch` và `uach-mismatch` thuộc **họ `ua`** cùng `header.ch-*` ([06](06-scoring.md#họ-tín-hiệu)): extension đổi UA sinh ra vài tín hiệu này cùng lúc nhưng chỉ tính tín hiệu nặng nhất → tối đa `suspicious`.
+
+## C3d — API bị sửa & lệch ngữ cảnh (beacon `load`)
+
+Stealth plugin (`puppeteer-extra-plugin-stealth`, script init của bot) xoá dấu vết bằng cách ghi đè thuộc tính `navigator` trong JS. Việc ghi đè để lại dấu: hàm không còn là native, và thường chỉ vá window chính chứ không vá Web Worker. Đây là chỗ C2 mất tác dụng: `rebrowser-patches`, `patchright` vá lỗ CDP nhưng bot vẫn hay kèm script vá `navigator`. Tham chiếu: CreepJS (MIT), BotD.
+
+| id | Script thu gì | Server kết luận khi | Trọng số |
+|---|---|---|---|
+| `client.tampered-api` | Với `navigator.webdriver`, `plugins`, `mimeTypes`, `languages`, `hardwareConcurrency`, `deviceMemory` và `Permissions.prototype.query`: getter / hàm bị phát hiện là không native bằng **bộ phép thử kiểu CreepJS** (`toString`, descriptor, gọi bằng `new`, chuỗi prototype, thông báo lỗi ném ra), hoặc thuộc tính nằm trên instance `navigator` thay vì `Navigator.prototype`. Trả về **tên** thuộc tính bị sửa | Có ít nhất một | 60 |
+| `client.worker-mismatch` | Tạo một Web Worker từ Blob, đọc `hardwareConcurrency`, `languages`, `deviceMemory`, WebGL renderer (`OffscreenCanvas`, nếu có) | Khác giá trị ở window chính | 60 |
+| `client.worker-ua-mismatch` | `userAgent`, `platform` trong Worker | Khác window chính | 50 |
+| `client.tampered-render` | Như `tampered-api` nhưng cho `HTMLCanvasElement.prototype.toDataURL`, `getImageData`, `WebGLRenderingContext.prototype.getParameter`, `AudioBuffer.prototype.getChannelData` | Có ít nhất một | 0 — chỉ làm dữ liệu |
+
+- Chỉ một phép thử `toString` là không đủ: stealth plugin vá luôn `Function.prototype.toString` để che. Bộ phép thử phải gồm nhiều cách độc lập.
+- **Không** xét `userAgent`, `appVersion`, `platform`, `userAgentData` trong `tampered-api`: extension đổi UA ghi đè đúng các thuộc tính này. Lệch UA giữa window và Worker cũng do extension đổi UA (chỉ vá window) → `worker-ua-mismatch` thuộc **họ `ua`**, tối đa `suspicious` như các tín hiệu UA khác.
+- `tampered-render` trọng số 0: Brave, JShelter, Canvas Blocker và các extension chống fingerprint sửa đúng các hàm này. Giữ làm đầu vào ML (MVP3).
+- `tampered-api` và `worker-mismatch` cùng sinh ra từ một sự việc (script vá `navigator`) → **họ `tamper`** ([06](06-scoring.md#họ-tín-hiệu)), chỉ tính tín hiệu nặng nhất. Cả hai **trực tiếp**: trình duyệt thật và extension phổ biến không vá các thuộc tính này. Trọng số 60 (< 70) có chủ đích: một mình chỉ `suspicious`, cần thêm bằng chứng trực tiếp họ khác.
+- Brave làm nhiễu `hardwareConcurrency` / `plugins` bằng mã native: getter vẫn native, nhưng **phải kiểm chứng giá trị trong Worker có khớp window không**. Brave, Firefox `resistFingerprinting`, Safari có Advanced Fingerprinting Protection nằm trong ma trận người thật ([00 §9](00-scope.md#9-kiểm-thử--definition-of-done)); lệch thì loại thuộc tính đó khỏi danh sách so sánh, không hạ cả tín hiệu.
+- CSP của site chặn `worker-src blob:` hoặc tạo Worker lỗi → không có giá trị, không tín hiệu (fail open). Worker chạy trong `requestIdleCallback` cùng phần WebGL, timeout 500 ms, huỷ ngay sau khi trả lời.
+- Đo kích thước cùng BotD ([§Dùng BotD hay tự viết](#dùng-botd-hay-tự-viết)); ước tính ~1 KB gzip.
 
 ## C5 — Tóm tắt hành vi (beacon `leave`)
 
@@ -84,6 +104,8 @@ Script **chỉ đếm**, không lưu toạ độ hay nội dung phím.
 
 `untrusted-events` chỉ xét page view **không có tương tác trusted**: site có thư viện tự `dispatchEvent` (app "trì hoãn JS tới khi có tương tác" rồi phát lại sự kiện, accessibility overlay, carousel…) sẽ sinh event giả trên trang của người thật đang di chuột / chạm. Không mất bot nào: bot dùng `dispatchEvent` không có tương tác trusted, còn bot dùng CDP (Puppeteer / Playwright `mouse`, `keyboard`) thì sự kiện vốn đã trusted.
 
+Ca còn hở: người thật **không** tương tác trên trang có thư viện tự bắn `mousemove` / `keydown` lúc tải (accessibility overlay) → một mình 80 là `bot`. Kiểm bằng trang demo ở ma trận người thật ([00 §9](00-scope.md#9-kiểm-thử--definition-of-done)); dính thì hạ trọng số xuống 60 (cần thêm họ trực tiếp khác) trước khi chạy pilot.
+
 **Lưu ý trợ năng:** người dùng chỉ dùng bàn phím vẫn có `keydown`. Screen reader và điều khiển bằng giọng nói kích hoạt link bằng click trusted → được tính là tương tác, không dính `no-interaction` lẫn `click-without-pointer`. Có trong ma trận người thật ([00 §9](00-scope.md#9-kiểm-thử--definition-of-done)).
 
 ## Không làm ở MVP1
@@ -101,12 +123,18 @@ Script **chỉ đếm**, không lưu toạ độ hay nội dung phím.
 | Mobile Safari, Chrome Android, in-app browser | Không tín hiệu |
 | Puppeteer / Playwright headless mặc định | `client.webdriver` (và thường cả `headless-renderer`) |
 | Selenium + ChromeDriver | `client.webdriver`, `client.automation-globals` (`cdc_…`) |
-| Puppeteer + `puppeteer-extra-plugin-stealth` | Mục tiêu: `client.cdp` + một tín hiệu khác. Ghi lại kết quả thực tế |
+| Puppeteer + `puppeteer-extra-plugin-stealth` | Mục tiêu: `client.cdp` (nếu spike C2 đạt) + một tín hiệu khác. Ghi lại kết quả thực tế |
+| Puppeteer + `puppeteer-extra-plugin-stealth` (C3d) | `client.tampered-api` hoặc `client.worker-mismatch` (họ `tamper`) |
+| Brave, Firefox `resistFingerprinting`, Safari | Không `client.tampered-api` / `client.worker-mismatch` |
+| Extension đổi UA chỉ vá window | Có thể `client.worker-ua-mismatch` (họ `ua`), không `client.tampered-api` |
+| Extension chống fingerprint canvas | Chỉ `client.tampered-render` (0) |
+| Site có CSP chặn worker `blob:` | Không lỗi, không `client.worker-*` |
 | Playwright + `rebrowser-patches`, `patchright` | Không có `client.cdp` (đã bị vá). Ghi lại tín hiệu nào còn bắt được — đây là giới hạn thật của MVP1 |
 | Script gọi `element.click()`, trang không có tương tác nào | `behavior.click-without-pointer` |
 | Script bắn `dispatchEvent(new MouseEvent('mousemove'))` để giả tương tác | `behavior.untrusted-events` |
 | Theme tự gọi `el.click()` / jQuery `.trigger('click')` / bắn `scroll` lúc tải, người thật có di chuột | Không tín hiệu hành vi |
 | Site có thư viện tự `dispatchEvent` `mousemove` / `keydown`, người thật có di chuột / chạm | Không `behavior.untrusted-events` |
+| Trang có accessibility overlay tự bắn `mousemove` / `keydown` lúc tải, người thật chỉ đọc, không tương tác | Ghi lại kết quả thực tế; có `behavior.untrusted-events` thì hạ trọng số xuống 60 trước pilot |
 | Screen reader (NVDA browse mode, VoiceOver iOS) đi ≥ 3 trang, kích hoạt link | Không tín hiệu hành vi |
 | Puppeteer `page.click()` (di chuột trusted trước khi click) | Không `click-without-pointer` — ghi lại để không kỳ vọng sai |
 | Bot cuộn bằng `window.scrollTo`, không chuột / phím, ≥ 3 trang | `behavior.no-interaction` |

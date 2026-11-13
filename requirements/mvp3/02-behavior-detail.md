@@ -38,6 +38,16 @@ Mọi số liệu cộng dồn online (thuật toán Welford cho trung bình / p
 | `sN` | Số sự kiện `wheel` |
 | `sUniform` | Tỷ lệ sự kiện có `deltaY` bằng sự kiện trước **và** khoảng thời gian lệch ≤ 2 ms so với khoảng trước |
 
+### Dấu vết input do CDP (C5c, cần spike)
+
+Puppeteer / Playwright / `ghost-cursor` tạo sự kiện chuột bằng `Input.dispatchMouseEvent` của CDP. `ghost-cursor` vẽ quỹ đạo giống người nên qua được `robotic-mouse`, nhưng sự kiện vẫn sinh ra qua đường CDP và có thể để lại dấu ở các trường mà quỹ đạo không che được. **Spike trước trên Chrome stable** với Puppeteer, `patchright`, `ghost-cursor`; trường nào không ổn định thì chỉ thu làm dữ liệu.
+
+| Trường | Cách tính |
+|---|---|
+| `scrEq` | Số `pointermove` có `screenX === clientX` **và** `screenY === clientY`, chỉ đếm khi cửa sổ có thanh trình duyệt (`outerHeight > innerHeight`): khi đó trình duyệt thật luôn có `screenY > clientY` |
+| `movZero` | Số `pointermove` có `movementX === 0 && movementY === 0` mà toạ độ đổi so với sự kiện trước |
+| `coalMax` | Số lớn nhất của `getCoalescedEvents().length` — chỉ làm dữ liệu (chuột 60 Hz của người thật cũng thường là 1) |
+
 ### Kích thước & phát hành
 
 - Ước tính ~1,5 KB gzip. Đo cùng fingerprint ([00 §6](00-scope.md#6-yêu-cầu-phi-chức-năng-bổ-sung)).
@@ -51,6 +61,7 @@ Mọi số liệu cộng dồn online (thuật toán Welford cho trung bình / p
 | `behavior.teleport-click` | `mN > 0` và `clickNoApproach ≥ 3` | 40 |
 | `behavior.robotic-typing` | `kN ≥ 10` và (`kIntStd < 10 ms` hoặc `kHoldStd < 2 ms`) | 60 |
 | `behavior.uniform-scroll` | `sN ≥ 20` và `sUniform ≥ 0,9` | 40 |
+| `behavior.synthetic-input` | `mN ≥ 50` và (`scrEq / mN ≥ 0,9` hoặc `movZero / mN ≥ 0,9`); chỉ dùng trường đã qua spike | 50 |
 
 - Mọi trọng số đều < 70 → một mình chỉ ra `suspicious`. Hai tín hiệu hành vi cùng lúc mới thành `bot`.
 - Ngưỡng ở trên là **điểm xuất phát**. Sau 2 tuần shadow, chọn lại ngưỡng sao cho tỷ lệ dính trên `internal-human` < 0,5% và ghi lại ngưỡng đã chọn.
@@ -82,5 +93,8 @@ Mọi số liệu cộng dồn online (thuật toán Welford cho trung bình / p
 | Puppeteer `page.type()` không delay | `robotic-typing` |
 | Bot cuộn bằng `mouse.wheel` đều đặn | `uniform-scroll` |
 | Puppeteer + `ghost-cursor` | Ghi lại kết quả thực tế: đây là giới hạn |
+| Puppeteer + `ghost-cursor` (C5c, nếu spike đạt) | `behavior.synthetic-input` |
+| Chrome thật bật F11 / kiosk | Không xét `scrEq` |
+| Remote desktop / VNC, chuột thật | Không `behavior.synthetic-input` |
 | Thiết bị cảm ứng | Không xét tín hiệu chuột |
 | Payload `bx` | Không có toạ độ, không có ký tự |

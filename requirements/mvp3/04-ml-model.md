@@ -18,6 +18,14 @@ Khi đủ nhãn, việc đầu tiên **không** phải là train mô hình mà l
 
 Việc này rẻ, giải thích được, và thường lấy được phần lớn lợi ích. Mô hình GBDT (§1–6) chỉ làm khi sau bước này vẫn còn nhiều bot `synthetic` stealth bị luật bỏ sót.
 
+## 0b. Phát hiện bất thường không cần nhãn
+
+Điều kiện bắt đầu D2 (≥ 2.000 nhãn `bot` không từ luật, [00 §2](00-scope.md#2-điều-kiện-bắt-đầu)) có thể mất nhiều tháng. Trong lúc chờ:
+
+- Script nội bộ train Isolation Forest (scikit-learn, BSD-3) trên `features` của session `human` có tương tác thật — không cần nhãn. Dùng cùng `toVector` (§2) và cùng quy tắc loại đặc trưng mạng (§1).
+- Mỗi tuần xuất các cụm session có điểm bất thường cao mà luật cho `human` / `suspicious`. Người review xem từng cụm: đúng là bot thì viết luật mới, hoặc dựng lại cấu hình bot đó trong ma trận `synthetic` để có nhãn.
+- **Không** chạy trong `bot-server`, không thành tín hiệu: điểm bất thường cao ở người dùng hiếm (trình duyệt lạ, công cụ trợ năng) là chuyện bình thường.
+
 ## 1. Dữ liệu
 
 ### Nguồn

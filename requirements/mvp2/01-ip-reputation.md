@@ -14,18 +14,23 @@ Mọi tín hiệu ở đây đều dưới 70 và thuộc **nhóm môi trường
 |---|---|---|---|
 | MaxMind **GeoLite2-ASN** (`.mmdb`) | ASN + tên tổ chức của IP | MaxMind phát hành 2 lần / tuần | **Bên dùng** tự tải bằng `geoipupdate` (cron, license key của họ) và truyền đường dẫn qua option `geoip: { asnPath, countryPath }` |
 | MaxMind **GeoLite2-Country** (`.mmdb`) | Quốc gia của IP (C3c) | Như trên | Như trên |
+| **DB-IP Lite** ASN + Country (`.mmdb`, CC BY 4.0) | Mặc định khi bên dùng không truyền `geoip` | Hằng tháng | `bot-server` tự tải qua `lists.geo` (như Tor list), lưu bản tốt gần nhất vào `cacheDir`. Đọc bằng cùng `@maxmind/geoip2-node` (cùng định dạng mmdb — kiểm tra khi code) |
 | `data/hosting-asn.json` (kèm trong `bot-server`) | ASN nào là datacenter | Sửa tay, review mỗi quý | Cập nhật theo bản phát hành package |
 | Tor exit list `https://check.torproject.org/torbulkexitlist` | Tor | 30 phút | `bot-server` tự `fetch` trong process; bên dùng truyền `cacheDir` thì lưu bản tốt gần nhất ra đó để dùng khi khởi động lại |
 | `data/country-zones.json` (kèm trong `bot-server`) | Quốc gia → các múi giờ IANA | Khi nâng Node / tzdata | Sinh từ `zone.tab` của tzdata (public domain) bằng `scripts/build-country-zones.js` |
 | Dải IP bot công bố (JSON) của Google, Bing, Apple, OpenAI, Perplexity | Xác thực bot tốt / AI crawler (§5) | Mỗi ngày | Như Tor list: `bot-server` tự `fetch`, lưu bản tốt gần nhất vào `cacheDir` |
+| Dải IP cloud công bố: AWS `ip-ranges.json`, GCP `cloud.json`, Azure Service Tags, Oracle, DigitalOcean, Linode… (**kiểm tra URL khi code**) | `ip.datacenter` chính xác hơn ASN | Mỗi ngày | Như dải IP bot: `net.BlockList`, `lists.cloudRanges` |
+| `data/signature-agents.json` (kèm trong `bot-server`) | Agent nào được xác thực bằng Web Bot Auth, URL thư mục khoá (§6) | Theo bản phát hành package | — |
 
-**Không đóng gói file `.mmdb` vào package**: EULA của MaxMind giới hạn việc phân phối lại (kiểm tra lại khi code). Không truyền `geoip` thì không có tín hiệu `ip.datacenter` / `client.tz-mismatch`, mọi thứ khác vẫn chạy.
+**Không đóng gói file `.mmdb` vào package**: EULA của MaxMind giới hạn việc phân phối lại (kiểm tra lại khi code); DB-IP Lite cho phép (CC BY 4.0) nhưng nặng cỡ chục MB nên cũng tải lúc chạy. Không truyền `geoip` thì `bot-server` tự tải DB-IP Lite qua `lists.geo`; `lists: false` mà `cacheDir` không có file thì không có tín hiệu `ip.*` theo ASN / `client.tz-mismatch`, mọi thứ khác vẫn chạy.
 
-**Điều khoản GeoLite2:** người tải DB là bên dùng, nên tài khoản MaxMind, attribution ("This product includes GeoLite2 data created by MaxMind…") và cập nhật DB theo EULA là trách nhiệm của bên dùng; README package ghi rõ điều này. Cần chính xác hơn thì đổi sang GeoIP2 trả phí, dùng cùng thư viện.
+**Điều khoản GeoLite2:** người tải DB là bên dùng, nên tài khoản MaxMind, attribution ("This product includes GeoLite2 data created by MaxMind…") và cập nhật DB theo EULA là trách nhiệm của bên dùng; README package ghi rõ điều này. Cần chính xác hơn thì đổi sang GeoIP2 trả phí, dùng cùng thư viện. Dùng DB-IP Lite thì việc ghi nguồn theo CC BY 4.0 ("IP Geolocation by DB-IP") cũng là trách nhiệm của bên dùng.
 
 ### Danh sách ASN hosting
 
 Mỗi phần tử: `{ asn, name, kind: "cloud" | "vps" | "vpn-host" }`. Danh sách khởi đầu (**kiểm tra lại số ASN khi lập**): AWS 16509, 14618 · Google Cloud 396982 · Microsoft 8075 · DigitalOcean 14061 · OVH 16276 · Hetzner 24940 · Akamai/Linode 63949 · Vultr 20473 · Contabo 51167 · Alibaba 45102 · Tencent 132203 · Oracle 31898 · Scaleway 12876 · Leaseweb 60781 · M247 9009 · Datacamp 212238.
+
+Dải IP cloud công bố (§1) phủ AWS / GCP / Azure / Oracle chính xác hơn ASN (ASN của nhà cung cấp lớn có cả dịch vụ cho người dùng). Danh sách ASN giữ cho nhà cung cấp không công bố dải.
 
 **Không** đưa vào danh sách (dễ gắn nhầm người thật):
 
@@ -51,7 +56,7 @@ Mỗi quý, chạy truy vấn trên dữ liệu `sessions` của bên dùng lớ
 
 | id | Điều kiện | Trọng số |
 |---|---|---|
-| `ip.datacenter` | ASN của IP có trong `hosting-asn.json` | 40 |
+| `ip.datacenter` | IP thuộc dải IP cloud công bố (§1), **hoặc** ASN của IP có trong `hosting-asn.json` | 40 |
 | `ip.tor` | IP có trong Tor exit list | 40 |
 | `ip.asn-hopping` | Session (một tab) đã đi qua ≥ 3 ASN khác nhau | 40 |
 
@@ -103,6 +108,17 @@ Nhiều bên công bố dải IP của crawler dưới dạng JSON: Google (Goog
 - AI crawler đã xác thực → `good-bot`, `verifiedBot = <tên>` (ví dụ `gptbot`). Bên dùng tách nhóm AI trên dashboard theo `verifiedBot` / `ua.ai-crawler`.
 - Bảng token UA ở [MVP1 04 §3](../mvp1/04-server-signals.md#3-xác-thực-bot-tốt-bằng-dns) thêm các AI crawler có dải IP công bố.
 
+## 6. Web Bot Auth (chữ ký HTTP của bot / agent)
+
+Bot và AI agent ngày càng ký request bằng HTTP Message Signatures (RFC 9421) theo draft Web Bot Auth: header `Signature-Agent` (URL thư mục khoá), `Signature-Input`, `Signature`. Chữ ký xác thực chắc hơn dải IP, và là cách duy nhất cho agent chạy trên hạ tầng dùng chung (trình duyệt agent trên cloud). **Kiểm tra hiện trạng draft và thư viện tham chiếu (`web-bot-auth` của Cloudflare) khi code.**
+
+- Chỉ xét agent có trong `data/signature-agents.json` (tên, URL thư mục khoá, `verifiedBot`). **Không** fetch URL tuỳ ý lấy từ header: tránh SSRF và tránh bị dùng làm công cụ gọi ra ngoài.
+- Thư mục khoá tải và cache như dải IP bot (`lists.signatureAgents`, `cacheDir`). Kiểm chữ ký Ed25519 bằng `node:crypto`, không thêm thư viện.
+- `Signature-Input` phải có `created` / `expires` hợp lệ (lệch đồng hồ ≤ 5 phút) và ký ít nhất `@authority`.
+- Thứ tự xác thực: chữ ký → dải IP (§5) → DNS ([MVP1 04 §3](../mvp1/04-server-signals.md#3-xác-thực-bot-tốt-bằng-dns)). Chữ ký đúng → `verified`. Chữ ký sai / hết hạn → `ua.fake-good-bot`. Không có chữ ký → xét như §5.
+- Áp cho cả beacon (agent trình duyệt có chạy JS) lẫn `checkRequest()` / `middleware()`; trong `middleware()` chỉ kiểm khi khoá đã có trong cache, không gọi mạng trong đường nóng.
+- Loại `type` riêng cho agent đã xác thực còn để ngỏ ([00 §11](00-scope.md#11-còn-để-ngỏ)); tới khi quyết định thì dùng `good-bot` + `verifiedBot`.
+
 ## Test case
 
 | Tình huống | Kỳ vọng |
@@ -127,3 +143,9 @@ Nhiều bên công bố dải IP của crawler dưới dạng JSON: Google (Goog
 | UA `GPTBot` từ VPS | `ua.fake-good-bot` → `bot` |
 | UA Googlebot, IP thuộc dải Google | `good-bot`, không gọi DNS |
 | Không tải được danh sách dải IP, không có `cacheDir` | Quay về DNS như MVP1, không lỗi |
+| IP thuộc `ip-ranges.json` của AWS, ASN không có trong `hosting-asn.json` | `ip.datacenter` |
+| Không truyền `geoip`, `lists` mặc định | Tự tải DB-IP Lite, có `ip.*` và `client.tz-*` |
+| `lists: false`, không truyền `geoip`, `cacheDir` rỗng | Không gọi mạng, không `ip.*` theo ASN, không lỗi |
+| Request có chữ ký Web Bot Auth hợp lệ của agent trong danh sách | `good-bot`, không gọi DNS |
+| Chữ ký sai hoặc hết hạn | `ua.fake-good-bot` |
+| `Signature-Agent` trỏ tới URL không có trong danh sách | Không fetch, xét như không có chữ ký |

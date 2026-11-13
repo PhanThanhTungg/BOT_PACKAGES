@@ -9,7 +9,7 @@ Hai package `@tung/bot-client` và `@tung/bot-server` phát hiện bot truy cậ
 MVP1 coi là thành công khi:
 
 - Một site Express bất kỳ cài hai package, mount 2 route, và nhận được nhãn bot trong vài phút ([§8](#8-cấu-trúc-code-đề-xuất), `examples/express-demo`).
-- Bắt được (`bot`): Selenium / Puppeteer / Playwright mặc định, bot giả Googlebot, crawler đi theo link (kể cả không chạy JS), bot chạy JS với tần suất cao. Bản stealth (`puppeteer-extra-plugin-stealth`): mục tiêu tối thiểu `suspicious`; `rebrowser-patches`, `patchright` và các công cụ chống phát hiện khác thì ghi lại kết quả thực tế, chưa đặt mục tiêu.
+- Bắt được (`bot`): Selenium / Puppeteer / Playwright mặc định, bot giả Googlebot, crawler đi theo link (kể cả không chạy JS), bot chạy JS với tần suất cao. Bản stealth (`puppeteer-extra-plugin-stealth`): mục tiêu tối thiểu `suspicious`, phụ thuộc kết quả spike C2 và C3d ([02 C2](02-client-signals.md#c2--phát-hiện-cdp-beacon-load), [02 C3d](02-client-signals.md#c3d--api-bị-sửa--lệch-ngữ-cảnh-beacon-load)); `rebrowser-patches`, `patchright` và các công cụ chống phát hiện khác thì ghi lại kết quả thực tế, chưa đặt mục tiêu.
 - Trình duyệt thật phổ biến **không** bị gắn `bot` (ma trận ở mục 9).
 - Script không làm chậm website đo được.
 
@@ -120,8 +120,9 @@ test/
 ## 9. Kiểm thử & Definition of Done
 
 - **Unit test** (`node:test`): từng tín hiệu server, chấm điểm, validate payload, `memoryStore`.
-- **Script trên trình duyệt thật**, chạy trên **`express-demo`** ở hai cấu hình endpoint: cùng domain và khác domain (CORS). Phải ra `human`: Chrome, Edge, Firefox, Safari desktop; **Cốc Cốc**, Samsung Internet, Opera, Brave; Chrome Android; Safari iOS; Chrome iOS; in-app browser Facebook / Instagram / Zalo; Chrome bật "tải PDF thay vì mở"; **screen reader** NVDA (Windows, browse mode) và VoiceOver (iOS) đi ≥ 3 trang; site có app / thư viện tự `dispatchEvent` (app "trì hoãn JS tới khi có tương tác", accessibility overlay) — dựng 1–2 trang demo có thư viện loại này. Chrome có DevTools mở, trình duyệt có extension đổi UA: `suspicious` hoặc `human`, không được là `bot`.
-- **Ma trận bot** (chạy script tự động trên `express-demo`). Phải ra `bot`: Puppeteer và Playwright mặc định; Selenium + ChromeDriver; Puppeteer + `puppeteer-extra-plugin-stealth`, Playwright + `rebrowser-patches`, `patchright` (ba loại này ghi lại kết quả thực tế — mục tiêu là `bot` hoặc `suspicious`); `curl` vào link bẫy; UA Googlebot từ máy thường. Ghi lại kết quả thực tế (chưa đặt mục tiêu): `nodriver`, SeleniumBase UC, `undetected-chromedriver`, Camoufox, AI agent (Browser Use), anti-detect browser nếu có tài khoản thử. Bot đóng trang < 1 giây sau khi tải: vẫn có beacon. Bot chặn script / chặn `<endpoint>`: không có session — giới hạn của MVP1 (chỉ link bẫy còn thấy), MVP2 xử lý ở `middleware()` bằng `type: 'unknown'`.
+- **Script trên trình duyệt thật**, chạy trên **`express-demo`** ở hai cấu hình endpoint: cùng domain và khác domain (CORS). Phải ra `human`: Chrome, Edge, Firefox, Safari desktop; **Cốc Cốc**, Samsung Internet, Opera, Brave; Chrome Android; Safari iOS; Chrome iOS; in-app browser Facebook / Instagram / Zalo; Chrome bật "tải PDF thay vì mở"; **screen reader** NVDA (Windows, browse mode) và VoiceOver (iOS) đi ≥ 3 trang; site có app / thư viện tự `dispatchEvent` (app "trì hoãn JS tới khi có tương tác", accessibility overlay) — dựng 1–2 trang demo có thư viện loại này; trên trang đó có cả ca người thật **chỉ đọc, không tương tác** (không được là `bot`; dính `behavior.untrusted-events` thì hạ trọng số trước pilot, [02](02-client-signals.md#c5--tóm-tắt-hành-vi-beacon-leave)). Mở ≥ 30 tab nền bằng Ctrl+click trong 1 phút rồi xem vài tab: `human`. Brave, Firefox bật `resistFingerprinting`, Safari: không có `client.tampered-api` / `client.worker-mismatch`. Chrome có DevTools mở, trình duyệt có extension đổi UA: `suspicious` hoặc `human`, không được là `bot`.
+- **Ma trận bot** (chạy script tự động trên `express-demo`). Phải ra `bot`: Puppeteer và Playwright mặc định; Selenium + ChromeDriver; Puppeteer + `puppeteer-extra-plugin-stealth`, Playwright + `rebrowser-patches`, `patchright` (ba loại này ghi lại kết quả thực tế — mục tiêu là `bot` hoặc `suspicious`); `curl` vào link bẫy và URL bẫy robots.txt; UA Googlebot từ máy thường. Ghi lại kết quả thực tế (chưa đặt mục tiêu): `nodriver`, SeleniumBase UC, `undetected-chromedriver`, Camoufox, AI agent (Browser Use), anti-detect browser nếu có tài khoản thử. Bot đóng trang < 1 giây sau khi tải: vẫn có beacon. Bot chặn script / chặn `<endpoint>`: không có session — giới hạn của MVP1 (chỉ link bẫy còn thấy), MVP2 xử lý ở `middleware()` bằng `type: 'unknown'`.
+- **SPA** (`express-demo` có một trang đổi route bằng `pushState`): người thật đi ≥ 5 route ra `human`; Playwright đi > 90 route / phút ra `bot` (`rate.pageviews-very-high`).
 - **Đo hiệu năng:** Lighthouse trang chủ khi bật và tắt client, chênh lệch không đáng kể.
 - **Chạy thử trước khi gắn cờ thật:** ≥ 2 tuần trên site pilot, chỉ tính và lưu nhãn, bên dùng chưa hành động theo nhãn (chưa gắn cờ đơn / form). **Chỉ số báo động gắn nhầm** (không cần nhãn): trong các session có tương tác trusted (`mousemove` / `touchstart` / `wheel` / `keydown`), tỷ lệ thành `bot` mà không có tín hiệu trọng số 100 nào. Vượt 0,1% thì chưa bật cờ, xem lại luật.
 
@@ -140,15 +141,19 @@ test/
 - Package không sở hữu DB: store + hook do bên dùng cung cấp.
 - Beacon gửi thẳng tới `bot-server`, không qua proxy làm mất header.
 - Một session = một `sessionId` trong `sessionStorage` (một tab, tới khi đóng tab).
+- Page view gồm cả lần đổi `pathname` trong SPA, phát hiện bằng Navigation API, không ghi đè `history` ([01 §3](01-storefront-script.md#3-thời-điểm-thu--gửi)).
 - Cờ tạm để trong RAM; dữ liệu bền vững do bên dùng lưu.
 - Muốn thành `bot` thì tổng trọng số tín hiệu trực tiếp phải ≥ 40 **và** đến từ ≥ 2 họ trực tiếp (hoặc một tín hiệu trực tiếp ≥ 70); tín hiệu môi trường / mạng không bao giờ là thứ mở khoá `bot` ([06](06-scoring.md#nhóm-tín-hiệu)). Tín hiệu cùng một sự việc (họ) chỉ tính tín hiệu nặng nhất ([06](06-scoring.md#họ-tín-hiệu)).
 - `behavior.no-leave` chỉ xét khi beacon `load` cuối đã cũ ≥ 60 giây, vì Ctrl+click sao chép `sessionStorage` sang tab mới ([02](02-client-signals.md#c5--tóm-tắt-hành-vi-beacon-leave)).
+- Tab mở ở nền chỉ gửi beacon `load` khi hiện lên lần đầu ([01 §3](01-storefront-script.md#3-thời-điểm-thu--gửi)).
+- `rate.single-page-sessions` là ngoại lệ có chủ đích của quy tắc "bộ đếm theo IP là môi trường" ([04 §4](04-server-signals.md#4-tần-suất)).
 - Store ghi nguyên tử ngay từ MVP1: một interface cho cả một lẫn nhiều instance.
 - Gợi ý cho bên dùng ở MVP1: chỉ gắn cờ đơn / form cho `bot`; `suspicious` chỉ để theo dõi ([06](06-scoring.md#phân-loại-type)).
 
 ## 11. Còn để ngỏ
 
 - **Consent:** mặc định của `consent` / `requireConsent` (xem [01 §5](01-storefront-script.md#5-consent-quyền-riêng-tư)). Cần ý kiến pháp lý.
+- ~~Thay thế cho C2 nếu spike không đạt~~ — đã đưa vào bảng tín hiệu: C3d, kiểm tra API bị sửa và lệch window / Worker ([02](02-client-signals.md#c3d--api-bị-sửa--lệch-ngữ-cảnh-beacon-load)).
 - JavaScript hay TypeScript (nếu JS thì vẫn nên xuất file `.d.ts` cho bên dùng).
 - Chọn registry private: GitHub Packages hay npm org.
 - Mục tiêu ưu tiên của bên dùng: lọc analytics, chống cào dữ liệu, chống bot gom hàng hay chống đơn giả — ảnh hưởng thứ tự làm MVP2.

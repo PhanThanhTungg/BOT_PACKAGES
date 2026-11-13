@@ -14,9 +14,16 @@ Bổ sung [MVP1 06](../mvp1/06-scoring.md). Bảng trọng số và quy tắc n�
 | `form.honeypot` | 100 | trực tiếp | [04](04-form-honeypot.md) |
 | `form.fast-submit` | 40 | môi trường | [04](04-form-honeypot.md) |
 | `form.untrusted-fill` | 50 | trực tiếp | [04](04-form-honeypot.md) |
-| `api.burst` | 40 | trực tiếp | [00 §4](00-scope.md#botmiddleware) — chỉ trong `req.bot`, không ghi vào session |
+| `api.burst-session` | 40 | trực tiếp | [00 §4](00-scope.md#botmiddleware) — chỉ trong `req.bot`, không ghi vào session |
+| `api.burst-ip` | 40 | môi trường (bộ đếm theo IP) | [00 §4](00-scope.md#botmiddleware) — chỉ trong `req.bot` |
 | `api.no-session` | 0 | — | [00 §4](00-scope.md#botmiddleware) — chỉ trong `req.bot` |
 | `api.session-mismatch` | 0 | — | [02 §1](02-anti-forgery.md#1-gắn-session-với-trình-duyệt-tạo-ra-nó) — chỉ trong `req.bot` |
+| `auth.multi-key-session` | 70 | trực tiếp | [05](05-account-signals.md) — ghi vào session |
+| `auth.multi-key-ip` | 40 | môi trường (bộ đếm theo IP) | [05](05-account-signals.md) — chỉ trong `req.bot` |
+| `auth.key-targeted` | 0 | — | [05](05-account-signals.md) — chỉ trong `req.bot` |
+| `auth.route-attack` | 0 | — | [05](05-account-signals.md) — chỉ trong `req.bot` |
+| `challenge.passed`, `challenge.invalid` | 0 | — | [03](03-challenge.md) — chỉ trong `req.bot` |
+| `html.no-beacon`, `html.no-cookie` | 0 | — | [00 §4](00-scope.md#middleware-trên-route-html) — chỉ trong `req.bot` của route HTML |
 
 ## 2. Quy tắc mới
 
@@ -24,6 +31,7 @@ Bổ sung [MVP1 06](../mvp1/06-scoring.md). Bảng trọng số và quy tắc n�
   - Họ `tz`: `client.tz-utc`, `client.tz-mismatch` — chỉ tính một.
   - Có `ip.tor` thì không xét `client.tz-*`.
 - **Tín hiệu mạng và mọi bộ đếm theo IP thuộc nhóm môi trường** ([MVP1 06](../mvp1/06-scoring.md#nhóm-tín-hiệu)): `ip.*`, `client.tz-*` cộng với `client.headless-renderer`, `client.cdp`… không bao giờ đủ thành `bot`. Người dùng VPN / Tor / VDI vì vậy tối đa `suspicious`, kể cả khi có thêm một tín hiệu trực tiếp 30. Bộ đếm theo IP do bên dùng tự nạp cũng phải khai là môi trường. Giữ thành test bắt buộc.
+- Theo quy tắc trên, tần suất API tách hai tín hiệu: `api.burst-session` (trực tiếp) và `api.burst-ip` (môi trường).
 - **Tín hiệu của bên dùng (`extraSignals`):** bên dùng tự tính tín hiệu từ nguồn ngoài package (sự kiện giỏ hàng / thanh toán, điểm bot của CDN / WAF…) rồi nạp bằng `bot.addSignals({ siteId, sessionId, signals })` hoặc `checkRequest({ signals })`. Mỗi id phải khai trước trong option `extraSignals: { [id]: { weight, group: 'direct' | 'env', family? } }` và không trùng id của package; id chưa khai thì bỏ qua và báo `onError`. Package áp cùng luật gộp họ / nhóm / ngưỡng như tín hiệu có sẵn; `weights` ghi đè được như mọi id khác. Tín hiệu nạp sau beacon → session có thể nâng nhãn ở thời điểm đó. Package không chứa tín hiệu riêng của nền tảng nào.
 
 ## 3. Bật dần tín hiệu mới
@@ -44,6 +52,8 @@ Package chỉ trả `reasons` dạng id. Câu mô tả do bên dùng giữ, ví 
 | `client.tz-utc` | Thiết bị để múi giờ UTC (thường gặp ở máy chủ) |
 | `ip.asn-hopping` | Đổi mạng liên tục trong một lượt truy cập (dấu hiệu proxy xoay vòng) |
 | `form.honeypot` | Điền vào ô ẩn mà người thật không nhìn thấy |
+| `auth.multi-key-session` | Thử đăng nhập vào nhiều tài khoản khác nhau trong một lượt truy cập |
+| `auth.route-attack` | Trang đăng nhập đang bị dò mật khẩu hàng loạt |
 
 ## 5. Ví dụ (thành test case)
 
@@ -59,4 +69,7 @@ Package chỉ trả `reasons` dạng id. Câu mô tả do bên dùng giữ, ví 
 | Nhân viên dùng VDI trên Azure | `ip.datacenter`, `client.headless-renderer` | 80 | `suspicious` (chỉ có tín hiệu môi trường) |
 | `middleware()`: `python-requests` gọi `/api/login`, UA Chrome, không có session | `header.no-accept-language`, `header.no-sec-fetch`, `header.no-client-hints`, `api.no-session` | 100 | `bot` |
 | `middleware()`: `curl_cffi` giả đủ header Chrome, không có session | `api.no-session` | 0 | `unknown` |
-| `middleware()`: một session gọi `/api/login` 50 lần / phút | `api.burst` | 40 | `suspicious` |
+| `middleware()`: một session gọi `/api/login` 50 lần / phút | `api.burst-session` | 40 | `suspicious` |
+| `middleware()`: IP văn phòng gọi một route 700 lần / phút, có session `human` | `api.burst-ip` | 40 | `suspicious` (chỉ có tín hiệu môi trường) |
+| `middleware()`: một session thử 10 tài khoản ở `/api/login` | `auth.multi-key-session` | 70 | `bot` |
+| `middleware()`: bot xoay IP dân cư, mỗi IP 1 request, không session | `api.no-session`, `auth.route-attack` (khi đủ lượt) | 0 | `unknown` → challenge PoW |

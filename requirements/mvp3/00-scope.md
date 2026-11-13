@@ -22,6 +22,7 @@ Từng phần có điều kiện riêng. Phần nào chưa đủ điều kiện 
 | Tất cả | MVP2 đạt DoD; `features` + `labels` (của `express-demo` và site pilot) đã ghi ≥ 8 tuần |
 | C4 xuyên site ([01](01-cross-shop.md)) | Pháp lý duyệt việc xử lý dữ liệu xuyên site (DPA, privacy policy, consent); bên vận hành có ≥ 200 site đang hoạt động trên cùng `bot-server` (lợi thế xuyên site chỉ có ý nghĩa khi có nhiều site) |
 | C5b ([02](02-behavior-detail.md)) | Không cần dữ liệu để bắt đầu; ngưỡng hiệu chỉnh bằng nhãn `synthetic` + `internal-human` |
+| A11 ([05](05-webrtc-proxy.md)) | Pháp lý duyệt việc thu IP thật qua WebRTC; bên dùng có STUN server riêng |
 | D2 ([04](04-ml-model.md)) | Đã hiệu chỉnh trọng số luật từ nhãn ([04 §0](04-ml-model.md#0-hiệu-chỉnh-trọng-số-luật-trước)) mà vẫn còn nhiều bot `synthetic` stealth bị luật bỏ sót; ≥ 2.000 session nhãn `bot` từ nguồn **không phải luật** (`synthetic`, `merchant`); ≥ 2.000 nhãn `human` mạnh (`internal-human`, `merchant`); ≥ 50.000 nhãn `human` yếu |
 
 ## 3. Phạm vi
@@ -30,8 +31,11 @@ Từng phần có điều kiện riêng. Phần nào chưa đủ điều kiện 
 |---|---|---|---|
 | Fingerprint và uy tín xuyên site (chỉ bên vận hành nhiều site) | C4 | client + server, option `crossSite` | [01-cross-shop.md](01-cross-shop.md) |
 | Hành vi chi tiết: chuột, phím, cuộn | C5b | client + server | [02-behavior-detail.md](02-behavior-detail.md) |
+| Dấu vết input do CDP tạo (cần spike) | C5c | client + server | [02 §1](02-behavior-detail.md#1-script-thu-đặc-trưng-beacon-leave) |
 | Hiệu chỉnh trọng số luật từ nhãn | D1 | nội bộ → bảng trọng số mặc định của `bot-server` | [04 §0](04-ml-model.md#0-hiệu-chỉnh-trọng-số-luật-trước) |
 | Mô hình ML | D2 | server (chạy + mô hình mặc định); train nội bộ | [04-ml-model.md](04-ml-model.md) |
+| Phát hiện bất thường không cần nhãn (chỉ báo cáo nội bộ) | D2 | nội bộ | [04 §0b](04-ml-model.md#0b-phát-hiện-bất-thường-không-cần-nhãn) |
+| Lộ IP thật qua WebRTC (tuỳ chọn, tắt mặc định) | A11 | client + server | [05-webrtc-proxy.md](05-webrtc-proxy.md) |
 | Tín hiệu mới, tín hiệu "dẫn xuất" | D1 | server | [06-scoring.md](06-scoring.md) |
 
 **Ngoài phạm vi:** tích hợp nền tảng cụ thể, gồm chặn ở checkout của Shopify (E4) — triển khai sau: [../shopify/](../shopify/01-roadmap.md); chặn tải trang (làm được khi request trang qua backend, chưa lên kế hoạch); fingerprint TLS (overview A10); luật thứ tự header (A4, [03](03-header-order.md)); mô hình deep learning / chạy trên GPU; bán dữ liệu uy tín cho bên ngoài; phát hành pipeline train cho bên dùng.
@@ -54,7 +58,7 @@ Nội bộ★: export dataset (JS, dùng toVector của bot-server) → train Li
 
 | Nơi lưu | Thay đổi | Giữ trong |
 |---|---|---|
-| `Session` (package) / `sessions` (bên dùng) | + `fp` (hash), `bx` (đặc trưng hành vi), `ml: { p, modelVersion }`, `baseScore`; `headerSig` đã có từ MVP2 | 30 ngày |
+| `Session` (package) / `sessions` (bên dùng) | + `fp` (hash), `bx` (đặc trưng hành vi), `ml: { p, modelVersion }`, `baseScore`, `rtcAsn` (khi bật WebRTC); `headerSig` đã có từ MVP2 | 30 ngày |
 | `features` (bên dùng) | + `fp` hiếm / phổ biến (không lưu hash), `bx`; tăng `featureVersion` | 13 tháng |
 | Redis `xs:*` ★ | Bộ đếm xuyên site (chỉ khi `crossSite`) | 1–48 giờ (TTL) |
 | `packages/bot-server/models/<version>.json` ★ | Mô hình mặc định + model card, lưu trong repo | Theo git |
@@ -97,14 +101,17 @@ Nội bộ★: export dataset (JS, dùng toVector của bot-server) → train Li
 | T3.9 | Pipeline train (Python), model card, chọn ngưỡng | [04 §3](04-ml-model.md#3-mô-hình--train) | T3.8 | 4 | Model đạt tiêu chí offline |
 | T3.10 | `gbdt.js` trong `bot-server` + option `mlModel` / `mlModelVersion` + test khớp với Python + chạy shadow | [04 §4](04-ml-model.md#4-chạy-trong-bot-server) | T3.9 | 3 | Sai lệch < 1e-6 trên 1.000 dòng fixture; `sessions.ml` có giá trị |
 | T3.11 | Đánh giá shadow 4 tuần → bật `ml.*` | [04 §5](04-ml-model.md#5-bật-dần--tiêu-chí-go-live) | T3.10 | 2 | Đạt tiêu chí go-live |
+| T3.15 | Spike + thu dấu vết input CDP (shadow) → `behavior.synthetic-input` | [02 §1](02-behavior-detail.md#1-script-thu-đặc-trưng-beacon-leave) | T3.4 | 2 | Có bảng kết quả spike trên Puppeteer / `patchright` / `ghost-cursor`; FP < 0,5% trên `internal-human` |
+| T3.16 | WebRTC `srflx` + `ip.proxy-leak` (tắt mặc định) | [05](05-webrtc-proxy.md) | Pháp lý | 3 | Test case 05 đạt |
+| T3.17 | Isolation Forest nội bộ + báo cáo ứng viên hằng tuần | [04 §0b](04-ml-model.md#0b-phát-hiện-bất-thường-không-cần-nhãn) | ≥ 4 tuần `features` | 2 | Báo cáo có danh sách cụm session bất thường mà luật cho `human` |
 | T3.14 | Bảng điểm; mở rộng ma trận, DoD | [06](06-scoring.md), §8 | Tất cả | 2 | DoD đạt |
-| | **Tổng** (chưa tính thời gian chờ dữ liệu / pháp lý) | | | **~30** | |
+| | **Tổng** (chưa tính thời gian chờ dữ liệu / pháp lý) | | | **~37** | |
 
 ## 8. Kiểm thử & Definition of Done
 
 - **Unit test:** đặc trưng hành vi (chuỗi sự kiện giả lập → giá trị kỳ vọng), hash fingerprint, bộ đếm xuyên site, GBDT khớp Python, option tắt mặc định (`crossSite`) không sinh tín hiệu.
 - **Ma trận người thật (bổ sung):** người gõ tiếng Việt bằng Unikey / EVKey (Telex, VNI); người dùng trackpad / chuột / bàn phím thuần; điều khiển bằng giọng nói / switch access; remote desktop; iPhone cùng đời máy ở nhiều site. Không được thành `bot`.
-- **Ma trận bot (bổ sung):** `patchright`, `rebrowser-patches`, Puppeteer stealth + `ghost-cursor`, Playwright `type` có delay ngẫu nhiên, cùng một bot đi qua ≥ 5 site test (`crossSite`, nhiều `siteId` trên một `bot-server`). So với số liệu nền T3.1.
+- **Ma trận bot (bổ sung):** `patchright`, `rebrowser-patches`, Puppeteer stealth + `ghost-cursor`, Playwright `type` có delay ngẫu nhiên, cùng một bot đi qua ≥ 5 site test (`crossSite`, nhiều `siteId` trên một `bot-server`); `zendriver`, `botasaurus`, AI agent (Stagehand, Browser Use) chạy trên cloud browser có stealth + proxy dân cư (Browserbase, Steel). So với số liệu nền T3.1.
 
 **Definition of Done**
 
