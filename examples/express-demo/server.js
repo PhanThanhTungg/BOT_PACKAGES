@@ -6,7 +6,6 @@ import { expressHandlers } from '@tung/bot-server/express'
 
 const PORT = Number(process.env.PORT ?? 3000)
 const SITE = 'demo'
-// ponytail: endpoint khác domain (CORS) thêm origin thứ hai khi làm 03
 const ORIGINS = (process.env.ORIGINS ?? `http://localhost:${PORT}`).split(',')
 
 const bot = createBotServer({
@@ -20,6 +19,7 @@ const h = expressHandlers(bot)
 
 const app = express()
 app.post('/bd/e', h.collect)
+app.options('/bd/e', h.collect)
 app.get('/bd/t/:siteId/:token', h.trap)
 app.get('/api/verdict', async (req, res) => {
   res.json(await bot.getVerdict({ siteId: SITE, sessionId: req.query.sid, visitorId: req.query.vid }))

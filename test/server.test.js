@@ -1,11 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate as tick } from 'node:timers/promises'
+import express from 'express'
 import { createBotServer, memoryStore } from '@tung/bot-server'
+import { expressHandlers } from '@tung/bot-server/express'
 
 const SID = '11111111-1111-4111-8111-111111111111'
-const beacon = (o = {}) => JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: 'v1', sessionId: SID, ...o })
-const make = (o = {}) => createBotServer({ store: memoryStore(), resolveSite: async (id) => (id === 'demo' ? { origins: [] } : null), ...o })
+const VID = '33333333-3333-4333-8333-333333333333'
+const ORIGIN = 'https://shop.example'
+const beacon = (o = {}) => JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: VID, sessionId: SID, pageviewId: SID, ...o })
+const make = (o = {}) => createBotServer({ store: memoryStore(), resolveSite: async (id) => (id === 'demo' ? { origins: [ORIGIN] } : null), ...o })
+// store đếm số lần mergeSession, giữ delta cuối
+const spyStore = () => {
+  const store = memoryStore()
+  const spy = { calls: 0, last: null }
+  spy.store = { ...store, mergeSession: (d) => (spy.calls++, (spy.last = d), store.mergeSession(d)) }
+  return spy
+}
 const flush = async () => { for (let i = 0; i < 20; i++) await tick() }
 
 test('beacon hợp lệ → session, onSessionChange lần đầu với prevType null, getVerdict có nhãn', async () => {
@@ -15,7 +26,7 @@ test('beacon hợp lệ → session, onSessionChange lần đầu với prevType
   await flush()
   assert.deepEqual(changes, [['human', null]])
   assert.equal((await bot.getVerdict({ siteId: 'demo', sessionId: SID })).type, 'human')
-  assert.equal((await bot.getVerdict({ siteId: 'demo', visitorId: 'v1' })).type, 'human')
+  assert.equal((await bot.getVerdict({ siteId: 'demo', visitorId: VID })).type, 'human')
   assert.equal(await bot.getVerdict({ siteId: 'demo', sessionId: 'nope' }), null)
 })
 
@@ -60,4 +71,126 @@ test('trapHit: source theo token, site lạ không gọi hook', async () => {
 
 test('thiếu store / resolveSite → lỗi cấu hình khi khởi tạo', () => {
   assert.throws(() => createBotServer({ store: memoryStore() }), TypeError)
+})
+
+test('beacon sai schema / sai version / site lạ → không gọi store; trường lạ bị bỏ', async () => {
+  const spy = spyStore()
+  const bot = make({ store: spy.store })
+  for (const body of [
+    '{oops', beacon({ sessionId: 'abc' }), beacon({ visitorId: undefined }), beacon({ type: 'x' }),
+    beacon({ v: '0.2.0' }), beacon({ v: '1.1.0' }), beacon({ v: 'x' }), beacon({ siteId: 'other' }), beacon({ signals: [] }),
+  ]) await bot.collect({ body, ip: '1.2.3.4' })
+  await flush()
+  assert.equal(spy.calls, 0)
+
+  await bot.collect({ body: beacon({ evil: 1, signals: { webdriver: true } }), headers: { origin: ORIGIN }, ip: '::ffff:1.2.3.4' })
+  await flush()
+  assert.equal(spy.calls, 1)
+  assert.equal(spy.last.ip, '1.2.3.4')
+  assert.deepEqual(spy.last.signals, { 'client.webdriver': 1 })
+})
+
+test('resolveSite cache cả null; IP gửi siteId rác > 60 / phút bị bỏ trước validate', async () => {
+  let calls = 0
+  const bot = make({ resolveSite: async () => (calls++, null) })
+  for (let i = 0; i < 5; i++) await bot.collect({ body: beacon({ siteId: 'bad' }), ip: '5.5.5.5' })
+  assert.equal(calls, 1)
+
+  calls = 0
+  for (let i = 0; i < 100; i++) await bot.collect({ body: beacon({ siteId: 'r' + i }), ip: '6.6.6.6' })
+  assert.equal(calls, 60)
+})
+
+test('vượt rateLimitPerIp → bỏ, đếm, onRateLimit 1 lần / phút, beacon sau có rate.ip-flood', async () => {
+  const spy = spyStore()
+  const limited = []
+  const bot = make({ store: spy.store, rateLimitPerIp: 3, onRateLimit: (x) => limited.push(x) })
+  const send = (o) => bot.collect({ body: beacon(o), headers: { 'user-agent': 'UA', origin: ORIGIN }, ip: '7.7.7.7' })
+  for (let i = 0; i < 5; i++) await send()
+  await flush()
+  assert.equal(spy.calls, 3)
+  assert.equal(bot.stats.dropped, 2)
+  assert.deepEqual(limited, [{ ip: '7.7.7.7', ua: 'UA' }])
+
+  // khoá có siteId → site khác chưa chạm ngưỡng, nhưng cờ ip + ua vẫn đi theo
+  const bot2 = make({ store: spy.store, rateLimitPerIp: 1, resolveSite: async () => ({ origins: [ORIGIN] }) })
+  await bot2.collect({ body: beacon({ siteId: 'a' }), headers: { 'user-agent': 'UA' }, ip: '8.8.8.8' })
+  await bot2.collect({ body: beacon({ siteId: 'a' }), headers: { 'user-agent': 'UA' }, ip: '8.8.8.8' })
+  await bot2.collect({ body: beacon({ siteId: 'b' }), headers: { 'user-agent': 'UA' }, ip: '8.8.8.8' })
+  await bot2.collect({ body: beacon({ siteId: 'b' }), headers: { 'user-agent': 'other' }, ip: '8.8.8.9' })
+  await flush()
+  assert.equal((await spy.store.getSession('b', SID)).signals['rate.ip-flood'], 1)
+  assert.equal(spy.last.signals['rate.ip-flood'], undefined) // ip + ua khác
+})
+
+test('Origin lệch → server.origin-mismatch, bị giới hạn nhưng không ghi cờ ip-flood', async () => {
+  const spy = spyStore()
+  const bot = make({ store: spy.store, rateLimitPerIp: 1 })
+  const send = (origin) => bot.collect({ body: beacon(), headers: { 'user-agent': 'UA', origin }, ip: '9.9.9.9' })
+  await send('https://evil.example')
+  await send('https://evil.example')
+  await flush()
+  assert.equal(spy.calls, 1)
+  assert.equal(spy.last.signals['server.origin-mismatch'], 1)
+  assert.equal(bot.stats.dropped, 1)
+
+  const bot2 = make({ store: spy.store, rateLimitPerIp: 1 })
+  await bot2.collect({ body: beacon(), headers: { 'user-agent': 'UA', origin: 'https://evil.example' }, ip: '9.9.9.9' })
+  await bot2.collect({ body: beacon(), headers: { 'user-agent': 'UA', origin: 'https://evil.example' }, ip: '9.9.9.9' })
+  await bot2.collect({ body: beacon({ siteId: 'demo' }), headers: { 'user-agent': 'UA', origin: ORIGIN }, ip: '9.9.9.10' })
+  await flush()
+  assert.equal(spy.last.signals['rate.ip-flood'], undefined)
+})
+
+test('trust proxy sai: mọi beacon 10.0.0.1 → onError 1 lần, không bỏ vì giới hạn IP, không ip-flood', async () => {
+  const spy = spyStore()
+  const errors = []
+  const bot = make({ store: spy.store, maxQueue: 1e6, onError: (e) => errors.push(e.message) })
+  for (let i = 0; i < 700; i++) await bot.collect({ body: beacon(), headers: { 'user-agent': 'UA', origin: ORIGIN }, ip: '10.0.0.1' })
+  for (let i = 0; i < 100; i++) await bot.collect({ body: '{oops', ip: '10.0.0.1' })
+  await bot.collect({ body: beacon(), headers: { 'user-agent': 'UA', origin: ORIGIN }, ip: '10.0.0.1' })
+  await flush()
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /trust proxy/)
+  assert.equal(bot.stats.dropped, 0)
+  assert.equal(spy.calls, 701)
+  assert.equal(spy.last.signals['rate.ip-flood'], undefined)
+})
+
+test('express: 204, 413, CORS chỉ khi khác domain và origin thuộc site', async (t) => {
+  const bot = make()
+  const h = expressHandlers(bot)
+  const app = express()
+  app.post('/bd/e', h.collect)
+  app.options('/bd/e', h.collect)
+  const server = app.listen(0)
+  t.after(() => server.close())
+  const url = `http://localhost:${server.address().port}/bd/e`
+  const post = (body, origin) => fetch(url, { method: 'POST', body, headers: origin ? { origin } : {} })
+
+  assert.equal((await post('x'.repeat(9000))).status, 413)
+  let r = await post(beacon(), ORIGIN)
+  assert.equal(r.status, 204)
+  assert.equal(r.headers.get('access-control-allow-origin'), ORIGIN)
+  r = await fetch(url, { method: 'OPTIONS', headers: { origin: ORIGIN, 'access-control-request-method': 'POST' } })
+  assert.equal(r.status, 204)
+  assert.equal(r.headers.get('access-control-allow-origin'), ORIGIN)
+  r = await fetch(url, { method: 'OPTIONS', headers: { origin: 'https://evil.example' } })
+  assert.equal(r.headers.get('access-control-allow-origin'), null)
+  r = await post(beacon(), new URL(url).origin)
+  assert.equal(r.status, 204)
+  assert.equal(r.headers.get('access-control-allow-origin'), null)
+})
+
+test('load: 1000 beacon, p95 collect < 20 ms', async () => {
+  const bot = make({ maxQueue: 100_000 })
+  const times = []
+  for (let i = 0; i < 1000; i++) {
+    const t0 = performance.now()
+    await bot.collect({ body: beacon({ sessionId: crypto.randomUUID() }), headers: { origin: ORIGIN }, ip: `1.1.${i >> 8}.${i & 255}` })
+    times.push(performance.now() - t0)
+  }
+  await flush()
+  times.sort((a, b) => a - b)
+  assert.ok(times[949] < 20, `p95 = ${times[949]} ms`)
 })

@@ -1,14 +1,49 @@
+import { createRequire } from 'node:module'
+import { hash } from 'node:crypto'
+import { Ajv } from 'ajv'
+import { LRUCache } from 'lru-cache'
+import { RateLimiterMemory } from 'rate-limiter-flexible'
 import { score } from './scoring.js'
 import { loadSignals, leaveSignals, sessionSignals } from './client-signals.js'
 
 export { memoryStore } from './store-memory.js'
 
 const DAY = 864e5
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const UUID_RE = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+const UUID = new RegExp(UUID_RE, 'i')
+const [MAJOR, MINOR] = createRequire(import.meta.url)('../package.json').version.split('.').map(Number)
+// 10. · 172.16–31. · 192.168. · 127. · ::1 · fc00::/7
+const PRIVATE = /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|127\.|::1$|f[cd])/i
+const BAD_PER_MIN = 60
+
+// 03 bước 3 — payload 01 §6. ponytail: `signals` để tự do (client-signals.js chỉ đọc khoá đã biết, tự kiểm kiểu; body ≤ maxBodyBytes); liệt kê khoá nếu có chỗ lưu nguyên signals
+const ID = { type: 'string', pattern: UUID_RE }
+const validate = new Ajv({ removeAdditional: true }).compile({
+  type: 'object',
+  additionalProperties: false,
+  required: ['v', 'siteId', 'type', 'visitorId', 'sessionId', 'pageviewId'],
+  properties: {
+    v: { type: 'string', pattern: '^\\d+\\.\\d+\\.\\d+$' },
+    siteId: { type: 'string', minLength: 1, maxLength: 128 },
+    type: { type: 'string', enum: ['load', 'leave', 'load-leave'] },
+    visitorId: ID, sessionId: ID, pageviewId: ID,
+    path: { type: 'string', maxLength: 2048 },
+    referrerHost: { type: 'string', maxLength: 253 },
+    signals: { type: 'object' },
+  },
+})
+// packages.md §6: cùng major, minor hiện tại và 2 bản trước
+const okVersion = (v) => {
+  const [a, b] = v.split('.').map(Number)
+  return a === MAJOR && b <= MINOR && b >= MINOR - 2
+}
+const parse = (body) => {
+  try { return JSON.parse(body) } catch { return null }
+}
 
 /** packages.md §5. */
 export function createBotServer(opts = {}) {
-  const { store, resolveSite, onSessionChange, onTrapHit, onError, maxQueue = 10_000, maxBodyBytes = 8192 } = opts
+  const { store, resolveSite, onSessionChange, onTrapHit, onRateLimit, onError, maxQueue = 10_000, maxBodyBytes = 8192, rateLimitPerIp = 600 } = opts
   if (!store || !resolveSite) throw new TypeError('createBotServer: cần `store` và `resolveSite`')
 
   const queue = []
@@ -17,6 +52,36 @@ export function createBotServer(opts = {}) {
 
   const report = (err) => {
     try { onError?.(err) } catch {}
+  }
+
+  // Bước 4: cache cả null (false). fetch() gộp các lượt tra trùng đang chờ.
+  const origins = new LRUCache({ max: 10_000, ttl: 5 * 60_000 }) // origin của các site đã tra → CORS (adapter)
+  const sites = new LRUCache({
+    max: 10_000, ttl: 5 * 60_000,
+    fetchMethod: async (siteId) => {
+      const site = (await resolveSite(siteId)) ?? false
+      if (Array.isArray(site?.origins)) for (const o of site.origins) origins.set(o, true)
+      return site
+    },
+  })
+  const limiter = new RateLimiterMemory({ points: rateLimitPerIp, duration: 60 }) // bước 5, khoá ip + siteId
+  const bad = new RateLimiterMemory({ points: BAD_PER_MIN, duration: 60 }) // beacon trượt bước 3–4, khoá ip
+  const flooded = new LRUCache({ max: 100_000, ttl: 3_600_000 }) // ip + hash(ua) từng bị giới hạn → rate.ip-flood
+  const notified = new LRUCache({ max: 100_000, ttl: 60_000 }) // onRateLimit tối đa 1 lần / IP / phút
+
+  // Tự kiểm tra `trust proxy`: > 50% trong 1000 beacon gần nhất là IP private → tắt mọi thứ theo IP.
+  // ponytail: chờ đủ 100 mẫu để một beacon nội bộ lúc khởi động không tắt nhầm
+  const win = new Uint8Array(1000)
+  let wi = 0, wn = 0, wPriv = 0, ipOff = false
+  function trackIp(ip) {
+    const p = PRIVATE.test(ip) ? 1 : 0
+    wPriv += p - win[wi]
+    win[wi] = p
+    wi = (wi + 1) % win.length
+    if (wn < win.length) wn++
+    const off = wn >= 100 && wPriv * 2 > wn
+    if (off && !ipOff) report(new Error('bot-server: > 50% beacon có IP private / loopback — kiểm tra `trust proxy`; tạm tắt tín hiệu và giới hạn theo IP'))
+    ipOff = off
   }
 
   // ponytail: Array.shift O(n), maxQueue 10k thì ổn; đổi sang ring buffer nếu profiler chỉ ra
@@ -46,11 +111,11 @@ export function createBotServer(opts = {}) {
     return next
   }
 
-  async function processBeacon({ beacon, headers, ip }) {
-    // ponytail: tín hiệu server (04) chưa có
+  async function processBeacon({ beacon, headers, ip, extra }) {
+    // ponytail: tín hiệu server còn lại (04) chưa có
     const now = Date.now()
-    const raw = beacon.signals && typeof beacon.signals == 'object' ? beacon.signals : {}
-    const ids = beacon.type === 'leave' ? [] : loadSignals(raw, headers)
+    const raw = beacon.signals ?? {}
+    const ids = beacon.type === 'leave' ? [...extra] : [...extra, ...loadSignals(raw, headers)]
     let counters = {}
     if (beacon.type !== 'load') {
       const l = leaveSignals(raw)
@@ -59,7 +124,7 @@ export function createBotServer(opts = {}) {
     }
     let session = await store.mergeSession({
       siteId: beacon.siteId, sessionId: beacon.sessionId, visitorId: beacon.visitorId,
-      ip, ua: headers['user-agent'] ?? '',
+      ip, ua: typeof headers['user-agent'] == 'string' ? headers['user-agent'] : '',
       signals: toCounts(ids), counters,
       pageviews: beacon.type === 'leave' ? 0 : 1,
       leaves: beacon.type === 'load' ? 0 : 1,
@@ -74,23 +139,54 @@ export function createBotServer(opts = {}) {
     maxBodyBytes,
     stats,
 
-    /** body: chuỗi thô. Luôn resolve, không bao giờ throw. */
+    /** Adapter dùng cho CORS (03 bước 1): origin thuộc một site đã tra gần đây. */
+    corsAllowed: (origin) => origins.has(origin),
+
+    /** 03 bước 3–6 và 8. body: chuỗi thô. Luôn resolve, không bao giờ throw. */
     async collect({ body, headers = {}, ip } = {}) {
       try {
-        // ponytail: chỉ parse + resolveSite; schema ajv, cache site, rate limit, Origin → 03
-        const beacon = JSON.parse(body)
-        if (typeof beacon?.siteId !== 'string' || typeof beacon.sessionId !== 'string') return
-        if (!(await resolveSite(beacon.siteId))) return
+        ip = typeof ip == 'string' ? ip.replace(/^::ffff:(?=\d+\.)/, '') : ''
+        trackIp(ip)
+        const byIp = !ipOff
+        if (byIp && (await bad.get(ip))?.consumedPoints >= BAD_PER_MIN) return
+
+        const beacon = parse(body)
+        const site = beacon && validate(beacon) && okVersion(beacon.v) && (await sites.fetch(beacon.siteId))
+        if (!site) {
+          if (byIp) await bad.consume(ip).catch(() => {})
+          return
+        }
+
+        const origin = headers.origin
+        const mismatch = typeof origin == 'string' && !(Array.isArray(site.origins) && site.origins.includes(origin))
+        const ua = typeof headers['user-agent'] == 'string' ? headers['user-agent'] : ''
+        const ipUa = ip + '\n' + hash('sha1', ua, 'base64')
+        if (byIp) {
+          const over = await limiter.consume(ip + '\n' + beacon.siteId).then(() => false, () => true)
+          if (over) {
+            stats.dropped++
+            if (!mismatch) flooded.set(ipUa, true) // beacon lệch Origin có thể do site khác bắn hộ → không ghi cờ
+            if (onRateLimit && !notified.has(ip)) {
+              notified.set(ip, true)
+              ;(async () => onRateLimit({ ip, ua }))().catch(report)
+            }
+            return
+          }
+        }
+
         if (queue.length >= maxQueue) { stats.dropped++; return }
-        queue.push({ beacon, headers, ip })
+        const extra = []
+        if (mismatch) extra.push('server.origin-mismatch')
+        if (byIp && flooded.has(ipUa)) extra.push('rate.ip-flood')
+        queue.push({ beacon, headers, ip, extra })
         if (!draining) { draining = true; setImmediate(drain) }
       } catch (e) {
-        if (!(e instanceof SyntaxError)) report(e)
+        report(e)
       }
     },
 
     async trapHit({ siteId, ip, ua, token }) {
-      if (!(await resolveSite(siteId))) return
+      if (!(await sites.fetch(siteId))) return
       // ponytail: cờ session / IP+UA và xác thực bot tốt → 05
       const source = UUID.test(token) ? 'js' : token === 'r' ? 'robots' : 'static'
       try { await onTrapHit?.({ siteId, ip, ua, source, verified: false }) } catch (e) { report(e) }
