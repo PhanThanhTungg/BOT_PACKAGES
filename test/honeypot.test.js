@@ -145,3 +145,31 @@ test('express trap: 404 rỗng no-store; prefetch / preview / cross-site không 
   }
   assert.equal(hits.length, 3)
 })
+
+test('trapHit không UA → cờ chỉ theo IP áp cho mọi UA cùng IP', async () => {
+  const { bot, send, signals } = make()
+  await bot.trapHit({ siteId: 'demo', ip: IP, ua: '', token: 's' })
+  await send()
+  assert.equal((await signals())['honeypot.ip-ua'], 1)
+})
+
+test('token rác dài, UA đổi mỗi lượt → RAM cờ không phình theo độ dài token', async () => {
+  const { setFlagsFromString } = await import('node:v8')
+  const { runInNewContext } = await import('node:vm')
+  setFlagsFromString('--expose-gc')
+  const gc = runInNewContext('gc')
+  const { bot } = make()
+  gc()
+  const before = process.memoryUsage().heapUsed
+  for (let i = 0; i < 2000; i++) await bot.trapHit({ siteId: 'demo', ip: IP, ua: 'UA' + i, token: 'x'.repeat(16_000) + i })
+  gc()
+  const grown = process.memoryUsage().heapUsed - before
+  assert.ok(grown < 8e6, `heap +${(grown / 1e6).toFixed(1)} MB`)
+})
+
+test('siteId ngẫu nhiên dồn dập vào bẫy → resolveSite bị gọi có giới hạn', async () => {
+  let calls = 0
+  const { bot } = make({ resolveSite: async () => (calls++, null) })
+  for (let i = 0; i < 200; i++) await bot.trapHit({ siteId: 'x' + i, ip: '7.7.7.7', ua: UA, token: 's' })
+  assert.ok(calls <= 60, `resolveSite ${calls} lần`)
+})

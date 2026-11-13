@@ -138,8 +138,9 @@ export function createBotServer(opts = {}) {
       ids.push('honeypot.link')
       trapSessions.delete(trapKey)
     }
-    const trapToken = byIp ? trapIps.get(ipKey(siteId, ip, ua)) : undefined
-    if (trapToken !== undefined && trapToken !== sessionId) ids.push('honeypot.ip-ua')
+    // Cờ IP + UA của beacon, và cờ chỉ theo IP (lượt vào bẫy không có UA) áp cho mọi UA cùng IP
+    const flagged = (k) => { const t = trapIps.get(k); return t !== undefined && t !== sessionId }
+    if (byIp && (flagged(ipKey(siteId, ip, ua)) || flagged(ipKey(siteId, ip, '')))) ids.push('honeypot.ip-ua')
     let counters = {}
     if (type !== 'load') {
       const l = leaveSignals(raw)
@@ -231,7 +232,12 @@ export function createBotServer(opts = {}) {
       try {
         ip = normIp(ip)
         if (typeof ua != 'string') ua = ''
-        if (!(await sites.fetch(siteId))) return
+        // Như collect: IP gửi dồn dập siteId lạ không được đẩy site thật khỏi cache / gọi resolveSite mãi
+        if (!ipOff && (await bad.get(ip))?.consumedPoints >= BAD_PER_MIN) return
+        if (!(await sites.fetch(siteId))) {
+          if (!ipOff) await bad.consume(ip).catch(() => {})
+          return
+        }
         const source = UUID.test(token) ? 'js' : token === 'r' ? 'robots' : 'static'
         const { verifiedBot } = await signalsOf({ ip, ua, verifyIp: !ipOff })
         if (verifiedBot) {
@@ -248,7 +254,7 @@ export function createBotServer(opts = {}) {
             if (more) await classify(more)
           }
         }
-        if (!ipOff) trapIps.set(ipKey(siteId, ip, ua), String(token), ua ? undefined : { ttl: 3_600_000 })
+        if (!ipOff) trapIps.set(ipKey(siteId, ip, ua), source === 'js' ? token : source, ua ? undefined : { ttl: 3_600_000 })
         try { await onTrapHit?.({ siteId, ip, ua, source, verified: false }) } catch (e) { report(e) }
       } catch (e) {
         report(e)
