@@ -29,9 +29,11 @@ export function expressHandlers(bot) {
       (err, req, res, next) => res.sendStatus(err.status === 413 ? 413 : 204),
     ],
 
-    // ponytail: bỏ qua prefetch / cross-site → 05
+    // 05 bước 2: prefetch / prerender / preview của trình duyệt và request từ site khác (URL bẫy bị nhúng) → không tính
     async trap(req, res) {
-      try {
+      const h = (n) => req.get(n) ?? ''
+      const skip = /prefetch/i.test(h('sec-purpose') + h('purpose') + h('x-moz')) || /preview/i.test(h('x-purpose')) || h('sec-fetch-site') === 'cross-site'
+      if (!skip) try {
         await bot.trapHit({ siteId: req.params.siteId, ip: req.ip, ua: req.get('user-agent') ?? '', token: req.params.token })
       } catch {}
       res.set('Cache-Control', 'no-store').status(404).end()

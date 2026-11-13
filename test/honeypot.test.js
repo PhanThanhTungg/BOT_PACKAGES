@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { Resolver } from 'node:dns/promises'
 import { setImmediate as tick } from 'node:timers/promises'
+import express from 'express'
 import { createBotServer, memoryStore } from '@tung/bot-server'
+import { expressHandlers } from '@tung/bot-server/express'
 
 const SID = '11111111-1111-4111-8111-111111111111'
 const VID = '33333333-3333-4333-8333-333333333333'
@@ -121,4 +123,25 @@ test('store / onTrapHit throw → trapHit không throw, lỗi vào onError', asy
   await bot.trapHit({ siteId: 'demo', ip: IP, ua: UA, token: SID })
   await bot.trapHit({ siteId: 'demo', ip: IP, ua: UA, token: 's' })
   assert.deepEqual(errors, ['boom', 'boom'])
+})
+
+test('express trap: 404 rỗng no-store; prefetch / preview / cross-site không gọi hook', async (t) => {
+  const hits = []
+  const { bot } = make({ onTrapHit: (h) => hits.push(h) })
+  const app = express()
+  app.get('/bd/t/:siteId/:token', expressHandlers(bot).trap)
+  const server = app.listen(0)
+  t.after(() => server.close())
+  const url = `http://localhost:${server.address().port}/bd/t/demo/s`
+  for (const headers of [
+    {}, { 'sec-purpose': 'prefetch;prerender' }, { purpose: 'prefetch' }, { 'x-purpose': 'preview' },
+    { 'x-moz': 'prefetch' }, { 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'none' }, { 'sec-fetch-site': 'same-origin' },
+  ]) {
+    const r = await fetch(url, { headers })
+    assert.equal(r.status, 404)
+    assert.equal(await r.text(), '')
+    assert.equal(r.headers.get('cache-control'), 'no-store')
+    assert.equal(r.headers.get('set-cookie'), null)
+  }
+  assert.equal(hits.length, 3)
 })
