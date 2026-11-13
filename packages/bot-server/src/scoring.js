@@ -1,5 +1,86 @@
-// ponytail: khung — chấm điểm thật (trọng số, họ, ngưỡng, thứ hạng type) làm ở 06.
-// Luôn trả `human` để luồng beacon → store → onSessionChange chạy được end-to-end.
-export function score(session, opts) {
-  return { type: 'human', rank: 0, score: 0, reasons: [] }
+// 06 — chấm điểm & phân loại. Bảng tín hiệu: requirements/mvp1/06-scoring.md (nguồn chính).
+const D = 'direct', E = 'env'
+const TABLE = {
+  'client.webdriver': [100, D],
+  'client.automation-globals': [100, D],
+  'client.cdp': [60, E],
+  'client.ua-mismatch': [60, D],
+  'client.headless-renderer': [40, E],
+  'client.zero-window': [40, E],
+  'client.no-window-chrome': [40, E],
+  'client.platform-mismatch': [40, D],
+  'client.no-languages': [30, E],
+  'client.no-plugins': [30, E],
+  'client.no-browser-ui': [30, E],
+  'client.notification-mismatch': [30, E],
+  'client.uach-mismatch': [50, D],
+  'client.tampered-api': [60, D],
+  'client.worker-mismatch': [60, D],
+  'client.worker-ua-mismatch': [50, D],
+  'client.tampered-render': [0, E],
+  'behavior.untrusted-events': [80, D],
+  'behavior.click-without-pointer': [50, D],
+  'behavior.no-interaction': [40, D],
+  'behavior.no-leave': [40, D],
+  'ua.empty': [80, D],
+  'ua.headless': [100, D],
+  'ua.http-library': [100, D],
+  'ua.ai-crawler': [0, E],
+  'ua.known-bot': [0, E],
+  'ua.fake-good-bot': [100, D],
+  'verify.unknown': [0, E],
+  'header.no-accept-language': [30, D],
+  'header.no-accept-encoding': [30, D],
+  'header.no-sec-fetch': [40, D],
+  'header.no-client-hints': [40, D],
+  'header.ch-mismatch': [50, D],
+  'header.ch-on-non-chromium': [50, D],
+  'header.sec-fetch-invalid': [50, D],
+  'server.origin-mismatch': [40, D],
+  'rate.pageviews-high': [40, D],
+  'rate.pageviews-very-high': [80, D],
+  'rate.sessions-per-ip': [40, E],
+  'rate.single-page-sessions': [40, D],
+  'rate.ip-flood': [40, E],
+  'honeypot.link': [100, D],
+  'honeypot.ip-ua': [40, E],
+}
+// Họ: các tín hiệu cùng một sự việc, chỉ tính cái nặng nhất. Id khác là họ riêng.
+const FAMILY = {
+  'client.ua-mismatch': 'ua', 'client.platform-mismatch': 'ua', 'client.uach-mismatch': 'ua',
+  'client.worker-ua-mismatch': 'ua', 'header.ch-mismatch': 'ua', 'header.ch-on-non-chromium': 'ua',
+  'client.tampered-api': 'tamper', 'client.worker-mismatch': 'tamper',
+  'rate.pageviews-high': 'pageviews', 'rate.pageviews-very-high': 'pageviews',
+}
+const DECLARED = ['ua.known-bot', 'ua.ai-crawler', 'verify.unknown']
+const RANK = { human: 0, suspicious: 1, 'declared-bot': 2, bot: 3, 'good-bot': 4 }
+const THRESHOLDS = { bot: 70, suspicious: 40, direct: 40, directFamilies: 2 }
+const STRONG = 70 // một tín hiệu trực tiếp ≥ 70 một mình đủ thành bot
+
+const sum = (o) => Math.min(100, Object.values(o).reduce((a, b) => a + b, 0))
+
+/** session: { signals: { id: count }, verifiedBot? }. opts: { weights?, thresholds? } (packages.md §5). */
+export function score(session, opts = {}) {
+  const weights = opts.weights ?? {}
+  const t = { ...THRESHOLDS, ...opts.thresholds }
+  const reasons = Object.keys(session.signals ?? {})
+  const all = {}, direct = {}
+  let maxDirect = 0
+  for (const id of reasons) {
+    // Id lạ (MVP2+ chưa có ở đây): trọng số từ `weights`, nhóm môi trường, họ riêng
+    const w = weights[id] ?? TABLE[id]?.[0] ?? 0
+    const f = FAMILY[id] ?? id
+    all[f] = Math.max(all[f] ?? 0, w)
+    if (TABLE[id]?.[1] === D && w > 0) {
+      direct[f] = Math.max(direct[f] ?? 0, w)
+      maxDirect = Math.max(maxDirect, w)
+    }
+  }
+  const sc = sum(all)
+  const type = session.verifiedBot ? 'good-bot'
+    : sc >= t.bot && sum(direct) >= t.direct && (Object.keys(direct).length >= t.directFamilies || maxDirect >= STRONG) ? 'bot'
+    : DECLARED.some((id) => id in (session.signals ?? {})) ? 'declared-bot'
+    : sc >= t.suspicious ? 'suspicious'
+    : 'human'
+  return { type, rank: RANK[type], score: sc, reasons }
 }
