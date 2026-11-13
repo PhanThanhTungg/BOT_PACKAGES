@@ -24,9 +24,9 @@ test('beacon hợp lệ → session, onSessionChange lần đầu với prevType
   const bot = make({ onSessionChange: (s, prev) => changes.push([s.type, prev]) })
   await bot.collect({ body: beacon(), headers: { 'user-agent': 'UA' }, ip: '1.2.3.4' })
   await flush()
-  assert.deepEqual(changes, [['human', null]])
-  assert.equal((await bot.getVerdict({ siteId: 'demo', sessionId: SID })).type, 'human')
-  assert.equal((await bot.getVerdict({ siteId: 'demo', visitorId: VID })).type, 'human')
+  assert.deepEqual(changes, [['declared-bot', null]])
+  assert.equal((await bot.getVerdict({ siteId: 'demo', sessionId: SID })).type, 'declared-bot')
+  assert.equal((await bot.getVerdict({ siteId: 'demo', visitorId: VID })).type, 'declared-bot')
   assert.equal(await bot.getVerdict({ siteId: 'demo', sessionId: 'nope' }), null)
 })
 

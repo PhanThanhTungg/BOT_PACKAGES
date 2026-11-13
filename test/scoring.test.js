@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { score } from '../packages/bot-server/src/scoring.js'
+import { setImmediate as tick } from 'node:timers/promises'
+import { createBotServer, memoryStore } from '@tung/bot-server'
 
 const v = (ids, opts) => score({ signals: Object.fromEntries(ids.map((i) => [i, 1])) }, opts)
 const DC = { weights: { 'ip.datacenter': 40 } }
@@ -85,4 +87,62 @@ test('declared-bot', () => {
   assert.equal(v(['ua.ai-crawler']).type, 'declared-bot')
   assert.equal(v(['verify.unknown']).type, 'declared-bot')
   assert.equal(v(['ua.known-bot', 'honeypot.link']).type, 'bot')
+})
+
+// Luồng beacon → classify → onSessionChange / getVerdict
+const SID = '11111111-1111-4111-8111-111111111111'
+const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36'
+const BROWSER = {
+  'user-agent': CHROME, 'sec-ch-ua': '"Chromium";v="154", "Google Chrome";v="154", "Not)A;Brand";v="8"',
+  'sec-ch-ua-platform': '"Windows"', 'sec-ch-ua-mobile': '?0', 'accept-language': 'vi', 'accept-encoding': 'gzip',
+  'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'empty',
+}
+const body = JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: SID, sessionId: SID, pageviewId: SID })
+const flush = async () => { for (let i = 0; i < 20; i++) await tick() }
+const setup = (o) => {
+  const changes = []
+  const bot = createBotServer({
+    store: memoryStore(), resolveSite: async (id) => (id === 'demo' ? { origins: [] } : null),
+    onSessionChange: (s, prev) => changes.push([s.type, prev]), ...o,
+  })
+  const send = async (headers) => { await bot.collect({ body, headers, ip: '1.2.3.4' }); await flush() }
+  const verdict = () => bot.getVerdict({ siteId: 'demo', sessionId: SID })
+  return { bot, changes, send, verdict }
+}
+
+test('session người thật: onSessionChange(session, null) đúng một lần', async () => {
+  const { changes, send, verdict } = setup()
+  await send(BROWSER)
+  await send(BROWSER)
+  assert.deepEqual(changes, [['human', null]])
+  assert.equal((await verdict()).type, 'human')
+})
+
+test('cùng tín hiệu ở 5 beacon chỉ cộng một lần', async () => {
+  const { send, verdict } = setup()
+  for (let i = 0; i < 5; i++) await send({ 'user-agent': 'UA', origin: 'https://evil.example' })
+  const r = await verdict()
+  assert.equal(r.score, 40)
+  assert.ok(r.reasons.includes('server.origin-mismatch'))
+})
+
+test('đổi nhãn gọi onSessionChange đúng một lần; không đổi thì không gọi', async () => {
+  const { bot, changes, send } = setup()
+  await send({ 'user-agent': 'UA' })
+  await send({ 'user-agent': 'UA' })
+  await bot.trapHit({ siteId: 'demo', ip: '1.2.3.4', ua: 'UA', token: SID })
+  assert.deepEqual(changes, [['declared-bot', null], ['bot', 'declared-bot']])
+})
+
+test('nhãn không hạ: session bot nhận beacon sạch vẫn là bot', async () => {
+  const { changes, send, verdict } = setup()
+  await send({ 'user-agent': 'curl/8.0' })
+  await send(BROWSER)
+  assert.equal((await verdict()).type, 'bot')
+  assert.equal(changes.length, 1)
+})
+
+test('checkRequest dùng cùng luật chấm', async () => {
+  const r = await setup().bot.checkRequest({ siteId: 'demo', ip: '1.2.3.4', ua: 'curl/8.0' })
+  assert.deepEqual([r.type, r.score], ['bot', 100])
 })

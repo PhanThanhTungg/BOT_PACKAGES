@@ -1,5 +1,13 @@
 # @tung/bot-server
 
+## Chấm điểm
+
+Mỗi session có một nhãn, chỉ nâng không hạ: `human` < `suspicious` < `declared-bot` < `bot` < `good-bot` (xác thực DNS luôn thắng). Đọc qua `getVerdict()` hoặc `onSessionChange(session, prevType)`; lần phân loại đầu có `prevType = null`.
+
+- `bot` cần `score ≥ 70`, tín hiệu **trực tiếp** ≥ 40 và đến từ ≥ 2 họ khác nhau, hoặc một tín hiệu trực tiếp ≥ 70. Tín hiệu môi trường (DevTools, máy ảo, IP dùng chung…) chỉ góp điểm, một mình không bao giờ ra `bot`.
+- `weights: { [id]: số }` ghi đè trọng số (0 = tắt, vẫn nằm trong `reasons`). `thresholds` mặc định `{ bot: 70, suspicious: 40, direct: 40, directFamilies: 2 }`, ghi đè từng khoá.
+- Bảng trọng số, nhóm, họ: [requirements/mvp1/06-scoring.md](../../requirements/mvp1/06-scoring.md).
+
 ## Link bẫy
 
 Bắt crawler đi theo mọi link (kể cả bot không chạy JS) và bot JS bấm link ẩn. Chi tiết: `requirements/mvp1/05-honeypot.md`.
