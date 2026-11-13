@@ -1,5 +1,6 @@
 import { cheap, heavy } from './signals.js'
 import { behavior } from './behavior.js'
+import { trapHtml } from './trap.js'
 
 const V = '0.1.0'
 let bot
@@ -13,7 +14,7 @@ export function init(opts = {}) {
   try {
     if (bot || self.__bd || !opts.endpoint || !opts.siteId) return bot
     self.__bd = 1
-    // ponytail: beacon tối thiểu cho 02 — prerender, tab nền, bfcache, SPA, consent, link bẫy → 01 / 05
+    // ponytail: beacon tối thiểu cho 02 — prerender, tab nền, bfcache, SPA, consent → 01
     bot = { sessionId: id('sessionStorage', 's'), visitorId: id('localStorage', 'v'), pageview() {} }
     const pageviewId = uuid()
     const b = behavior()
@@ -36,6 +37,7 @@ export function init(opts = {}) {
     }
 
     ;(self.requestIdleCallback || setTimeout)(async () => {
+      if (opts.trapPath) try { document.body.insertAdjacentHTML('beforeend', trapHtml(`${opts.trapPath}/${encodeURIComponent(opts.siteId)}/${bot.sessionId}`)) } catch {}
       try { Object.assign(env, await heavy()) } catch {}
       if (!loaded) { loaded = true; send('load', env) }
     })

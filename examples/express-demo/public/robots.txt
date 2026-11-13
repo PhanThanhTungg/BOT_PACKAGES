@@ -1,0 +1,3 @@
+User-agent: *
+Disallow: /bd/t/
+Disallow: /bd/t/demo/r
