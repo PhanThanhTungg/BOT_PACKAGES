@@ -4,18 +4,33 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Đăng nhập — express-demo</title>
-  <script src="/assets/bot-client.js" data-endpoint="/bd/e" data-site="demo" data-trap="/bd/t" data-cookie defer></script>
+  <script src="/assets/bot-client.js" data-endpoint="/bd/e" data-site="demo" data-trap="/bd/t" data-cookie data-challenge="/bd/c" defer></script>
 </head>
 <body>
   <h1>Đăng nhập</h1>
-  <!-- Form POST thường (không JS): session đi theo cookie _bds -->
-  <form method="post" action="/api/login">
+  <!-- Không JS: form POST thường, session đi theo cookie _bds. Có JS: fetch + bot.headers(), 401 { challenge } → bot.challenge() rồi gửi lại -->
+  <form id="login" method="post" action="/api/login">
     <label>Email <input name="email" type="email" autocomplete="username" required></label>
     <label>Mật khẩu <input name="password" type="password" autocomplete="current-password" required></label>
     <button>Đăng nhập</button>
   </form>
+  <p id="out"></p>
   <p><label>Tìm kiếm <input id="q" autocomplete="off"></label> <span id="r"></span></p>
   <script>
+    login.onsubmit = async (e) => {
+      const bot = self.__bd
+      if (!bot) return // script chưa chạy / bị chặn → để form POST thường
+      e.preventDefault()
+      const send = () => fetch('/api/login', { method: 'POST', headers: bot.headers(), body: new URLSearchParams(new FormData(login)) })
+      let res = await send()
+      if (res.status === 401 && (await res.clone().json()).challenge) {
+        const t = performance.now()
+        const ok = await bot.challenge()
+        console.log('challenge', ok, Math.round(performance.now() - t), 'ms')
+        if (ok) res = await send()
+      }
+      out.textContent = `${res.status} ${await res.text()}`
+    }
     // Autocomplete: gắn bot.headers() vào fetch tới API của site
     q.oninput = async () => {
       const res = await fetch('/api/search?q=' + encodeURIComponent(q.value), { headers: self.__bd?.headers() })

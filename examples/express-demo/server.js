@@ -1,4 +1,5 @@
 import express from 'express'
+import { randomBytes } from 'node:crypto'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createBotServer, memoryStore } from '@tung/bot-server'
@@ -14,6 +15,10 @@ const bot = createBotServer({
   onSessionChange: (s, prev) => console.log('session', s.sessionId, prev, '→', s.type),
   onTrapHit: (hit) => console.log('trap', hit),
   onError: (err) => console.error('bot', err),
+  // mvp2/03: nhiều instance phải dùng chung khoá; mảng để xoay khoá (phần tử đầu ký)
+  clearanceSecret: process.env.CLEARANCE_SECRET ?? randomBytes(32).toString('hex'),
+  // Đo thời gian giải trên máy thật trước khi chốt độ khó: POW_HUMAN=500000 npm run demo
+  ...(process.env.POW_HUMAN && { challengeDifficulty: { human: Number(process.env.POW_HUMAN) } }),
 })
 const h = expressHandlers(bot)
 
@@ -21,6 +26,8 @@ const app = express()
 app.post('/bd/e', h.collect)
 app.options('/bd/e', h.collect)
 app.get('/bd/t/:siteId/:token', h.trap)
+app.get('/bd/c', h.challenge)
+app.post('/bd/c', h.challenge)
 
 // mvp2/00 §4: middleware chỉ gắn nhãn req.bot. Chỉ mount lên route do trình duyệt gọi; webhook / app mobile → skip.
 app.use('/api', bot.middleware({
