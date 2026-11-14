@@ -2,6 +2,7 @@ import { cheap, heavy } from './signals.js'
 import { behavior } from './behavior.js'
 import { trapHtml } from './trap.js'
 import { solveChallenge } from './challenge.js'
+import { formTraps } from './form.js'
 
 const V = '0.1.0'
 
@@ -40,6 +41,9 @@ export function init(opts = {}) {
       try { if (navigator.sendBeacon(opts.endpoint, body)) return } catch {}
       fetch(opts.endpoint, { method: 'POST', body, keepalive: true }).catch(() => {})
     }
+    // mvp2/04: bot.protectForms(selector = 'form', { mode: 'detect' | 'block' }), gọi sau init()
+    let protect
+    bot.protectForms = (selector, o) => { try { (protect ||= formTraps(send))(selector, o) } catch {} }
     const load = (signals) => { if (!loaded) { loaded = true; send('load', signals) } }
     const leave = () => {
       if (left || !pageviewId) return

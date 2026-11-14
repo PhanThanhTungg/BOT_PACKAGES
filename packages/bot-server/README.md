@@ -121,6 +121,31 @@ app.use(bot.middleware({ siteId: 'demo', html: { cookie: true } }))  // mount tr
 - **Không bật `cookie` trên route có cache công khai ở CDN**: CDN cache response có `Set-Cookie` là phát cùng một cookie cho mọi người.
 - Chỉ thấy request trang đi qua backend có mount `bot-server`.
 
+## Bẫy trong form: `bot.protectForms()`
+
+```js
+// bot-client, sau init(). Script tag: addEventListener('DOMContentLoaded', () => self.__bd?.protectForms())
+bot.protectForms('form', { mode: 'detect' })  // 'block': chặn gửi khi ô bẫy có giá trị (không thông báo)
+```
+
+```html
+<form data-bot-form="login">…</form>  <!-- formType: data-bot-form, không có thì name / id -->
+```
+
+- Lúc rảnh, mỗi form được chèn một ô `<input name="bd_xxxxxx">` ẩn ngoài màn hình (`aria-hidden`, `tabindex="-1"`, `autocomplete="off"`, bỏ qua bởi 1Password / Bitwarden / LastPass). **Backend của bạn nhận thêm field `bd_*` khi form gửi đi — bỏ qua nó.**
+- Khi gửi: beacon `form` với `{ formType, hp, fillMs, trusted, filled }`, không gửi nội dung form. Server ghi vào session:
+
+| reason | Khi | Trọng số |
+|---|---|---|
+| `form.honeypot` | Ô bẫy có giá trị | 100, trực tiếp |
+| `form.untrusted-fill` | ≥ 2 ô có giá trị mà không có sự kiện trusted nào trong form | 50, trực tiếp |
+| `form.fast-submit` | ≥ 2 ô có giá trị, gửi < 1,5 giây sau tương tác đầu tiên | 40, môi trường |
+
+- Form `login` chỉ xét `form.honeypot` (trình quản lý mật khẩu điền và gửi ngay).
+- `block`: ô bẫy có giá trị → `preventDefault()` + dừng lan sự kiện (handler AJAX của bạn trên form cũng không chạy); beacon vẫn gửi.
+- Không bắt được: bot POST thẳng không chạy JS (dùng `middleware()`), `form.submit()` (không có sự kiện `submit`), form AJAX không dùng thẻ `<form>`.
+- Báo cáo "form bị spam": `session.counters['form:<formType>']` = số lượt gửi có tín hiệu `form.*`, `session.counters.formBlocked` = số lượt đã chặn (qua `onSessionChange` / store).
+
 ## Link bẫy
 
 Bắt crawler đi theo mọi link (kể cả bot không chạy JS) và bot JS bấm link ẩn. Chi tiết: `requirements/mvp1/05-honeypot.md`.
