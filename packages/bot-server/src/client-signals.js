@@ -82,7 +82,7 @@ export function leaveSignals(s) {
   const signals = []
   if (!interactions && sum(s.untrusted, FAKE) > 0) signals.push('behavior.untrusted-events')
   if (!interactions && count(s.untrusted?.click) > 0) signals.push('behavior.click-without-pointer')
-  return { signals, counters: { interactions, longViews: count(s.visibleMs) >= 2000 ? 1 : 0 } }
+  return { signals, counters: { interactions, longViews: count(s.visibleMs) >= 2000 ? 1 : 0, visibleMs: Math.round(count(s.visibleMs)) } }
 }
 
 /** mvp2/04 §4: beacon `form`. Form đăng nhập chỉ xét honeypot — trình quản lý mật khẩu điền và gửi ngay. */

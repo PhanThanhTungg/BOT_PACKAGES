@@ -7,8 +7,10 @@ import { formSignals, loadSignals, leaveSignals, sessionSignals, tzSignals } fro
 import { serverSignals } from './server-signals.js'
 import { ipReputation } from './ip-reputation.js'
 import { sharedState } from './shared-state.js'
+import { clientValues, headerSig, toFeatures } from './features.js'
 
 export { memoryStore } from './store-memory.js'
+export { toFeatures } from './features.js'
 
 const DAY = 864e5
 const UUID_RE = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
@@ -235,7 +237,7 @@ export function createBotServer(opts = {}) {
     return next
   }
 
-  async function processBeacon({ beacon, headers, ip, ipUa, byIp, mismatch, extra, url }) {
+  async function processBeacon({ beacon, headers, rawHeaders, ip, ipUa, byIp, mismatch, extra, url }) {
     const now = Date.now()
     const raw = beacon.signals ?? {}
     const { siteId, sessionId, type } = beacon
@@ -286,7 +288,9 @@ export function createBotServer(opts = {}) {
     }
 
     let session = await store.mergeSession({
-      siteId, sessionId, visitorId: beacon.visitorId, ip, ua,
+      siteId, sessionId, visitorId: beacon.visitorId, ip, ua, v: beacon.v,
+      // mvp2/06 §3: giá trị thô + chữ ký header của beacon load đầu tiên (store chỉ ghi khi session chưa có)
+      ...(isLoad && { headerSig: headerSig(rawHeaders ?? Object.keys(headers).flatMap((k) => [k, ''])), client: clientValues(raw), ...(typeof raw.tz == 'string' && raw.tz.length <= 64 && { tz: raw.tz }) }),
       asn: net.asn, asnOrg: net.asnOrg, country: net.country,
       signals: toCounts(ids), counters, verifiedBot: server.verifiedBot,
       pageviews: isLoad ? 1 : 0,
@@ -308,14 +312,17 @@ export function createBotServer(opts = {}) {
   return {
     maxBodyBytes,
     stats,
+    /** mvp2/06 §3: bản ghi đặc trưng không PII — bên dùng gọi khi coi session đã kết thúc. */
+    toFeatures,
+
     /** Lượt nạp đầu GeoIP / Tor list xong (thành công hay không). Không cần chờ: trước lúc đó chỉ thiếu tín hiệu ip.*. */
     ready: rep.ready.then(() => {}),
 
     /** Adapter dùng cho CORS (03 bước 1): origin thuộc một site đã tra gần đây. */
     corsAllowed: (origin) => origins.has(origin),
 
-    /** 03 bước 3–6 và 8. body: chuỗi thô; url: path của endpoint (kiểm chữ ký Web Bot Auth). Luôn resolve, không bao giờ throw. */
-    async collect({ body, headers = {}, ip, url } = {}) {
+    /** 03 bước 3–6 và 8. body: chuỗi thô; url: path của endpoint (kiểm chữ ký Web Bot Auth); rawHeaders: req.rawHeaders (headerSig). Luôn resolve, không bao giờ throw. */
+    async collect({ body, headers = {}, rawHeaders, ip, url } = {}) {
       try {
         ip = normIp(ip)
         trackIp(ip)
@@ -351,7 +358,7 @@ export function createBotServer(opts = {}) {
         if (byIp && (await flooded.get(ipUa)) !== undefined) extra.push('rate.ip-flood')
         // Kiểm và đẩy vào hàng đợi liền nhau, không await ở giữa: beacon đồng thời không vượt maxQueue
         if (queue.length >= maxQueue) { stats.dropped++; return }
-        queue.push({ beacon, headers, ip, ipUa, byIp, mismatch, extra, url })
+        queue.push({ beacon, headers, rawHeaders: Array.isArray(rawHeaders) ? rawHeaders : undefined, ip, ipUa, byIp, mismatch, extra, url })
         if (workers < WORKERS) { workers++; setImmediate(drain) }
       } catch (e) {
         report(e)

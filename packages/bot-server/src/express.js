@@ -21,7 +21,7 @@ export function expressHandlers(bot) {
       },
       express.text({ type: () => true, limit: bot.maxBodyBytes }),
       async (req, res) => {
-        await bot.collect({ body: typeof req.body === 'string' ? req.body : '', headers: req.headers, ip: req.ip, url: req.originalUrl })
+        await bot.collect({ body: typeof req.body === 'string' ? req.body : '', headers: req.headers, rawHeaders: req.rawHeaders, ip: req.ip, url: req.originalUrl })
         cors(req, res) // sau collect: site đã được tra nên origin đã có trong cache
         res.sendStatus(204)
       },

@@ -26,7 +26,7 @@ export function memoryStore({ max = 100_000, ttl = DAY } = {}) {
       if (s && s.ua !== d.ua) return null // mvp2/02 §1: session gắn với UA tạo ra nó
       if (!s) {
         s = {
-          siteId: d.siteId, sessionId: d.sessionId, visitorId: d.visitorId, ip: d.ip, ua: d.ua,
+          siteId: d.siteId, sessionId: d.sessionId, visitorId: d.visitorId, ip: d.ip, ua: d.ua, v: d.v,
           signals: {}, score: 0, type: null, typeRank: -1,
           pageviews: 0, leaves: 0, counters: {}, firstSeen: d.firstSeen, lastSeen: d.lastSeen,
           asn: d.asn, asnOrg: d.asnOrg, country: d.country, asns: [],
@@ -35,6 +35,8 @@ export function memoryStore({ max = 100_000, ttl = DAY } = {}) {
       // mvp2/01 §2: tập ASN đã gặp, tối đa 5 (đủ để kết luận ≥ 3)
       if (d.asn != null && s.asns.length < 5 && !s.asns.includes(d.asn)) s.asns.push(d.asn)
       if (d.verifiedBot) s.verifiedBot = d.verifiedBot // 04 §3: xác thực DNS thành công
+      // mvp2/06 §3: của beacon load đầu tiên
+      for (const f of ['headerSig', 'client', 'tz']) if (d[f] !== undefined && s[f] === undefined) s[f] = d[f]
       add(s.signals, d.signals)
       add(s.counters, d.counters)
       s.pageviews += d.pageviews ?? 0

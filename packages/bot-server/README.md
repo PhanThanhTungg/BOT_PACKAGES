@@ -219,3 +219,16 @@ createBotServer({ store, resolveSite, redis })
 - Có `redis` → rate limit theo IP, bộ đếm tần suất (`RateLimiterRedis`), cờ bẫy và cờ `rate.ip-flood` (`SET bd:… PX`) dùng chung giữa các instance; ngưỡng tính trên tổng mọi instance. Cache DNS, `resolveSite()`, GeoIP, Tor, dải IP vẫn ở RAM mỗi instance.
 - Redis lỗi / chậm: mỗi lệnh tối đa 50 ms (package tự cắt, kể cả khi quên `commandTimeout`), bộ đếm chuyển sang bản memory của từng instance, cờ đọc lỗi coi như không có; beacon vẫn `204`. `onError` báo tối đa 1 lần / phút. Khuyến nghị `commandTimeout: 50`, `enableOfflineQueue: false` để không dồn lệnh khi mất kết nối.
 - Store phải ghi nguyên tử thì mới chạy nhiều instance (`memoryStore()` chỉ một instance).
+
+## Dữ liệu đặc trưng: `toFeatures()`
+
+```js
+import { toFeatures } from '@tung/bot-server'  // hoặc bot.toFeatures
+// Job của bạn, mỗi phút: session có lastSeen < now − 30 phút và chưa có featuresLoggedAt
+await db.features.insertOne({ ...toFeatures(session), sampleRate, ...myCounters })
+await db.sessions.updateOne({ _id }, { $set: { featuresLoggedAt: new Date() } })
+```
+
+- Hàm thuần, không ghi gì. **Không trả IP, `visitorId`, `path`, `referrer`.** Gồm: định danh (`siteId`, `sessionId`, `createdAt`, `scriptVersion`, `featureVersion`), UA đã tách (`browser`, `major`, `os`, `mobile`, `inApp`), `asn` / `asnKind` / `country`, giá trị thô của client (chỉ số / boolean), `behavior` (bộ đếm C5a + `pageviews`, `leaves`, `visibleMs`), `headerBits` / `headerSig`, `signals`, `score`, `type`.
+- Lấy mẫu, lưu, TTL (13 tháng), xoá theo yêu cầu GDPR là việc của bạn — xem `examples/express-demo/features.js`. Cập nhật privacy policy: dữ liệu ẩn danh dùng để cải thiện phát hiện.
+- `session.headerSig`: thứ tự header của beacon `load` đầu tiên, chỉ header do trình duyệt sinh ra (bỏ `x-forwarded-*`, `via`, `cf-*`…). Adapter Express tự truyền `req.rawHeaders`; gọi `collect()` trực tiếp thì truyền `rawHeaders` (không có → theo thứ tự của object `headers`). Chỉ làm dữ liệu, không phải luật.

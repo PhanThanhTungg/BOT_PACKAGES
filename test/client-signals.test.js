@@ -71,8 +71,8 @@ test('C5 page view: untrusted-events, click-without-pointer chỉ khi không có
   assert.deepEqual(leaveSignals({ trusted: { click: 1 }, untrusted: { click: 1 } }).signals, [])
   // untrusted click / scroll / input không tính vào untrusted-events
   assert.deepEqual(leaveSignals({ trusted: {}, untrusted: { scroll: 5, input: 2 } }).signals, [])
-  assert.deepEqual(leaveSignals({ trusted: { wheel: 2, keydown: 1 }, visibleMs: 2000 }).counters, { interactions: 3, longViews: 1 })
-  assert.deepEqual(leaveSignals({ trusted: { wheel: -5, keydown: 'x' }, visibleMs: Infinity }).counters, { interactions: 0, longViews: 0 })
+  assert.deepEqual(leaveSignals({ trusted: { wheel: 2, keydown: 1 }, visibleMs: 2000 }).counters, { interactions: 3, longViews: 1, visibleMs: 2000 })
+  assert.deepEqual(leaveSignals({ trusted: { wheel: -5, keydown: 'x' }, visibleMs: Infinity }).counters, { interactions: 0, longViews: 0, visibleMs: 0 })
 })
 
 test('C5 session: no-interaction, no-leave (60 giây), không lặp tín hiệu đã có', () => {
@@ -99,7 +99,7 @@ test('collect: tín hiệu client vào session, bộ đếm leave cộng dồn, 
   const s = await store.getSession('demo', SID)
   assert.equal(s.signals['client.webdriver'], 1)
   assert.equal(s.signals['behavior.no-interaction'], 1)
-  assert.deepEqual(s.counters, { interactions: 0, longViews: 3 })
+  assert.deepEqual(s.counters, { interactions: 0, longViews: 3, visibleMs: 9000 })
   const v = await bot.getVerdict({ siteId: 'demo', sessionId: SID })
   assert.deepEqual(v.reasons.sort(), ['behavior.no-interaction', 'client.webdriver'])
 })
