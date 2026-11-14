@@ -65,14 +65,16 @@ const parse = (body) => {
 
 /** packages.md §5. */
 export function createBotServer(opts = {}) {
-  const { store, resolveSite, onSessionChange, onTrapHit, onRateLimit, onAuthAttack, onNoScriptTraffic, onError, maxQueue = 10_000, maxBodyBytes = 8192, rateLimitPerIp = 600, geoip, cacheDir, lists, redis } = opts
+  const { store, resolveSite, onSessionChange, onTrapHit, onRateLimit, onAuthAttack, onNoScriptTraffic, onError, maxQueue = 10_000, maxBodyBytes = 8192, concurrency = 16, rateLimitPerIp = 600, geoip, cacheDir, lists, redis } = opts
   if (!store || !resolveSite) throw new TypeError('createBotServer: cần `store` và `resolveSite`')
 
   const queue = []
   const stats = { dropped: 0, sessionMismatch: 0 }
   // Nhiều worker: một beacon chờ DNS / store chậm không chặn cả hàng đợi. Store ghi nguyên tử nên chạy song song an toàn.
-  const WORKERS = 16
+  // Store gom lô theo thời gian (mvp2/07 §2) cần concurrency ≥ beacon/giây × độ dài lô, không thì mỗi lô chỉ có `concurrency` beacon.
+  const WORKERS = concurrency
   let workers = 0
+  let closing = null
 
   const report = (err) => {
     try { onError?.(err) } catch {}
@@ -312,6 +314,12 @@ export function createBotServer(opts = {}) {
   return {
     maxBodyBytes,
     stats,
+    /** mvp2/07 §4: ngừng nhận beacon, resolve khi hàng đợi trong RAM đã xử lý xong. Gọi khi SIGTERM, rồi tự flush store của bạn. */
+    close() {
+      closing ??= (async () => { while (queue.length || workers) await new Promise((r) => setTimeout(r, 10)) })()
+      return closing
+    },
+
     /** mvp2/06 §3: bản ghi đặc trưng không PII — bên dùng gọi khi coi session đã kết thúc. */
     toFeatures,
 
@@ -324,6 +332,7 @@ export function createBotServer(opts = {}) {
     /** 03 bước 3–6 và 8. body: chuỗi thô; url: path của endpoint (kiểm chữ ký Web Bot Auth); rawHeaders: req.rawHeaders (headerSig). Luôn resolve, không bao giờ throw. */
     async collect({ body, headers = {}, rawHeaders, ip, url } = {}) {
       try {
+        if (closing) return
         ip = normIp(ip)
         trackIp(ip)
         const byIp = !ipOff

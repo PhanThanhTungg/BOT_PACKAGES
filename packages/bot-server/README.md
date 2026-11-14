@@ -219,6 +219,20 @@ createBotServer({ store, resolveSite, redis })
 - Có `redis` → rate limit theo IP, bộ đếm tần suất (`RateLimiterRedis`), cờ bẫy và cờ `rate.ip-flood` (`SET bd:… PX`) dùng chung giữa các instance; ngưỡng tính trên tổng mọi instance. Cache DNS, `resolveSite()`, GeoIP, Tor, dải IP vẫn ở RAM mỗi instance.
 - Redis lỗi / chậm: mỗi lệnh tối đa 50 ms (package tự cắt, kể cả khi quên `commandTimeout`), bộ đếm chuyển sang bản memory của từng instance, cờ đọc lỗi coi như không có; beacon vẫn `204`. `onError` báo tối đa 1 lần / phút. Khuyến nghị `commandTimeout: 50`, `enableOfflineQueue: false` để không dồn lệnh khi mất kết nối.
 - Store phải ghi nguyên tử thì mới chạy nhiều instance (`memoryStore()` chỉ một instance).
+- Store tham chiếu cho nhiều instance: [`examples/mongo-store`](../../examples/mongo-store) (ghi nguyên tử, gom lô 1 giây, `dailyStats` qua `onSessionChange`). Store gom lô theo thời gian thì đặt `concurrency` (mặc định 16 beacon xử lý song song) ≥ beacon/giây × độ dài lô.
+
+### Tắt process: `bot.close()`
+
+```js
+process.on('SIGTERM', async () => {
+  server.close()        // ngừng nhận kết nối mới
+  await bot.close()     // ngừng nhận beacon, xử lý hết hàng đợi trong RAM
+  await store.close?.() // store gom lô của bạn: ghi nốt lô đang chờ
+  process.exit(0)
+})
+```
+
+- Hàng đợi beacon nằm trong RAM: process chết đột ngột (`SIGKILL`, OOM) thì mất các beacon đang chờ. Việc không được mất (cờ đơn hàng…) lưu trong DB của bạn + poller, đừng dựa vào hàng đợi của package.
 
 ## Dữ liệu đặc trưng: `toFeatures()`
 
