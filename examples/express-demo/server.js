@@ -57,6 +57,12 @@ app.post('/api/login', guard, (req, res) => {
   bot.reportOutcome(req, { ok, key: email })
   res.status(ok ? 200 : 401).send(`${ok ? 'Xin chào' : 'Sai mật khẩu'} ${email.replace(/[<>&"]/g, '')} — req.bot.type = ${req.bot.type}`)
 })
+// mvp2/04: protectForms() thêm field bd_* vào form → backend bỏ qua. Nhãn session (form.*) xem ở log onSessionChange.
+app.post('/signup', express.urlencoded({ extended: false }), (req, res) => {
+  const fields = Object.fromEntries(Object.entries(req.body ?? {}).filter(([k]) => !k.startsWith('bd_')))
+  console.log('signup', Object.keys(fields).join(' '))
+  res.type('text').send(`Đã nhận đăng ký ${fields.email ?? ''}`)
+})
 app.get('/api/search', (req, res) => {
   const q = String(req.query.q ?? '').toLowerCase()
   res.json({ bot: req.bot.type, items: ['áo', 'áo khoác', 'quần', 'giày', 'mũ'].filter((x) => x.startsWith(q)) })
