@@ -3,7 +3,7 @@ import { createHmac, hash, randomBytes, randomInt, timingSafeEqual } from 'node:
 import { Ajv } from 'ajv'
 import { LRUCache } from 'lru-cache'
 import { isBuiltin, score } from './scoring.js'
-import { loadSignals, leaveSignals, sessionSignals, tzSignals } from './client-signals.js'
+import { formSignals, loadSignals, leaveSignals, sessionSignals, tzSignals } from './client-signals.js'
 import { serverSignals } from './server-signals.js'
 import { ipReputation } from './ip-reputation.js'
 import { sharedState } from './shared-state.js'
@@ -27,7 +27,7 @@ const validate = new Ajv({ removeAdditional: true }).compile({
   properties: {
     v: { type: 'string', pattern: '^\\d+\\.\\d+\\.\\d+$' },
     siteId: { type: 'string', minLength: 1, maxLength: 128 },
-    type: { type: 'string', enum: ['load', 'leave', 'load-leave'] },
+    type: { type: 'string', enum: ['load', 'leave', 'load-leave', 'form'] },
     visitorId: ID, sessionId: ID, pageviewId: ID,
     path: { type: 'string', maxLength: 2048 },
     referrerHost: { type: 'string', maxLength: 253 },
@@ -244,7 +244,8 @@ export function createBotServer(opts = {}) {
     const server = await signalsOf({ ip, ua, headers: mismatch ? { ...headers, origin: undefined } : headers, verifyIp: byIp, method: 'POST', url })
     const net = ipInfo(ip, byIp)
     const ids = [...extra, ...server.ids, ...net.ids]
-    if (type !== 'leave') {
+    const isLoad = type === 'load' || type === 'load-leave', isLeave = type === 'leave' || type === 'load-leave'
+    if (isLoad) {
       ids.push(...loadSignals(raw, headers))
       // Tor Browser cố ý để UTC và ra ở nước khác → không xét tz (08 §2; scoring cũng bỏ nếu ip.tor đến từ beacon khác)
       if (!net.ids.includes('ip.tor')) ids.push(...tzSignals(raw, ua, rep.offsets(net.country)))
@@ -258,18 +259,27 @@ export function createBotServer(opts = {}) {
     const flagged = async (k) => { const t = await trapIps.get(k); return t !== undefined && t !== sessionId }
     if (byIp && ((await flagged(ipKey(siteId, ip, ua))) || (await flagged(ipKey(siteId, ip, ''))))) ids.push('honeypot.ip-ua')
     let counters = {}
-    if (type !== 'load') {
+    if (isLeave) {
       const l = leaveSignals(raw)
       ids.push(...l.signals)
       counters = l.counters
+    }
+    // mvp2/04 §5: báo cáo "form bị spam" theo formType (+ số lượt đã chặn) qua session.counters
+    if (type === 'form') {
+      const f = formSignals(raw)
+      ids.push(...f)
+      if (f.length) {
+        const ft = typeof raw.formType == 'string' && /^[\w-]{1,32}$/.test(raw.formType) ? raw.formType : 'other'
+        counters = { ['form:' + ft]: 1, ...(raw.blocked === true && { formBlocked: 1 }) }
+      }
     }
 
     // Beacon lệch Origin (site khác bắn hộ được) / IP không đáng tin không góp vào bộ đếm theo IP, IP + UA
     const countIp = byIp && !mismatch
     const ipUaKey = siteId + '\n' + ipUa
-    if (countIp && type !== 'load') await leavesPerIpUa.penalty(ipUaKey)
-    if (byIp && type !== 'leave') await beaconsPerIpUa.penalty(ipUaKey) // route HTML: IP + UA này có chạy JS
-    if (type !== 'leave') {
+    if (countIp && isLeave) await leavesPerIpUa.penalty(ipUaKey)
+    if (byIp && isLoad) await beaconsPerIpUa.penalty(ipUaKey) // route HTML: IP + UA này có chạy JS
+    if (isLoad) {
       const pv = await count(pvPerSession, siteId + '\n' + sessionId + '\n' + uaHash(ua)) // UA khác không đẩy bộ đếm của session gốc
       if (pv > 90) ids.push('rate.pageviews-very-high')
       else if (pv > 30) ids.push('rate.pageviews-high')
@@ -279,15 +289,15 @@ export function createBotServer(opts = {}) {
       siteId, sessionId, visitorId: beacon.visitorId, ip, ua,
       asn: net.asn, asnOrg: net.asnOrg, country: net.country,
       signals: toCounts(ids), counters, verifiedBot: server.verifiedBot,
-      pageviews: type === 'leave' ? 0 : 1,
-      leaves: type === 'load' ? 0 : 1,
+      pageviews: isLoad ? 1 : 0,
+      leaves: isLeave ? 1 : 0,
       firstSeen: now, lastSeen: now,
     })
     if (!session) { stats.sessionMismatch++; return } // mvp2/02 §1: sessionId đã có với UA khác
 
     // Session mới = beacon tải trang đầu tiên của nó. ponytail: hai cửa sổ cố định (session mới, leave) không thẳng hàng — đủ cho ngưỡng thô
     const more = []
-    if (countIp && type !== 'leave' && session.pageviews === 1) {
+    if (countIp && isLoad && session.pageviews === 1) {
       if ((await count(newPerIp, siteId + '\n' + ip)) > 50) more.push('rate.sessions-per-ip')
       if ((await count(newPerIpUa, ipUaKey)) > 20 && !(await leavesPerIpUa.get(ipUaKey))?.consumedPoints) more.push('rate.single-page-sessions')
     }

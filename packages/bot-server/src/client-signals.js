@@ -85,6 +85,18 @@ export function leaveSignals(s) {
   return { signals, counters: { interactions, longViews: count(s.visibleMs) >= 2000 ? 1 : 0 } }
 }
 
+/** mvp2/04 §4: beacon `form`. Form đăng nhập chỉ xét honeypot — trình quản lý mật khẩu điền và gửi ngay. */
+export function formSignals(s) {
+  const out = []
+  s ??= {}
+  if (s.hp === true) out.push('form.honeypot')
+  if (s.formType === 'login') return out
+  const filled = count(s.filled)
+  if (filled >= 2 && typeof s.fillMs == 'number' && s.fillMs >= 0 && s.fillMs < 1500) out.push('form.fast-submit')
+  if (filled >= 2 && s.trusted === 0) out.push('form.untrusted-fill')
+  return out
+}
+
 /** Luật cấp session (C5), chỉ trả tín hiệu session chưa có. Xét ở mỗi beacon và ở getVerdict(). */
 export function sessionSignals(session, now) {
   const c = session.counters ?? {}

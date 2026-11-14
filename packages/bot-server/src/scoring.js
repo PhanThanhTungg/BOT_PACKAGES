@@ -62,6 +62,10 @@ const TABLE = {
   'auth.multi-key-ip': [40, E],
   'auth.key-targeted': [0, E],
   'auth.route-attack': [0, E],
+  // mvp2/04 §4 — fast-submit môi trường: autofill điền 3 ô bằng một click rồi gửi ngay
+  'form.honeypot': [100, D],
+  'form.fast-submit': [40, E],
+  'form.untrusted-fill': [50, D],
   // mvp2/00 §4 route HTML — chỉ báo cáo
   'html.no-beacon': [0, E],
   'html.no-cookie': [0, E],
