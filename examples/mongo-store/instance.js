@@ -1,4 +1,4 @@
-// Một instance bot-server + mongoStore + Redis cho load-test.js. PORT, MONGO_URL, DB, REDIS_URL.
+// Một instance bot-server + mongoStore + Redis cho loadtest.js. PORT, MONGO_URL, DB, REDIS_URL.
 import express from 'express'
 import Redis from 'ioredis'
 import { MongoClient } from 'mongodb'
@@ -20,7 +20,7 @@ const bot = createBotServer({
   onError: (e) => { if (errors++ < 5) console.error(`[${PORT}]`, e.message) },
 })
 const app = express()
-app.set('trust proxy', true) // load-test.js giả IP người dùng bằng X-Forwarded-For
+app.set('trust proxy', true) // loadtest.js giả IP người dùng bằng X-Forwarded-For
 const lat = [] // thời gian xử lý ở server, từ lúc nhận request tới lúc gửi xong 204
 app.post('/bd/e', (req, res, next) => { const t0 = performance.now(); res.on('finish', () => lat.push(performance.now() - t0)); next() }, expressHandlers(bot).collect)
 const server = app.listen(PORT, () => process.send?.('ready'))

@@ -1,5 +1,5 @@
 // mvp2/07 §Test case — 2 instance bot-server sau "load balancer" (chia vòng tròn từng beacon), chung Mongo + Redis.
-//   MONGO_URL=mongodb://127.0.0.1:27017 REDIS_URL=redis://127.0.0.1:6379 RATE=1000 SECONDS=600 node load-test.js
+//   MONGO_URL=mongodb://127.0.0.1:27017 REDIS_URL=redis://127.0.0.1:6379 RATE=1000 SECONDS=600 node loadtest.js
 // MID_CMD: lệnh shell chạy giữa chừng, vd. MID_CMD="docker pause bd-redis" (tắt Redis giữa load test).
 // Kiểm: p95 thời gian trả 204 < 20 ms; Σ pageviews = số beacon load; Σ signals['client.webdriver'] = số beacon mang webdriver;
 // dailyStats khớp số session theo (ngày firstSeen, type); SIGTERM xả hết hàng đợi (dropped = 0).

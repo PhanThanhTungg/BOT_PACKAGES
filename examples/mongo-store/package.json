@@ -4,7 +4,7 @@
   "type": "module",
   "main": "index.js",
   "scripts": {
-    "load-test": "node load-test.js"
+    "load-test": "node loadtest.js"
   },
   "dependencies": {
     "@tung/bot-server": "^0.1.0",
