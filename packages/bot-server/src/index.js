@@ -105,6 +105,7 @@ export function createBotServer(opts = {}) {
 
   const rep = ipReputation({ geoip, cacheDir, lists, report })
   // IP không đáng tin (`trust proxy` sai) → không tra uy tín IP
+  const signalsOf = serverSignals({ ranges: rep.ranges })
   const ipInfo = (ip, byIp) => (byIp ? rep.check(ip) : { ids: [] })
   // mvp2/02 §1: session chỉ dùng được với đúng UA tạo ra nó và một ASN nó đã đi qua. Thiếu GeoIP / ASN → chỉ xét UA.
   // So tập asns chứ không chỉ ASN lúc tạo: Wi-Fi ↔ 4G giữa chừng (cả hai đều đã gửi beacon) vẫn dùng được.
@@ -115,7 +116,6 @@ export function createBotServer(opts = {}) {
   }
 
   const toCounts = (ids) => Object.fromEntries(ids.map((id) => [id, 1]))
-  const signalsOf = serverSignals()
 
   // 04 §4: bộ đếm cửa sổ cố định, chỉ penalty() để đếm, không chặn
   const counter = (duration) => new RateLimiterMemory({ points: 1, duration })

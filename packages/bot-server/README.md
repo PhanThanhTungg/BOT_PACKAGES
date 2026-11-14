@@ -48,7 +48,8 @@ Dòng đầu để bot tốt tuân thủ không vào bẫy. Dòng thứ hai là 
 createBotServer({
   geoip: { asnPath: '/var/lib/GeoIP/GeoLite2-ASN.mmdb', countryPath: '/var/lib/GeoIP/GeoLite2-Country.mmdb' },
   cacheDir: '/var/cache/bot-server', // lưu bản Tor exit list tốt gần nhất, dùng khi khởi động lại
-  lists: { tor: 'https://check.torproject.org/torbulkexitlist' }, // đổi sang mirror nội bộ; `false` = không gọi mạng, chỉ đọc cacheDir
+  // đổi sang mirror nội bộ; `false` = không gọi mạng, chỉ đọc cacheDir
+  lists: { tor: 'https://check.torproject.org/torbulkexitlist', botRanges: { gptbot: 'https://mirror.local/gptbot.json' } },
 })
 ```
 
@@ -56,5 +57,6 @@ createBotServer({
 - Mỗi giờ kiểm `mtime`: thay file là có hiệu lực, không cần khởi động lại. Tor list tải lại mỗi 30 phút.
 - Thiếu file / tải lỗi → `onError` cảnh báo, không có tín hiệu `ip.*`, mọi thứ khác vẫn chạy. `await bot.ready` nếu muốn chờ lượt nạp đầu.
 - Tín hiệu (nhóm môi trường, một mình tối đa `suspicious`): `ip.datacenter` (ASN trong [`data/hosting-asn.json`](data/hosting-asn.json)), `ip.tor`, `ip.asn-hopping` (≥ 3 ASN trong một session). Session có thêm `asn`, `asnOrg`, `country`, `asns` (tối đa 5).
-- Môi trường chặn egress: `lists: false` và tự đặt `tor-exit.txt` (mỗi dòng một IP) vào `cacheDir`.
+- **Dải IP bot công bố** (Google, Bing, Apple, OpenAI GPTBot / OAI-SearchBot / ChatGPT-User, Perplexity PerplexityBot / Perplexity-User) tải mỗi ngày, xét **trước** DNS: IP thuộc dải → `good-bot`, `verifiedBot` (vd. `gptbot`), không gọi DNS. AI crawler không có reverse DNS: ngoài dải → `ua.fake-good-bot`; chưa tải được dải → `verify.unknown`.
+- Môi trường chặn egress: `lists: false` và tự đặt file vào `cacheDir`, mỗi dòng một mục: `tor-exit.txt` (IP), `bot-ranges-<bot>.txt` (CIDR; `<bot>` ∈ `googlebot`, `bingbot`, `applebot`, `gptbot`, `oai-searchbot`, `chatgpt-user`, `perplexitybot`, `perplexity-user`).
 - Múi giờ (beacon `load` của `bot-client` gửi `tz`, `tzo`): `client.tz-utc` (máy desktop để UTC) hoặc `client.tz-mismatch` (offset hiện tại không thuộc quốc gia của IP; so offset chứ không so tên zone). Chỉ tính một trong hai; có `ip.tor` thì không tính. [`data/country-zones.json`](data/country-zones.json) sinh lại bằng `node scripts/build-country-zones.js [zone.tab]` khi nâng Node / tzdata.

@@ -15,6 +15,12 @@ const GOOD_BOTS = [
   ['applebot', /Applebot/, ['applebot.apple.com']],
   ['yandexbot', /YandexBot|yandex\.com\/bots/, ['yandex.ru', 'yandex.net', 'yandex.com']],
   ['baiduspider', /Baiduspider/, ['baidu.com', 'baidu.jp']],
+  // mvp2/01 §5: AI crawler không có reverse DNS → chỉ xác thực được theo dải IP công bố
+  ['gptbot', /GPTBot/],
+  ['oai-searchbot', /OAI-SearchBot/],
+  ['chatgpt-user', /ChatGPT-User/],
+  ['perplexitybot', /PerplexityBot/],
+  ['perplexity-user', /Perplexity-User/],
 ]
 const SUFFIXES = Object.fromEntries(GOOD_BOTS.map(([name, , s]) => [name, s]))
 
@@ -90,10 +96,10 @@ async function forwardConfirmed(resolver, ip, suffixes) {
 }
 
 /**
- * UA + header + xác thực DNS cho một request. `verifyIp = false` khi `trust proxy` sai (03): IP không đáng tin → `verify.unknown`.
- * Trả `{ ids, verifiedBot? }`.
+ * UA + header + xác thực bot tốt cho một request. `verifyIp = false` khi `trust proxy` sai (03): IP không đáng tin → `verify.unknown`.
+ * `ranges(bot)` → BlockList dải IP công bố đã tải (mvp2/01 §5), xét trước DNS. Trả `{ ids, verifiedBot? }`.
  */
-export function serverSignals() {
+export function serverSignals({ ranges } = {}) {
   const resolver = new Resolver({ timeout: 1500, tries: 1 })
   // ip + tên bot → verified / failed (24 giờ) / unknown (1 phút). fetch() gộp các lượt tra trùng đang chạy.
   const dns = new LRUCache({
@@ -110,11 +116,20 @@ export function serverSignals() {
     },
   })
 
+  // mvp2/01 §5: thuộc dải → verified, không DNS. Có dải mà không thuộc: bot có reverse DNS thử DNS (dải có thể chậm cập nhật),
+  // không có thì failed. Chưa có dải: như MVP1 (DNS, hoặc unknown nếu bot không có reverse DNS).
+  async function verify(ip, bot) {
+    const list = ranges?.(bot)
+    if (list?.check(ip, ip.includes(':') ? 'ipv6' : 'ipv4')) return 'verified'
+    if (!SUFFIXES[bot]) return list ? 'failed' : 'unknown'
+    return dns.fetch(ip + '\n' + bot)
+  }
+
   return async ({ ip, ua, headers, beacon = true, verifyIp = true }) => {
     const u = uaInfo(ua)
     if (u.signal) return { ids: [u.signal] }
     if (!u.bot) return { ids: headers ? headerSignals(ua, headers, beacon) : [] }
-    const r = verifyIp && ip ? await dns.fetch(ip + '\n' + u.bot) : 'unknown'
+    const r = verifyIp && ip ? await verify(ip, u.bot) : 'unknown'
     if (r === 'verified') return { ids: [], verifiedBot: u.bot }
     return { ids: [r === 'failed' ? 'ua.fake-good-bot' : 'verify.unknown'] }
   }

@@ -54,8 +54,11 @@ test('UA: thứ tự luật, mỗi UA tối đa một tín hiệu', () => {
     assert.deepEqual(uaInfo(ua), { signal: 'ua.http-library' }, ua)
   assert.deepEqual(uaInfo(UA.googlebot), { bot: 'googlebot' })
   assert.deepEqual(uaInfo('Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)'), { bot: 'bingbot' })
-  for (const ua of ['Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2; +https://openai.com/gptbot', 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot', 'Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)'])
-    assert.deepEqual(uaInfo(ua), { signal: 'ua.ai-crawler' }, ua)
+  // AI crawler có dải IP công bố (mvp2/01 §5) → bot tốt chờ xác thực; còn lại → ua.ai-crawler
+  assert.deepEqual(uaInfo('Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2; +https://openai.com/gptbot'), { bot: 'gptbot' })
+  assert.deepEqual(uaInfo('Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot'), { bot: 'chatgpt-user' })
+  assert.deepEqual(uaInfo('Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)'), { bot: 'perplexitybot' })
+  assert.deepEqual(uaInfo('Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)'), { signal: 'ua.ai-crawler' })
   assert.deepEqual(uaInfo('Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)'), { signal: 'ua.known-bot' })
 })
 
@@ -153,11 +156,11 @@ test('checkRequest: luật UA + header, signals bên dùng cộng thêm', async 
   assert.deepEqual(r.reasons.sort(), ['header.no-accept-encoding', 'header.no-accept-language', 'header.no-client-hints', 'header.no-sec-fetch', 'x.custom'])
 })
 
-test('beacon giả: curl → ua.http-library; GPTBot → ua.ai-crawler; Sec-Fetch navigate → sec-fetch-invalid', async () => {
+test('beacon giả: curl → ua.http-library; GPTBot chưa có dải IP → verify.unknown; Sec-Fetch navigate → sec-fetch-invalid', async () => {
   const bot = make()
   const cases = [
     [{ 'user-agent': 'curl/8.5.0' }, ['ua.http-library']],
-    [{ ...chromeHeaders, 'user-agent': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2; +https://openai.com/gptbot' }, ['ua.ai-crawler']],
+    [{ ...chromeHeaders, 'user-agent': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2; +https://openai.com/gptbot' }, ['verify.unknown']],
     [{ ...chromeHeaders, 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }, ['header.sec-fetch-invalid']],
   ]
   const sids = cases.map(() => randomUUID())

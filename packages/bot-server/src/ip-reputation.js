@@ -1,19 +1,48 @@
-// mvp2/01 §1–3 — GeoIP (ASN, quốc gia), ASN hosting, Tor exit list. Tra cứu trong RAM; thiếu dữ liệu → không tín hiệu (fail open).
+// mvp2/01 §1–5 — GeoIP (ASN, quốc gia), ASN hosting, Tor exit list, dải IP bot công bố. Tra cứu trong RAM; thiếu dữ liệu → không tín hiệu (fail open).
 import { createRequire } from 'node:module'
-import { isIP } from 'node:net'
+import { BlockList, isIP } from 'node:net'
 import { join } from 'node:path'
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { Reader } from '@maxmind/geoip2-node'
 
 const HOUR = 3_600_000
+const DAY = 24 * HOUR
 const TOR_URL = 'https://check.torproject.org/torbulkexitlist'
+// §5: dải IP bot công bố, kiểm URL 14/11/2026. Khoá = verifiedBot trong server-signals.js.
+// Không lấy user-triggered-fetchers*.json của Google: UA của chúng không thuộc token googlebot.
+const GOOGLE = 'https://developers.google.com/static/search/apis/ipranges/'
+const BOT_RANGES = {
+  googlebot: [GOOGLE + 'googlebot.json', GOOGLE + 'special-crawlers.json'],
+  bingbot: ['https://www.bing.com/toolbox/bingbot.json'],
+  applebot: ['https://search.developer.apple.com/applebot.json'],
+  gptbot: ['https://openai.com/gptbot.json'],
+  'oai-searchbot': ['https://openai.com/searchbot.json'],
+  'chatgpt-user': ['https://openai.com/chatgpt-user.json'],
+  perplexitybot: ['https://www.perplexity.ai/perplexitybot.json'],
+  'perplexity-user': ['https://www.perplexity.ai/perplexity-user.json'],
+}
 const require = createRequire(import.meta.url)
 const HOSTING = new Set(require('../data/hosting-asn.json').map((x) => x.asn))
 const ZONES = require('../data/country-zones.json')
 
 // IP không có trong DB → AddressNotFoundError; IP sai định dạng → ValueError. Cả hai: không có dữ liệu.
 const safe = (fn) => { try { return fn() } catch { return null } }
-const parseTor = (text) => new Set(text.split('\n').map((s) => s.trim()).filter((s) => isIP(s)))
+const lines = (text) => text.split('\n').map((s) => s.trim()).filter(Boolean)
+const ips = (text) => lines(text).filter((s) => isIP(s))
+const ipSet = (items) => (items.length ? new Set(items.filter((s) => isIP(s))) : null)
+// {"prefixes":[{"ipv4Prefix":"1.2.3.0/24"},{"ipv6Prefix":"…"}]} → ["1.2.3.0/24", …]
+const prefixes = (text) => JSON.parse(text).prefixes.map((p) => p.ipv4Prefix ?? p.ipv6Prefix)
+const blockList = (items) => {
+  const b = new BlockList()
+  let n = 0
+  for (const cidr of items) {
+    const [addr, len] = String(cidr).split('/')
+    const v = isIP(addr)
+    if (!v || !/^\d+$/.test(len)) continue
+    try { b.addSubnet(addr, Number(len), v === 6 ? 'ipv6' : 'ipv4'); n++ } catch {} // prefix quá dài → RangeError
+  }
+  return n ? b : null
+}
 
 // "GMT+07:00" → 420, "GMT" → 0. Giữ formatter: tạo mới ~400 cái mỗi giờ chặn event loop ~20 ms.
 const fmts = new Map()
@@ -33,13 +62,12 @@ export function countryOffsets(now = new Date()) {
 
 /**
  * geoip: { asnPath?, countryPath?, open? } — `open(path)` thay Reader.open (test dùng reader giả).
- * lists: { tor? } | false — false: không gọi mạng, chỉ đọc file trong cacheDir.
+ * lists: { tor?, botRanges?: { [bot]: url | url[] } } | false — false: không gọi mạng, chỉ đọc file trong cacheDir.
  */
 export function ipReputation({ geoip, cacheDir, lists, report }) {
   const open = geoip?.open ?? Reader.open
   const readers = {} // asn / country → ReaderModel hiện hành; đổi tham chiếu, reader cũ để GC dọn
   const mtimes = {}
-  let tor = null
   let offsets = countryOffsets()
 
   // §2: file đổi (mtime) → mở reader mới rồi đổi tham chiếu. Thiếu file → cảnh báo một lần, không tín hiệu.
@@ -59,37 +87,47 @@ export function ipReputation({ geoip, cacheDir, lists, report }) {
     }
   }
 
-  const torFile = cacheDir && join(cacheDir, 'tor-exit.txt')
-  async function refreshTor() {
-    // lists: false → file trong cacheDir do bên dùng tự cập nhật, đọc lại mỗi lượt; còn lại chỉ đọc lúc chưa có bản nào
-    if (torFile && (lists === false || !tor)) {
-      const set = await readFile(torFile, 'utf8').then(parseTor, () => null)
-      if (set?.size) tor = set
-    }
-    if (lists === false) return
-    try {
-      const res = await fetch(lists?.tor ?? TOR_URL, { signal: AbortSignal.timeout(30_000) })
-      if (!res.ok) throw new Error('HTTP ' + res.status)
-      const text = await res.text()
-      const set = parseTor(text)
-      if (!set.size) throw new Error('danh sách rỗng')
-      tor = set
-      if (torFile) {
-        await mkdir(cacheDir, { recursive: true })
-        await writeFile(torFile + '.tmp', text)
-        await rename(torFile + '.tmp', torFile) // không để lại file dở nếu process chết giữa chừng
+  // Danh sách tải định kỳ (§1, §5): đọc bản trong cacheDir khi chưa có bản nào (lists: false → đọc lại mỗi lượt, file do
+  // bên dùng tự cập nhật), rồi tải về nếu được phép; lưu bản tốt gần nhất, mỗi dòng một mục. Lỗi → giữ bản đang có.
+  function remoteList(file, urls, extract, build, every) {
+    const path = cacheDir && join(cacheDir, file)
+    const list = { value: null }
+    const use = (items) => { const v = build(items); if (v) list.value = v; return v }
+    list.refresh = async () => {
+      if (path && (lists === false || !list.value)) use(lines(await readFile(path, 'utf8').catch(() => '')))
+      if (lists === false) return
+      try {
+        const items = []
+        for (const url of urls) {
+          const res = await fetch(url, { signal: AbortSignal.timeout(30_000) })
+          if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`)
+          items.push(...extract(await res.text()))
+        }
+        if (!use(items)) throw new Error('danh sách rỗng')
+        if (path) {
+          await mkdir(cacheDir, { recursive: true })
+          await writeFile(path + '.tmp', items.join('\n') + '\n')
+          await rename(path + '.tmp', path) // không để lại file dở nếu process chết giữa chừng
+        }
+      } catch (e) {
+        report(new Error(`bot-server: tải ${file} lỗi (${e.message}) — ${list.value ? 'dùng bản cũ' : 'chưa có dữ liệu'}`))
       }
-    } catch (e) {
-      report(new Error(`bot-server: tải Tor exit list lỗi (${e.message}) — ${tor ? 'dùng bản cũ' : 'chưa có tín hiệu ip.tor'}`))
     }
+    setInterval(list.refresh, every).unref()
+    return list
   }
+  const tor = remoteList('tor-exit.txt', [lists?.tor ?? TOR_URL], ips, ipSet, HOUR / 2)
+  const ranges = {}
+  for (const [bot, urls] of Object.entries({ ...BOT_RANGES, ...lists?.botRanges })) ranges[bot] = remoteList(`bot-ranges-${bot}.txt`, [urls].flat(), prefixes, blockList, DAY)
 
-  const ready = Promise.all([refreshGeo(), refreshTor()])
+  const ready = Promise.all([refreshGeo(), tor.refresh(), ...Object.values(ranges).map((l) => l.refresh())])
   setInterval(() => { refreshGeo(); offsets = countryOffsets() }, HOUR).unref()
-  setInterval(refreshTor, HOUR / 2).unref()
 
   return {
-    ready, refreshGeo, refreshTor,
+    ready, refreshGeo, refreshTor: tor.refresh,
+
+    /** §5: BlockList dải IP đã tải của bot, hoặc undefined (chưa tải được). */
+    ranges: (bot) => ranges[bot]?.value ?? undefined,
 
     /** Tập offset (phút) của quốc gia, hoặc undefined. */
     offsets: (country) => offsets[country],
@@ -102,7 +140,7 @@ export function ipReputation({ geoip, cacheDir, lists, report }) {
       const c = readers.country && safe(() => readers.country.country(ip))
       const asn = a?.autonomousSystemNumber
       if (HOSTING.has(asn)) ids.push('ip.datacenter')
-      if (tor?.has(ip)) ids.push('ip.tor')
+      if (tor.value?.has(ip)) ids.push('ip.tor')
       return { asn, asnOrg: a?.autonomousSystemOrganization, country: c?.country?.isoCode, ids }
     },
   }

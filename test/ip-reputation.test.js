@@ -86,7 +86,7 @@ test('Tor: tải được → ip.tor và lưu cacheDir; tải lỗi → dùng b�
 
   const a = ipReputation({ cacheDir: dir, lists: { tor: 'https://mirror.local/tor' }, report: quiet })
   await a.ready
-  assert.equal(fetchMock.mock.calls[0].arguments[0], 'https://mirror.local/tor')
+  assert.ok(fetchMock.mock.calls.some((c) => c.arguments[0] === 'https://mirror.local/tor'))
   assert.deepEqual(a.check('185.220.101.1').ids, ['ip.tor'])
   assert.deepEqual(a.check('2001:db8::1').ids, ['ip.tor'])
   assert.match(await readFile(join(dir, 'tor-exit.txt'), 'utf8'), /185\.220\.101\.1/)
@@ -96,7 +96,7 @@ test('Tor: tải được → ip.tor và lưu cacheDir; tải lỗi → dùng b�
   const b = ipReputation({ cacheDir: dir, report: (e) => errors.push(e.message) })
   await b.ready
   assert.deepEqual(b.check('185.220.101.1').ids, ['ip.tor'])
-  assert.match(errors[0], /Tor.*bản cũ/)
+  assert.ok(errors.some((m) => /tor-exit.*bản cũ/.test(m)), errors.join('\n'))
 
   const c = ipReputation({ report: (e) => errors.push(e.message) }) // không cacheDir, tải lỗi
   await c.ready

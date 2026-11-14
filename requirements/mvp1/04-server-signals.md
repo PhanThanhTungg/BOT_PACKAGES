@@ -63,6 +63,8 @@ Googlebot render trang bằng Chrome nên **có chạy script và gửi beacon**
 | `applebot` | `Applebot` | `applebot.apple.com` |
 | `yandexbot` | `YandexBot`… | `yandex.ru`, `yandex.net`, `yandex.com` |
 | `baiduspider` | `Baiduspider` | `baidu.com`, `baidu.jp` |
+| `gptbot`, `oai-searchbot`, `chatgpt-user` | `GPTBot`, `OAI-SearchBot`, `ChatGPT-User` | — (chỉ dải IP, [mvp2/01 §5](../mvp2/01-ip-reputation.md#5-dải-ip-bot-công-bố-mở-rộng-a5)) |
+| `perplexitybot`, `perplexity-user` | `PerplexityBot`, `Perplexity-User` | — (chỉ dải IP) |
 
 Kiểm tra lại tài liệu chính thức của từng bên khi code. **Không** chấp nhận `googleusercontent.com`: VM Google Cloud cũng có hostname dạng này.
 MVP2 xét dải IP công bố trước, DNS là dự phòng; AI crawler (không có reverse DNS) chỉ xác thực được theo dải IP ([../mvp2/01 §5](../mvp2/01-ip-reputation.md#5-dải-ip-bot-công-bố-mở-rộng-a5)).
