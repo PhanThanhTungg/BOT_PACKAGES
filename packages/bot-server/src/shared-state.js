@@ -2,10 +2,12 @@
 // Redis lỗi / treo → bộ đếm chuyển sang bản memory (insuranceLimiter), cờ đọc lỗi = không có cờ. Mọi lệnh Redis tối đa 50 ms
 // kể cả khi bên dùng quên commandTimeout / để enableOfflineQueue: không bao giờ làm chậm response 204.
 import { LRUCache } from 'lru-cache'
-import { RateLimiterMemory, RateLimiterRedis, RLWrapperTimeouts } from 'rate-limiter-flexible'
+import { RateLimiterMemory, RateLimiterRedis } from 'rate-limiter-flexible'
 
 const TIMEOUT = 50
 const PREFIX = 'bd:'
+// Một lệnh lỗi / quá 50 ms → bỏ qua Redis 5 giây: beacon gọi vài lệnh nối tiếp, mỗi lệnh chờ 50 ms là response chậm 150 ms
+const DOWN_MS = 5000
 
 const within = (p) => {
   let timer
@@ -14,17 +16,29 @@ const within = (p) => {
 
 export function sharedState({ redis, report }) {
   let warned = 0 // Redis down → báo onError tối đa 1 lần / phút, không theo từng beacon
-  const safe = (name, fn, fallback) => within(Promise.resolve().then(fn)).catch((e) => {
+  let downUntil = 0
+  const down = () => Date.now() < downUntil
+  const fail = (name, e) => {
+    downUntil = Date.now() + DOWN_MS
     if (Date.now() - warned > 60_000) { warned = Date.now(); report(new Error(`bot-server: redis lỗi ở ${name} (${e.message}) — tạm dùng RAM / bỏ qua cờ`)) }
-    return fallback
-  })
+  }
+  const safe = (name, fn, fallback) => (down() ? Promise.resolve(fallback) : within(Promise.resolve().then(fn)).catch((e) => { fail(name, e); return fallback }))
   return {
     /** Bộ đếm `rate-limiter-flexible` (consume / penalty / get). name: tách khoá giữa các bộ đếm trên Redis. */
     limiter(name, points, duration) {
       const memory = new RateLimiterMemory({ points, duration })
       if (!redis) return memory
       const store = new RateLimiterRedis({ storeClient: redis, keyPrefix: PREFIX + name, points, duration, insuranceLimiter: memory })
-      return new RLWrapperTimeouts({ limiter: store, timeoutMs: TIMEOUT, insuranceLimiter: memory })
+      // consume() từ chối bằng RateLimiterRes khi vượt hạn mức (không phải lỗi); Error = Redis lỗi / quá 50 ms → bản memory
+      const call = (m) => async (...a) => {
+        if (down()) return memory[m](...a)
+        try { return await within(store[m](...a)) } catch (e) {
+          if (!(e instanceof Error)) throw e
+          fail(name, e)
+          return memory[m](...a)
+        }
+      }
+      return { consume: call('consume'), penalty: call('penalty'), get: call('get') }
     },
 
     /**

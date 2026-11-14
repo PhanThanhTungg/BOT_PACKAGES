@@ -139,13 +139,14 @@ class HangingRedis {
   del() { return new Promise(() => {}) }
 }
 
-test('Redis treo: đếm theo instance, không lỗi; bộ đếm không chứa email dạng rõ', async () => {
+test('Redis treo: đếm theo instance, không lỗi, không gửi tiếp lệnh vào Redis đang treo', async () => {
   const redis = new HangingRedis()
   const { session, login } = make({ redis })
   const sid = await session()
   for (let i = 0; i < 5; i++) await login({ sid, email: `Secret${i}@x.vn`, ok: false })
   for (let i = 0; i < 30; i++) { await flush(); await new Promise((r) => setTimeout(r, 20)) }
   assert.ok((await login({ sid })).reasons.includes('auth.multi-key-session'))
-  assert.ok(redis.args.length)
+  // Lệnh đầu treo quá 50 ms → bỏ qua Redis 5 giây: không dồn lệnh vào Redis đang treo (email dạng rõ: kiểm ở redis.test.js với Redis thật)
   assert.ok(!redis.args.some((a) => /secret/i.test(String(a))), 'email lọt vào Redis')
+  assert.ok(redis.args.length <= 4, `vẫn gửi ${redis.args.length} tham số vào Redis đang treo`)
 })

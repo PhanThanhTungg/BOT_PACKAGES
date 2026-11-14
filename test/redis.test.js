@@ -93,6 +93,7 @@ test('Redis thật: hạn mức và cờ dùng chung giữa 2 instance; tắt Re
   assert.ok(last.bot.reasons.includes('auth.key-targeted'))
   const keys = await redis.keys('bd:af-*')
   assert.ok(keys.length && !keys.some((k) => /victim/i.test(k)))
+  for (const k of keys.filter((k) => !k.includes('af-r'))) assert.ok(!(await redis.smembers(k)).some((m) => /victim/i.test(m)), `email dạng rõ trong ${k}`)
   const ttl = await redis.ttl(keys.find((k) => k.startsWith('bd:af-k:')))
   assert.ok(ttl > 0 && ttl <= 900)
 

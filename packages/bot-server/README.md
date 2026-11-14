@@ -217,7 +217,7 @@ createBotServer({ store, resolveSite, redis })
 ```
 
 - Có `redis` → rate limit theo IP, bộ đếm tần suất (`RateLimiterRedis`), cờ bẫy và cờ `rate.ip-flood` (`SET bd:… PX`) dùng chung giữa các instance; ngưỡng tính trên tổng mọi instance. Cache DNS, `resolveSite()`, GeoIP, Tor, dải IP vẫn ở RAM mỗi instance.
-- Redis lỗi / chậm: mỗi lệnh tối đa 50 ms (package tự cắt, kể cả khi quên `commandTimeout`), bộ đếm chuyển sang bản memory của từng instance, cờ đọc lỗi coi như không có; beacon vẫn `204`. `onError` báo tối đa 1 lần / phút. Khuyến nghị `commandTimeout: 50`, `enableOfflineQueue: false` để không dồn lệnh khi mất kết nối.
+- Redis lỗi / chậm: mỗi lệnh tối đa 50 ms (package tự cắt, kể cả khi quên `commandTimeout`); một lệnh lỗi / quá hạn → bỏ qua Redis 5 giây rồi thử lại, trong lúc đó bộ đếm dùng bản memory của từng instance, cờ coi như không có; beacon vẫn `204`. Load test 2 instance, 1000 beacon/giây, `docker pause` Redis giữa chừng: p95 6,7 ms, p99 77 ms (các request trùng lúc thử lại Redis). `onError` báo tối đa 1 lần / phút. Khuyến nghị `commandTimeout: 50`, `enableOfflineQueue: false` để không dồn lệnh khi mất kết nối.
 - Store phải ghi nguyên tử thì mới chạy nhiều instance (`memoryStore()` chỉ một instance).
 - Store tham chiếu cho nhiều instance: [`examples/mongo-store`](../../examples/mongo-store) (ghi nguyên tử, gom lô 1 giây, `dailyStats` qua `onSessionChange`). Store gom lô theo thời gian thì đặt `concurrency` (mặc định 16 beacon xử lý song song) ≥ beacon/giây × độ dài lô.
 
