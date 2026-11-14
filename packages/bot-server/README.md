@@ -87,6 +87,20 @@ if (res.status === 401 && (await res.clone().json()).challenge && (await bot.cha
 - Không có `clearanceSecret` → route challenge `404`, `cleared` luôn `false`.
 - Thời gian giải đo trên Chrome 156 desktop (i5-14600KF), bài 500.000: trung bình 0,57 giây, chậm nhất 1,2 giây (8 lần). **Chưa đo trên Android tầm trung** (throttling CPU của DevTools không áp lên Worker); JS trên Android tầm trung thường chậm hơn 4–6 lần → 500.000 có thể vượt mục tiêu 2 giây: đo trên máy thật (`POW_HUMAN=500000 npm run demo`) rồi chỉnh `challengeDifficulty`.
 
+## Scraper không chạy JS: `middleware({ html: true })`
+
+```js
+createBotServer({ …, onNoScriptTraffic: ({ siteId, ip, ua, pages, noCookie }) => save(…) })
+app.use(bot.middleware({ siteId: 'demo', html: { cookie: true } }))  // mount trước route trả HTML; html: true nếu không cần cookie
+```
+
+- Chỉ xét `GET` có `Accept` chứa `text/html`, hoặc `Accept` trống / `*/*` mà không có `Sec-Fetch-Dest` (wget, curl, requests); còn lại → `type: 'skipped'`. Request có `_bds` hợp lệ (khách đã có beacon) không tính.
+- IP + UA có ≥ 20 trang trong 10 phút mà không có beacon `load` nào → `onNoScriptTraffic` tối đa 1 lần / IP + UA / 10 phút, và `req.bot.reasons` thêm `html.no-beacon` (trọng số 0).
+- **Chỉ báo cáo, không ghi session, không chặn**: người tắt JS, chặn script, ad-blocker chặn endpoint beacon cũng dính. Lưu lại để báo cáo "crawler không chạy JS" cùng link bẫy.
+- `html: { cookie: true }` đặt cookie `_bdc` (ngẫu nhiên, cookie phiên, `HttpOnly`, `SameSite=Lax`, `Path=/`) và đếm request không mang nó: ≥ 90% không mang → hook có `noCookie: true` + reason `html.no-cookie`. Tách thư viện HTTP (curl, requests, `wget --no-cookies`) khỏi người tắt JS (vẫn giữ cookie → `noCookie: false`). `wget -r` mặc định **giữ** cookie trong một lượt chạy → `noCookie: false`.
+- **Không bật `cookie` trên route có cache công khai ở CDN**: CDN cache response có `Set-Cookie` là phát cùng một cookie cho mọi người.
+- Chỉ thấy request trang đi qua backend có mount `bot-server`.
+
 ## Link bẫy
 
 Bắt crawler đi theo mọi link (kể cả bot không chạy JS) và bot JS bấm link ẩn. Chi tiết: `requirements/mvp1/05-honeypot.md`.

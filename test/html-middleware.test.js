@@ -1,0 +1,125 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { setImmediate as tick } from 'node:timers/promises'
+import { createBotServer, memoryStore } from '@tung/bot-server'
+
+// mvp2/00 §4 "middleware() trên route HTML" — T2.19 + T2.23
+const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
+// Điều hướng trang của Chrome thật
+const NAV = {
+  'user-agent': CHROME, accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'accept-language': 'vi-VN,vi;q=0.9', 'accept-encoding': 'gzip, deflate, br',
+  'sec-ch-ua': '"Chromium";v="130", "Google Chrome";v="130", "Not?A_Brand";v="99"', 'sec-ch-ua-mobile': '?0', 'sec-ch-ua-platform': '"Windows"',
+  'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document', 'sec-fetch-user': '?1',
+}
+// wget -r: Accept */*, không Sec-Fetch
+const WGET = { 'user-agent': 'Wget/1.21.4', accept: '*/*', 'accept-encoding': 'identity' }
+const flush = async () => { for (let i = 0; i < 20; i++) await tick() }
+
+function make(o = {}) {
+  const store = memoryStore()
+  const hits = []
+  const bot = createBotServer({ store, lists: false, resolveSite: async () => ({ origins: [] }), onNoScriptTraffic: (h) => hits.push(h), ...o })
+  // res tối thiểu kiểu Node: getHeader / setHeader
+  const run = async (mw, { headers = NAV, ip = '14.0.0.1', method = 'GET', path = '/p/1' } = {}) => {
+    const h = {}
+    const res = { getHeader: (k) => h[k.toLowerCase()], setHeader: (k, v) => { h[k.toLowerCase()] = v } }
+    const req = { headers, ip, method, baseUrl: '', path, originalUrl: path }
+    let called = 0
+    await mw(req, res, () => called++)
+    assert.equal(called, 1) // không bao giờ chặn
+    return { bot: req.bot, setCookie: [h['set-cookie'] ?? []].flat() }
+  }
+  const beacon = async (headers, ip = '14.0.0.1') => {
+    const sid = randomUUID()
+    await bot.collect({ body: JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: sid, sessionId: sid, pageviewId: sid, signals: {} }), headers: { ...headers, 'sec-fetch-mode': 'cors' }, ip })
+    await flush()
+    return sid
+  }
+  return { bot, run, beacon, hits }
+}
+
+test('wget -r 30 trang → onNoScriptTraffic 1 lần lúc trang thứ 20, html.no-beacon, không chặn', async () => {
+  const { bot, run, hits } = make()
+  const mw = bot.middleware({ siteId: 'demo', html: true })
+  const reasons = []
+  for (let i = 1; i <= 30; i++) reasons.push((await run(mw, { headers: WGET, path: `/p/${i}` })).bot.reasons)
+  assert.deepEqual(hits, [{ siteId: 'demo', ip: '14.0.0.1', ua: 'Wget/1.21.4', pages: 20 }])
+  assert.ok(!reasons[18].includes('html.no-beacon'))
+  assert.ok(reasons[19].includes('html.no-beacon') && reasons[29].includes('html.no-beacon'))
+})
+
+test('trình duyệt thật (có beacon load cùng IP + UA) 30 trang → không gọi', async () => {
+  const { bot, run, beacon, hits } = make()
+  const mw = bot.middleware({ siteId: 'demo', html: true })
+  await run(mw)
+  await beacon(NAV)
+  for (let i = 2; i <= 30; i++) await run(mw, { path: `/p/${i}` })
+  assert.equal(hits.length, 0)
+})
+
+test('request có _bds hợp lệ không tính vào bộ đếm HTML', async () => {
+  const { bot, run, beacon, hits } = make()
+  const sid = await beacon(NAV, '14.9.9.9') // beacon từ IP khác → bộ đếm beacon của 14.0.0.1 vẫn = 0
+  const mw = bot.middleware({ siteId: 'demo', html: true })
+  for (let i = 1; i <= 30; i++) await run(mw, { headers: { ...NAV, cookie: `_bds=${sid}` } })
+  assert.equal(hits.length, 0)
+})
+
+test('chỉ xét GET trả HTML: POST, ảnh, fetch() bỏ qua (type skipped, không đếm)', async () => {
+  const { bot, run, hits } = make()
+  const mw = bot.middleware({ siteId: 'demo', html: true })
+  const fetchJson = { ...NAV, accept: '*/*', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' }
+  for (let i = 0; i < 30; i++) {
+    assert.equal((await run(mw, { method: 'POST', headers: WGET })).bot.type, 'skipped')
+    assert.equal((await run(mw, { headers: { ...WGET, accept: 'image/avif,image/webp,*/*' } })).bot.type, 'skipped')
+    assert.equal((await run(mw, { headers: fetchJson })).bot.type, 'skipped')
+  }
+  assert.equal(hits.length, 0)
+})
+
+test('tối đa 1 lần / IP + UA / 10 phút; UA khác đếm riêng', async () => {
+  const { bot, run, hits } = make()
+  const mw = bot.middleware({ siteId: 'demo', html: true })
+  for (let i = 0; i < 50; i++) await run(mw, { headers: WGET })
+  for (let i = 0; i < 20; i++) await run(mw, { headers: { ...WGET, 'user-agent': 'curl/8.5.0' } })
+  assert.deepEqual(hits.map((h) => h.ua), ['Wget/1.21.4', 'curl/8.5.0'])
+})
+
+test('html: { cookie: true } — thư viện HTTP không giữ cookie → noCookie: true + html.no-cookie', async () => {
+  const { bot, run, hits } = make()
+  const mw = bot.middleware({ siteId: 'demo', html: { cookie: true } })
+  let r
+  for (let i = 0; i < 30; i++) r = await run(mw, { headers: WGET })
+  assert.match(r.setCookie[0], /^_bdc=[\w-]{8,};/)
+  assert.match(r.setCookie[0], /HttpOnly/)
+  assert.match(r.setCookie[0], /SameSite=Lax/)
+  assert.match(r.setCookie[0], /Path=\//)
+  assert.equal(hits.length, 1)
+  assert.equal(hits[0].noCookie, true)
+  assert.ok(r.bot.reasons.includes('html.no-beacon') && r.bot.reasons.includes('html.no-cookie'))
+  assert.equal(r.bot.score >= 0, true)
+})
+
+test('html: { cookie: true } — trình duyệt tắt JS (giữ cookie) → noCookie: false, không html.no-cookie', async () => {
+  const { bot, run, hits } = make()
+  const mw = bot.middleware({ siteId: 'demo', html: { cookie: true } })
+  const first = await run(mw)
+  const cookie = first.setCookie[0].split(';')[0]
+  let r
+  for (let i = 2; i <= 30; i++) r = await run(mw, { headers: { ...NAV, cookie }, path: `/p/${i}` })
+  assert.equal(r.setCookie.length, 0) // đã có _bdc → không đặt lại
+  assert.equal(hits.length, 1)
+  assert.equal(hits[0].noCookie, false)
+  assert.ok(r.bot.reasons.includes('html.no-beacon') && !r.bot.reasons.includes('html.no-cookie'))
+})
+
+test('giữ Set-Cookie đã có của response', async () => {
+  const { bot } = make()
+  const mw = bot.middleware({ siteId: 'demo', html: { cookie: true } })
+  const h = { 'set-cookie': 'sid=1; Path=/' }
+  const res = { getHeader: (k) => h[k.toLowerCase()], setHeader: (k, v) => { h[k.toLowerCase()] = v } }
+  await mw({ headers: WGET, ip: '14.0.0.1', method: 'GET', path: '/', originalUrl: '/' }, res, () => {})
+  assert.equal(h['set-cookie'].length, 2)
+  assert.equal(h['set-cookie'][0], 'sid=1; Path=/')
+})

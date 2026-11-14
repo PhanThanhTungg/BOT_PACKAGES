@@ -45,13 +45,25 @@ const uaHash = (ua) => hash('sha1', ua, 'base64')
 const ipKey = (siteId, ip, ua) => siteId + '\n' + ip + (ua ? '\n' + uaHash(ua) : '')
 const cookieOf = (headers, name) => new RegExp(`(?:^|;\\s*)${name}=([^;]*)`).exec(headers?.cookie ?? '')?.[1]
 const sha256 = (s) => hash('sha256', s)
+// Node / Express res: thêm một Set-Cookie, giữ các cookie response đã đặt
+const addCookie = (res, c) => {
+  if (!res?.setHeader) return
+  const prev = res.getHeader?.('set-cookie')
+  res.setHeader('Set-Cookie', prev ? [prev].flat().concat(c) : c)
+}
+// 00 §4 route HTML: GET trang. wget / curl / requests gửi Accept */* không Sec-Fetch → cũng tính; fetch() của trình duyệt luôn có Sec-Fetch-Dest
+const isPage = (req) => {
+  const a = String(req.headers?.accept ?? '')
+  return req.method === 'GET' && (a.includes('text/html') || (!req.headers?.['sec-fetch-dest'] && (!a || a.trim() === '*/*')))
+}
+const SKIPPED = () => ({ type: 'skipped', score: 0, reasons: [], cleared: false })
 const parse = (body) => {
   try { return JSON.parse(body) } catch { return null }
 }
 
 /** packages.md §5. */
 export function createBotServer(opts = {}) {
-  const { store, resolveSite, onSessionChange, onTrapHit, onRateLimit, onAuthAttack, onError, maxQueue = 10_000, maxBodyBytes = 8192, rateLimitPerIp = 600, geoip, cacheDir, lists, redis } = opts
+  const { store, resolveSite, onSessionChange, onTrapHit, onRateLimit, onAuthAttack, onNoScriptTraffic, onError, maxQueue = 10_000, maxBodyBytes = 8192, rateLimitPerIp = 600, geoip, cacheDir, lists, redis } = opts
   if (!store || !resolveSite) throw new TypeError('createBotServer: cần `store` và `resolveSite`')
 
   const queue = []
@@ -168,6 +180,26 @@ export function createBotServer(opts = {}) {
   const reqCtx = new WeakMap() // req → { site, sid, ip, route }: middleware() ghi, reportOutcome() đọc
   let warnedNoBot = false
 
+  // 00 §4 route HTML: trang / beacon load theo site + IP + hash(UA), cửa sổ 10 phút
+  const htmlPages = counter('html', 600), htmlNoCookie = counter('html-nc', 600), beaconsPerIpUa = counter('beacon', 600)
+  const noScriptNotified = shared.flags('noscript', { max: 100_000, ttl: 600_000 })
+  async function htmlCheck(req, res, withCookie) {
+    const c = reqCtx.get(req)
+    if (!c || c.sid || !c.ip) return // skip / lỗi / có _bds hợp lệ (khách đã có beacon) / IP không đáng tin
+    const ua = typeof req.headers['user-agent'] == 'string' ? req.headers['user-agent'] : ''
+    const hasCookie = cookieOf(req.headers, '_bdc') !== undefined
+    if (withCookie && !hasCookie) addCookie(res, `_bdc=${randomBytes(12).toString('base64url')}; Path=/; HttpOnly; SameSite=Lax`)
+    const k = `${c.site}\n${c.ip}\n${uaHash(ua)}`
+    const pages = await count(htmlPages, k)
+    const noCk = withCookie && !hasCookie ? await count(htmlNoCookie, k) : 0
+    if (pages < 20 || (await beaconsPerIpUa.get(k))?.consumedPoints) return
+    const noCookie = withCookie && (noCk || (await htmlNoCookie.get(k))?.consumedPoints || 0) >= pages * 0.9
+    req.bot.reasons.push('html.no-beacon', ...(noCookie ? ['html.no-cookie'] : []))
+    if (await noScriptNotified.claim(k)) {
+      try { await onNoScriptTraffic?.({ siteId: c.site, ip: c.ip, ua, pages, ...(withCookie && { noCookie }) }) } catch (e) { report(e) }
+    }
+  }
+
   // Luật cấp session (02 C5) và tín hiệu của session mới (04 §4) → ghi thêm một delta không đổi pageviews / thời gian
   async function addSessionSignals(session, now, more = []) {
     const ids = [...more, ...sessionSignals(session, now)]
@@ -218,6 +250,7 @@ export function createBotServer(opts = {}) {
     const countIp = byIp && !mismatch
     const ipUaKey = siteId + '\n' + ipUa
     if (countIp && type !== 'load') await leavesPerIpUa.penalty(ipUaKey)
+    if (byIp && type !== 'leave') await beaconsPerIpUa.penalty(ipUaKey) // route HTML: IP + UA này có chạy JS
     if (type !== 'leave') {
       const pv = await count(pvPerSession, siteId + '\n' + sessionId + '\n' + uaHash(ua)) // UA khác không đẩy bộ đếm của session gốc
       if (pv > 90) ids.push('rate.pageviews-very-high')
@@ -430,10 +463,10 @@ export function createBotServer(opts = {}) {
      * 00 §4: middleware kiểu Express / Connect, luôn gắn `req.bot = { type, score, reasons, cleared }` rồi gọi next(). Không chặn.
      * siteId: chuỗi hoặc (req) => chuỗi. skip(req) → 'skipped'. apiRateLimit: { session, ip } | (req) => { session, ip } | null.
      */
-    middleware({ siteId, skip, apiRateLimit = opts.apiRateLimit, authKey = opts.authKey } = {}) {
+    middleware({ siteId, skip, apiRateLimit = opts.apiRateLimit, authKey = opts.authKey, html } = {}) {
       if (!siteId) throw new TypeError('middleware: cần `siteId`')
       async function judge(req) {
-        if (skip?.(req)) return { type: 'skipped', score: 0, reasons: [], cleared: false }
+        if (skip?.(req)) return SKIPPED()
         const headers = req.headers ?? {}
         const site = typeof siteId == 'function' ? siteId(req) : siteId
         const ua = typeof headers['user-agent'] == 'string' ? headers['user-agent'] : ''
@@ -476,10 +509,13 @@ export function createBotServer(opts = {}) {
         return { type, score: v.score, reasons: Object.keys(sig), cleared }
       }
       return async (req, res, next) => {
+        if (html && !isPage(req)) { req.bot = SKIPPED(); return next() }
         try { req.bot = await judge(req) } catch (e) {
           report(e)
           req.bot = { type: 'unknown', score: 0, reasons: ['api.no-session'], cleared: false }
         }
+        // Chỉ báo cáo qua hook + reason trọng số 0: không ghi session, không chặn
+        if (html) try { await htmlCheck(req, res, !!html.cookie) } catch (e) { report(e) }
         next()
       }
     },

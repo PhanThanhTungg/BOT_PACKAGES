@@ -62,6 +62,9 @@ const TABLE = {
   'auth.multi-key-ip': [40, E],
   'auth.key-targeted': [0, E],
   'auth.route-attack': [0, E],
+  // mvp2/00 §4 route HTML — chỉ báo cáo
+  'html.no-beacon': [0, E],
+  'html.no-cookie': [0, E],
 }
 // Họ: các tín hiệu cùng một sự việc, chỉ tính cái nặng nhất. Id khác là họ riêng.
 const FAMILY = {
