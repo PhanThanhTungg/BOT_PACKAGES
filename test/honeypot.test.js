@@ -173,3 +173,10 @@ test('siteId ngẫu nhiên dồn dập vào bẫy → resolveSite bị gọi có
   for (let i = 0; i < 200; i++) await bot.trapHit({ siteId: 'x' + i, ip: '7.7.7.7', ua: UA, token: 's' })
   assert.ok(calls <= 60, `resolveSite ${calls} lần`)
 })
+
+test('một IP dồn dập vào bẫy site thật → onTrapHit bị giới hạn như collect', async () => {
+  let n = 0
+  const { bot } = make({ rateLimitPerIp: 5, onTrapHit: () => n++ })
+  for (let i = 0; i < 20; i++) await bot.trapHit({ siteId: 'demo', ip: IP, ua: UA, token: 's' })
+  assert.equal(n, 5)
+})

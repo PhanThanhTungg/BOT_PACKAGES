@@ -64,6 +64,14 @@ test('python-requests mang UA Chrome → thiếu Accept-Language, Sec-Fetch, Cli
   assert.deepEqual(headerSignals(UA.chrome, h).sort(), ['header.no-accept-language', 'header.no-client-hints', 'header.no-sec-fetch'])
 })
 
+test('trang HTTP (không phải localhost): Chrome không gửi Sec-Fetch / Client Hints → không tính là thiếu', () => {
+  const h = { accept: '*/*', 'accept-encoding': 'gzip', 'accept-language': 'vi' }
+  assert.deepEqual(headerSignals(UA.chrome, { ...h, origin: 'http://192.168.1.5:3000' }), [])
+  assert.deepEqual(headerSignals(UA.chrome, { ...h, origin: 'http://localhost:3000' }).sort(), ['header.no-client-hints', 'header.no-sec-fetch'])
+  assert.deepEqual(headerSignals(UA.chrome, { ...h, origin: 'http://localhost.evil.com' }).length, 0)
+  assert.deepEqual(headerSignals(UA.chrome, { ...h, origin: 'https://shop.example' }).sort(), ['header.no-client-hints', 'header.no-sec-fetch'])
+})
+
 test('header mâu thuẫn: ch-mismatch, ch-on-non-chromium, sec-fetch-invalid, thiếu accept-encoding', () => {
   const real = { ...base, ...REAL.chrome }
   assert.deepEqual(headerSignals(UA.chrome, { ...real, 'sec-ch-ua': '"Chromium";v="120", "Google Chrome";v="120", "Not-A.Brand";v="99"' }), ['header.ch-mismatch'])
@@ -119,6 +127,15 @@ test('Googlebot giả: PTR tự đặt nhưng forward không khớp → ua.fake-
   ptr = ['1.2.3.4.bc.googleusercontent.com']
   const r = await bot.checkRequest({ siteId: SITE, ip: '1.2.3.4', ua: UA.googlebot })
   assert.deepEqual(r.reasons, ['ua.fake-good-bot'])
+})
+
+test('Origin http:// lạ không né được luật thiếu Sec-Fetch / Client Hints', async () => {
+  const bot = make()
+  const sid = randomUUID()
+  const h = { accept: '*/*', 'accept-encoding': 'gzip', 'accept-language': 'vi', 'user-agent': UA.chrome, origin: 'http://evil.example' }
+  await bot.collect({ body: beacon({ sessionId: sid }), headers: h, ip: '8.8.4.4' })
+  await flush()
+  assert.deepEqual((await reasons(bot, sid)).sort(), ['header.no-client-hints', 'header.no-sec-fetch', 'server.origin-mismatch'])
 })
 
 test('DNS timeout → verify.unknown (cache 1 phút, không 24 giờ)', async (t) => {

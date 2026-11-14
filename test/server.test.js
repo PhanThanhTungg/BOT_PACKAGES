@@ -49,6 +49,22 @@ test('collect không bao giờ throw: JSON lỗi, site lạ, store / hook / reso
   await flush()
 })
 
+test('một beacon kẹt ở store không chặn beacon khác trong hàng đợi', async () => {
+  const store = memoryStore()
+  const SID2 = '22222222-2222-4222-8222-222222222222'
+  let release
+  const stuck = new Promise((r) => { release = r })
+  const merged = []
+  const bot = make({ store: { ...store, mergeSession: async (d) => { if (d.sessionId === SID) await stuck; merged.push(d.sessionId); return store.mergeSession(d) } } })
+  await bot.collect({ body: beacon(), headers: { 'user-agent': 'UA' }, ip: '1.2.3.4' })
+  await bot.collect({ body: beacon({ sessionId: SID2 }), headers: { 'user-agent': 'UA' }, ip: '1.2.3.4' })
+  await flush()
+  assert.deepEqual(merged, [SID2])
+  release()
+  await flush()
+  assert.ok(merged.includes(SID))
+})
+
 test('hàng đợi đầy → bỏ beacon mới, tăng bộ đếm bị bỏ', async () => {
   let merged = 0
   const store = memoryStore()

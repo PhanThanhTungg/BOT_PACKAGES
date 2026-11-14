@@ -53,7 +53,9 @@ export function createBotServer(opts = {}) {
 
   const queue = []
   const stats = { dropped: 0 }
-  let draining = false
+  // Nhiều worker: một beacon chờ DNS / store chậm không chặn cả hàng đợi. Store ghi nguyên tử nên chạy song song an toàn.
+  const WORKERS = 16
+  let workers = 0
 
   const report = (err) => {
     try { onError?.(err) } catch {}
@@ -97,7 +99,7 @@ export function createBotServer(opts = {}) {
     while (queue.length) {
       try { await processBeacon(queue.shift()) } catch (e) { report(e) }
     }
-    draining = false
+    workers--
   }
 
   const toCounts = (ids) => Object.fromEntries(ids.map((id) => [id, 1]))
@@ -120,7 +122,7 @@ export function createBotServer(opts = {}) {
   async function classify(session) {
     const v = score(session, opts)
     const raised = await store.raiseType(session, v.type, v.rank, v.score)
-    const next = raised ? { ...session, type: v.type, typeRank: v.rank, score: Math.max(session.score, v.score) } : session
+    const next = { ...session, score: Math.max(session.score, v.score), ...(raised && { type: v.type, typeRank: v.rank }) }
     if (raised) try { await onSessionChange?.(next, raised.prevType) } catch (e) { report(e) }
     return next
   }
@@ -130,7 +132,8 @@ export function createBotServer(opts = {}) {
     const raw = beacon.signals ?? {}
     const { siteId, sessionId, type } = beacon
     const ua = typeof headers['user-agent'] == 'string' ? headers['user-agent'] : ''
-    const server = await signalsOf({ ip, ua, headers, verifyIp: byIp })
+    // Origin lạ không được dùng để né luật "thiếu Sec-Fetch / Client Hints" của trang HTTP
+    const server = await signalsOf({ ip, ua, headers: mismatch ? { ...headers, origin: undefined } : headers, verifyIp: byIp })
     const ids = [...extra, ...server.ids]
     if (type !== 'leave') ids.push(...loadSignals(raw, headers))
     const trapKey = siteId + '\n' + sessionId
@@ -221,7 +224,7 @@ export function createBotServer(opts = {}) {
         if (mismatch) extra.push('server.origin-mismatch')
         if (byIp && flooded.has(ipUa)) extra.push('rate.ip-flood')
         queue.push({ beacon, headers, ip, ipUa, byIp, mismatch, extra })
-        if (!draining) { draining = true; setImmediate(drain) }
+        if (workers < WORKERS) { workers++; setImmediate(drain) }
       } catch (e) {
         report(e)
       }
@@ -238,6 +241,8 @@ export function createBotServer(opts = {}) {
           if (!ipOff) await bad.consume(ip).catch(() => {})
           return
         }
+        // Chung hạn mức với collect: vòng lặp curl vào bẫy không biến thành vô số lần ghi DB qua onTrapHit
+        if (!ipOff && (await limiter.consume(ip + '\n' + siteId).then(() => false, () => true))) return
         const source = UUID.test(token) ? 'js' : token === 'r' ? 'robots' : 'static'
         const { verifiedBot } = await signalsOf({ ip, ua, verifyIp: !ipOff })
         if (verifiedBot) {

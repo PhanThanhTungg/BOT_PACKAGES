@@ -3,46 +3,66 @@ import { behavior } from './behavior.js'
 import { trapHtml } from './trap.js'
 
 const V = '0.1.0'
-let bot
 
 const uuid = () => crypto.randomUUID()
 // Storage bị chặn (Safari riêng tư…) → ID tạm trong trang
 const id = (store, k) => { try { return (self[store]['_bd_' + k] ||= uuid()) } catch { return uuid() } }
 
-/** packages.md §4. Thiếu endpoint / siteId thì không làm gì; mọi lỗi bị nuốt. */
+/** packages.md §4. Thiếu endpoint / siteId thì không làm gì; mọi lỗi bị nuốt. Gọi lại (kể cả từ bản build khác) trả cùng object. */
 export function init(opts = {}) {
   try {
-    if (bot || self.__bd || !opts.endpoint || !opts.siteId) return bot
-    self.__bd = 1
-    // ponytail: beacon tối thiểu cho 02 — prerender, tab nền, bfcache, SPA, consent → 01
-    bot = { sessionId: id('sessionStorage', 's'), visitorId: id('localStorage', 'v'), pageview() {} }
-    const pageviewId = uuid()
+    if (self.__bd) return self.__bd
+    if (!opts.endpoint || !opts.siteId) return
+    let ok
+    try { ok = (opts.consent ?? (() => true))() !== false } catch { ok = false }
+    // 01 §5: requireConsent → chưa đồng ý thì không chạy; site gọi lại init() sau khi khách đồng ý
+    if (opts.requireConsent && !ok) return
+
+    const doc = document
+    const bot = self.__bd = { sessionId: id('sessionStorage', 's'), visitorId: ok ? id('localStorage', 'v') : uuid() }
     const b = behavior()
     const env = cheap()
-    let loaded = false, left = false
+    // Page view hiện tại. Chưa có pageviewId = trang chưa từng hiện (prerender / tab nền) → không beacon nào
+    let pageviewId, path, loaded, left
 
     const send = (type, signals) => {
       const body = JSON.stringify({
         v: V, siteId: opts.siteId, type, visitorId: bot.visitorId, sessionId: bot.sessionId, pageviewId,
-        path: location.pathname, referrerHost: document.referrer && new URL(document.referrer).host, signals,
+        path, referrerHost: doc.referrer && new URL(doc.referrer).host, signals,
       })
       try { if (navigator.sendBeacon(opts.endpoint, body)) return } catch {}
       fetch(opts.endpoint, { method: 'POST', body, keepalive: true }).catch(() => {})
     }
+    const load = (signals) => { if (!loaded) { loaded = true; send('load', signals) } }
     const leave = () => {
-      if (left) return
+      if (left || !pageviewId) return
       left = true
       if (loaded) send('leave', b.snapshot())
       else { loaded = true; send('load-leave', { ...env, ...b.snapshot() }) }
     }
+    const begin = () => { pageviewId = uuid(); path = location.pathname; loaded = left = false; b.reset() }
+    // 01 §3 bfcache / SPA: page view mới chỉ gửi tín hiệu rẻ, không chạy lại phần nặng
+    const next = () => { leave(); begin(); load(env) }
+    const nav = () => { try { if (pageviewId && location.pathname !== path) next() } catch {} }
 
-    ;(self.requestIdleCallback || setTimeout)(async () => {
-      if (opts.trapPath) try { document.body.insertAdjacentHTML('beforeend', trapHtml(`${opts.trapPath}/${encodeURIComponent(opts.siteId)}/${bot.sessionId}`)) } catch {}
-      try { Object.assign(env, await heavy()) } catch {}
-      if (!loaded) { loaded = true; send('load', env) }
-    })
+    const first = () => {
+      if (pageviewId || doc.prerendering || doc.visibilityState != 'visible') return
+      begin()
+      ;(self.requestIdleCallback || setTimeout)(async () => {
+        if (opts.trapPath) try { doc.body.insertAdjacentHTML('beforeend', trapHtml(`${opts.trapPath}/${encodeURIComponent(opts.siteId)}/${bot.sessionId}`)) } catch {}
+        // Gộp vào env: SPA đổi route trước lúc rảnh thì các beacon load sau vẫn mang kết quả nặng
+        try { Object.assign(env, await heavy()) } catch {}
+        load(env)
+      })
+    }
+    first()
+    doc.addEventListener('prerenderingchange', first)
+    doc.addEventListener('visibilitychange', () => (doc.visibilityState == 'hidden' ? leave() : first()))
     addEventListener('pagehide', leave)
-    document.addEventListener('visibilitychange', () => document.visibilityState == 'hidden' && leave())
+    addEventListener('pageshow', (e) => { if (e.persisted && pageviewId) next() })
+    self.navigation?.addEventListener('currententrychange', nav)
+    addEventListener('popstate', nav)
+    bot.pageview = nav
+    return bot
   } catch {}
-  return bot
 }

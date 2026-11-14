@@ -2,7 +2,7 @@
 
 ## Chấm điểm
 
-Mỗi session có một nhãn, chỉ nâng không hạ: `human` < `suspicious` < `declared-bot` < `bot` < `good-bot` (xác thực DNS luôn thắng). Đọc qua `getVerdict()` hoặc `onSessionChange(session, prevType)`; lần phân loại đầu có `prevType = null`.
+Mỗi session có một nhãn, chỉ nâng không hạ: `human` < `suspicious` < `declared-bot` < `bot` < `good-bot` (xác thực DNS luôn thắng). Đọc qua `getVerdict()` hoặc `onSessionChange(session, prevType)`; lần phân loại đầu có `prevType = null`. Beacon xử lý song song nên `onSessionChange` của cùng session có thể đến sai thứ tự: chỉ ghi đè nhãn đã lưu khi `session.typeRank` mới lớn hơn.
 
 - `bot` cần `score ≥ 70`, tín hiệu **trực tiếp** ≥ 40 và đến từ ≥ 2 họ khác nhau, hoặc một tín hiệu trực tiếp ≥ 70. Tín hiệu môi trường (DevTools, máy ảo, IP dùng chung…) chỉ góp điểm, một mình không bao giờ ra `bot`.
 - `weights: { [id]: số }` ghi đè trọng số (0 = tắt, vẫn nằm trong `reasons`). `thresholds` mặc định `{ bot: 70, suspicious: 40, direct: 40, directFamilies: 2 }`, ghi đè từng khoá.

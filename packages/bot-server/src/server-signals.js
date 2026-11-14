@@ -63,7 +63,9 @@ export function headerSignals(ua, h, beacon = true) {
   const add = (id, cond) => cond && out.push(id)
   const chrome = Number(ua.match(/Chrome\/(\d+)/)?.[1] ?? 0)
   const firefox = Number(ua.match(/Firefox\/(\d+)/)?.[1] ?? 0)
-  const hints = !NO_HINTS.test(ua)
+  // Trình duyệt chỉ gửi Sec-Fetch-* / Client Hints qua HTTPS hoặc localhost → trang HTTP thì bỏ hai luật "thiếu"
+  const secure = !/^http:\/\/(?!(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$)/.test(h.origin ?? '')
+  const hints = secure && !NO_HINTS.test(ua)
   const ch = h['sec-ch-ua']
   const dest = h['sec-fetch-dest'], mode = h['sec-fetch-mode']
 
