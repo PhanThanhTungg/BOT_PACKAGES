@@ -4,7 +4,7 @@ import { Ajv } from 'ajv'
 import { LRUCache } from 'lru-cache'
 import { RateLimiterMemory } from 'rate-limiter-flexible'
 import { score } from './scoring.js'
-import { loadSignals, leaveSignals, sessionSignals } from './client-signals.js'
+import { loadSignals, leaveSignals, sessionSignals, tzSignals } from './client-signals.js'
 import { serverSignals } from './server-signals.js'
 import { ipReputation } from './ip-reputation.js'
 
@@ -148,7 +148,11 @@ export function createBotServer(opts = {}) {
     const server = await signalsOf({ ip, ua, headers: mismatch ? { ...headers, origin: undefined } : headers, verifyIp: byIp })
     const net = ipInfo(ip, byIp)
     const ids = [...extra, ...server.ids, ...net.ids]
-    if (type !== 'leave') ids.push(...loadSignals(raw, headers))
+    if (type !== 'leave') {
+      ids.push(...loadSignals(raw, headers))
+      // Tor Browser cố ý để UTC và ra ở nước khác → không xét tz (08 §2; scoring cũng bỏ nếu ip.tor đến từ beacon khác)
+      if (!net.ids.includes('ip.tor')) ids.push(...tzSignals(raw, ua, rep.offsets(net.country)))
+    }
     const trapKey = siteId + '\n' + sessionId
     if (trapSessions.get(trapKey) === uaHash(ua)) {
       ids.push('honeypot.link')

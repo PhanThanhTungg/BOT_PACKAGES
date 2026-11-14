@@ -48,6 +48,8 @@ const TABLE = {
   'ip.datacenter': [40, E],
   'ip.tor': [40, E],
   'ip.asn-hopping': [40, E],
+  'client.tz-mismatch': [20, E],
+  'client.tz-utc': [20, E],
 }
 // Họ: các tín hiệu cùng một sự việc, chỉ tính cái nặng nhất. Id khác là họ riêng.
 const FAMILY = {
@@ -55,6 +57,7 @@ const FAMILY = {
   'client.worker-ua-mismatch': 'ua', 'header.ch-mismatch': 'ua', 'header.ch-on-non-chromium': 'ua',
   'client.tampered-api': 'tamper', 'client.worker-mismatch': 'tamper',
   'rate.pageviews-high': 'pageviews', 'rate.pageviews-very-high': 'pageviews',
+  'client.tz-utc': 'tz', 'client.tz-mismatch': 'tz',
 }
 const DECLARED = ['ua.known-bot', 'ua.ai-crawler', 'verify.unknown']
 const RANK = { human: 0, suspicious: 1, 'declared-bot': 2, bot: 3, 'good-bot': 4 }
@@ -70,7 +73,9 @@ export function score(session, opts = {}) {
   const reasons = Object.keys(session.signals ?? {})
   const all = {}, direct = {}
   let maxDirect = 0
+  const tor = 'ip.tor' in (session.signals ?? {})
   for (const id of reasons) {
+    if (tor && id.startsWith('client.tz-')) continue // mvp2/08 §2
     // Id lạ (MVP2+ chưa có ở đây): trọng số từ `weights`, nhóm môi trường, họ riêng
     const w = weights[id] ?? TABLE[id]?.[0] ?? 0
     const f = FAMILY[id] ?? id

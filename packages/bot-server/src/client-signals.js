@@ -61,6 +61,18 @@ export function loadSignals(s, headers = {}) {
   return out
 }
 
+const UTC = ['UTC', 'Etc/UTC', 'Etc/GMT', 'GMT']
+
+/**
+ * mvp2/01 §4 (C3c), beacon `load`. `offsets`: tập offset hiện tại của quốc gia theo IP (undefined → không xét tz-mismatch).
+ * So offset chứ không so tên zone: Chrome Windows ở VN báo `Asia/Bangkok`. tz-utc loại trừ tz-mismatch (cùng một sự việc).
+ */
+export function tzSignals(s, ua, offsets) {
+  if (!str(s.tz) || s.tz.length > 64 || !Number.isInteger(s.tzo)) return []
+  if (UTC.includes(s.tz) && !NOT_DESKTOP.test(ua)) return ['client.tz-utc']
+  return offsets && !offsets.has(-s.tzo) ? ['client.tz-mismatch'] : []
+}
+
 const INTERACTION = ['mousemove', 'touchstart', 'wheel', 'keydown', 'click']
 const FAKE = ['mousemove', 'pointerdown', 'keydown', 'touchstart']
 

@@ -57,3 +57,4 @@ createBotServer({
 - Thiếu file / tải lỗi → `onError` cảnh báo, không có tín hiệu `ip.*`, mọi thứ khác vẫn chạy. `await bot.ready` nếu muốn chờ lượt nạp đầu.
 - Tín hiệu (nhóm môi trường, một mình tối đa `suspicious`): `ip.datacenter` (ASN trong [`data/hosting-asn.json`](data/hosting-asn.json)), `ip.tor`, `ip.asn-hopping` (≥ 3 ASN trong một session). Session có thêm `asn`, `asnOrg`, `country`, `asns` (tối đa 5).
 - Môi trường chặn egress: `lists: false` và tự đặt `tor-exit.txt` (mỗi dòng một IP) vào `cacheDir`.
+- Múi giờ (beacon `load` của `bot-client` gửi `tz`, `tzo`): `client.tz-utc` (máy desktop để UTC) hoặc `client.tz-mismatch` (offset hiện tại không thuộc quốc gia của IP; so offset chứ không so tên zone). Chỉ tính một trong hai; có `ip.tor` thì không tính. [`data/country-zones.json`](data/country-zones.json) sinh lại bằng `node scripts/build-country-zones.js [zone.tab]` khi nâng Node / tzdata.

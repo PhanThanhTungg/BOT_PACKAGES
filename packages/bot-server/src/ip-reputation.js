@@ -7,11 +7,29 @@ import { Reader } from '@maxmind/geoip2-node'
 
 const HOUR = 3_600_000
 const TOR_URL = 'https://check.torproject.org/torbulkexitlist'
-const HOSTING = new Set(createRequire(import.meta.url)('../data/hosting-asn.json').map((x) => x.asn))
+const require = createRequire(import.meta.url)
+const HOSTING = new Set(require('../data/hosting-asn.json').map((x) => x.asn))
+const ZONES = require('../data/country-zones.json')
 
 // IP không có trong DB → AddressNotFoundError; IP sai định dạng → ValueError. Cả hai: không có dữ liệu.
 const safe = (fn) => { try { return fn() } catch { return null } }
 const parseTor = (text) => new Set(text.split('\n').map((s) => s.trim()).filter((s) => isIP(s)))
+
+// "GMT+07:00" → 420, "GMT" → 0. Giữ formatter: tạo mới ~400 cái mỗi giờ chặn event loop ~20 ms.
+const fmts = new Map()
+const offsetOf = (timeZone, now) => {
+  if (!fmts.has(timeZone)) fmts.set(timeZone, new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' }))
+  const v = fmts.get(timeZone).formatToParts(now).find((p) => p.type === 'timeZoneName').value
+  const m = v.match(/([+-])(\d\d):(\d\d)/)
+  return m ? (m[1] === '-' ? -1 : 1) * (m[2] * 60 + Number(m[3])) : 0
+}
+
+/** §4: quốc gia → tập offset hiện tại (phút) của các zone. Tính lại mỗi giờ để theo DST. */
+export function countryOffsets(now = new Date()) {
+  const out = {}
+  for (const cc in ZONES) out[cc] = new Set(ZONES[cc].map((z) => offsetOf(z, now)))
+  return out
+}
 
 /**
  * geoip: { asnPath?, countryPath?, open? } — `open(path)` thay Reader.open (test dùng reader giả).
@@ -22,6 +40,7 @@ export function ipReputation({ geoip, cacheDir, lists, report }) {
   const readers = {} // asn / country → ReaderModel hiện hành; đổi tham chiếu, reader cũ để GC dọn
   const mtimes = {}
   let tor = null
+  let offsets = countryOffsets()
 
   // §2: file đổi (mtime) → mở reader mới rồi đổi tham chiếu. Thiếu file → cảnh báo một lần, không tín hiệu.
   async function refreshGeo() {
@@ -66,11 +85,14 @@ export function ipReputation({ geoip, cacheDir, lists, report }) {
   }
 
   const ready = Promise.all([refreshGeo(), refreshTor()])
-  setInterval(refreshGeo, HOUR).unref()
+  setInterval(() => { refreshGeo(); offsets = countryOffsets() }, HOUR).unref()
   setInterval(refreshTor, HOUR / 2).unref()
 
   return {
     ready, refreshGeo, refreshTor,
+
+    /** Tập offset (phút) của quốc gia, hoặc undefined. */
+    offsets: (country) => offsets[country],
 
     /** §2–3: `{ asn?, asnOrg?, country?, ids }`. Đồng bộ, không gọi mạng. */
     check(ip) {
