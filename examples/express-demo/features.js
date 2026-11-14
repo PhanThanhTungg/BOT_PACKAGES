@@ -1,0 +1,60 @@
+// mvp2/06 §3 — job mẫu của bên dùng: session không hoạt động 30 phút → đúng 1 bản ghi features (có lấy mẫu), đánh dấu featuresLoggedAt.
+import { appendFile, mkdir } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import { toFeatures } from '@tung/bot-server'
+
+export const IDLE_MS = 30 * 60_000
+const DAY = 864e5
+const key = (s) => s.siteId + '\n' + s.sessionId
+
+/**
+ * memoryStore không truy vấn được "session chưa ghi features" → tự giữ chỉ mục, ghi nhận qua onSessionChange (mọi session
+ * được chấm điểm đều qua đó ít nhất một lần). Store có truy vấn làm idle() / markLogged() bằng index (featuresLoggedAt, lastSeen).
+ */
+export function memorySessions(store) {
+  const known = new Map() // key → featuresLoggedAt (0 = chưa ghi)
+  return {
+    track(s) { if (!known.has(key(s))) known.set(key(s), 0) },
+    async idle(before) {
+      const out = []
+      for (const [k, at] of known) {
+        if (at) { if (at < before - DAY) known.delete(k); continue } // store đã hết TTL session
+        const [siteId, sessionId] = k.split('\n')
+        const s = await store.getSession(siteId, sessionId)
+        if (!s) known.delete(k)
+        else if (s.lastSeen < before) out.push(s)
+      }
+      return out
+    },
+    async markLogged(s, at) { known.set(key(s), at) },
+  }
+}
+
+/**
+ * Trả hàm chạy một lượt (gọi mỗi phút). Lấy mẫu 06 §3: type ≠ human hoặc keep(s) (có đơn / có nhãn) → 100%, human còn lại → humanRate.
+ * Session không được chọn vẫn đánh dấu featuresLoggedAt để không xét lại.
+ */
+export function featuresJob({ sessions, write, humanRate = 0.1, keep = async () => false, random = Math.random }) {
+  let running = false
+  return async (now = Date.now()) => {
+    if (running) return 0
+    running = true
+    let n = 0
+    try {
+      for (const s of await sessions.idle(now - IDLE_MS)) {
+        const sampleRate = s.type !== 'human' || (await keep(s)) ? 1 : humanRate
+        if (random() < sampleRate) { await write({ ...toFeatures(s), sampleRate }); n++ }
+        await sessions.markLogged(s, now)
+      }
+    } finally { running = false }
+    return n
+  }
+}
+
+/** "Collection" của demo: mỗi dòng một JSON. shortcut: file JSONL, không TTL 13 tháng / xoá GDPR — site thật dùng DB (examples/mongo-store). */
+export function jsonl(path) {
+  return async (rec) => {
+    await mkdir(dirname(path), { recursive: true })
+    await appendFile(path, JSON.stringify(rec) + '\n')
+  }
+}

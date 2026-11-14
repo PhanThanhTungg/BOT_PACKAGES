@@ -4,15 +4,19 @@ import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createBotServer, memoryStore } from '@tung/bot-server'
 import { expressHandlers } from '@tung/bot-server/express'
+import { featuresJob, jsonl, memorySessions } from './features.js'
 
 const PORT = Number(process.env.PORT ?? 3000)
 const SITE = 'demo'
 const ORIGINS = (process.env.ORIGINS ?? `http://localhost:${PORT}`).split(',')
 
+const store = memoryStore()
+const sessions = memorySessions(store)
+const DATA = new URL('data/', import.meta.url)
 const bot = createBotServer({
-  store: memoryStore(),
+  store,
   resolveSite: async (siteId) => (siteId === SITE ? { origins: ORIGINS } : null),
-  onSessionChange: (s, prev) => console.log('session', s.sessionId, prev, '→', s.type),
+  onSessionChange: (s, prev) => { sessions.track(s); console.log('session', s.sessionId, prev, '→', s.type) },
   onTrapHit: (hit) => console.log('trap', hit),
   onAuthAttack: (a) => console.log('auth attack', a),
   onNoScriptTraffic: (h) => console.log('noscript', h),
@@ -23,6 +27,9 @@ const bot = createBotServer({
   ...(process.env.POW_HUMAN && { challengeDifficulty: { human: Number(process.env.POW_HUMAN) } }),
 })
 const h = expressHandlers(bot)
+// mvp2/06 §3: mỗi phút ghi features của session đã nghỉ 30 phút → data/features.jsonl
+const logFeatures = featuresJob({ sessions, write: jsonl(fileURLToPath(new URL('features.jsonl', DATA))) })
+setInterval(() => logFeatures().catch((e) => console.error('features', e)), 60_000).unref()
 
 const app = express()
 app.post('/bd/e', h.collect)
