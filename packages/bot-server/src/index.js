@@ -51,7 +51,7 @@ const parse = (body) => {
 
 /** packages.md §5. */
 export function createBotServer(opts = {}) {
-  const { store, resolveSite, onSessionChange, onTrapHit, onRateLimit, onError, maxQueue = 10_000, maxBodyBytes = 8192, rateLimitPerIp = 600, geoip, cacheDir, lists, redis } = opts
+  const { store, resolveSite, onSessionChange, onTrapHit, onRateLimit, onAuthAttack, onError, maxQueue = 10_000, maxBodyBytes = 8192, rateLimitPerIp = 600, geoip, cacheDir, lists, redis } = opts
   if (!store || !resolveSite) throw new TypeError('createBotServer: cần `store` và `resolveSite`')
 
   const queue = []
@@ -155,6 +155,18 @@ export function createBotServer(opts = {}) {
   const count = async (rl, key) => (await rl.penalty(key)).consumedPoints
   // 00 §4 bước 2: tần suất theo route, chỉ đếm (ngưỡng theo route nên so ở ngoài)
   const apiPerSession = counter('api-s', 60), apiPerIp = counter('api-ip', 60)
+
+  // mvp2/05: bộ đếm kết quả login do site báo. Chỉ giữ sha256(siteId + key viết thường), TTL ≤ 15 phút, không ghi vào store.
+  const AUTH = { multiKeySession: 5, multiKeyIp: 20, keyTargeted: 5, routeAttempts: 100, routeFailRatio: 0.6, ...opts.authThresholds }
+  const afSession = shared.sets('af-s', { max: 100_000, ttl: 600_000 }) // session → key sai
+  const afIp = shared.sets('af-i', { max: 100_000, ttl: 600_000 }) // ip → key sai
+  const afKey = shared.sets('af-k', { max: 100_000, ttl: 900_000 }) // key → ip sai
+  const afRoute = counter('af-r', 900), afRouteFail = counter('af-rf', 900)
+  const attackNotified = shared.flags('af-attack', { max: 10_000, ttl: 900_000 }) // onAuthAttack 1 lần / route / 15 phút
+  const keyHash = (site, key) => sha256(site + String(key).toLowerCase())
+  const isAttack = (attempts, fails) => attempts >= AUTH.routeAttempts && fails / attempts >= AUTH.routeFailRatio
+  const reqCtx = new WeakMap() // req → { site, sid, ip, route }: middleware() ghi, reportOutcome() đọc
+  let warnedNoBot = false
 
   // Luật cấp session (02 C5) và tín hiệu của session mới (04 §4) → ghi thêm một delta không đổi pageviews / thời gian
   async function addSessionSignals(session, now, more = []) {
@@ -375,6 +387,36 @@ export function createBotServer(opts = {}) {
       return { token: p + '.' + mac(secrets[0], p), maxAge }
     },
 
+    /**
+     * mvp2/05: site báo kết quả login, gọi sau middleware(). Không throw, không chờ.
+     * key: định danh tài khoản — chỉ hash của nó vào bộ đếm có TTL.
+     */
+    reportOutcome(req, { ok, key } = {}) {
+      const c = req && reqCtx.get(req)
+      if (!c) {
+        // Có req.bot mà không có ngữ cảnh = request bị skip → bỏ qua lặng lẽ
+        if (!req?.bot && !warnedNoBot) { warnedNoBot = true; report(new Error('reportOutcome: không có req.bot — mount bot.middleware() trước route này')) }
+        return
+      }
+      ;(async () => {
+        const { site, sid, ip, route } = c
+        const rk = `${site}\n${route}`
+        const attempts = await count(afRoute, rk)
+        const fails = ok ? (await afRouteFail.get(rk))?.consumedPoints ?? 0 : await count(afRouteFail, rk)
+        if (isAttack(attempts, fails) && (await attackNotified.claim(rk))) {
+          try { await onAuthAttack?.({ siteId: site, route, attempts, failRatio: fails / attempts }) } catch (e) { report(e) }
+        }
+        if (ok || key == null || key === '') return
+        const kh = keyHash(site, key)
+        if (ip) await Promise.all([afIp.add(`${site}\n${ip}`, kh), afKey.add(`${site}\n${kh}`, ip)])
+        if (sid && (await afSession.add(`${site}\n${sid}`, kh)) >= AUTH.multiKeySession) {
+          const s = await store.getSession(site, sid)
+          const more = s && (await addSessionSignals(s, Date.now(), ['auth.multi-key-session']))
+          if (more) await classify(more)
+        }
+      })().catch(report)
+    },
+
     /** Không đọc / ghi store. Luật header chỉ chạy khi có `headers`. */
     async checkRequest({ siteId, ip, ua, headers, signals, method, url } = {}) {
       if (typeof ua != 'string') ua = typeof headers?.['user-agent'] == 'string' ? headers['user-agent'] : ''
@@ -388,7 +430,7 @@ export function createBotServer(opts = {}) {
      * 00 §4: middleware kiểu Express / Connect, luôn gắn `req.bot = { type, score, reasons, cleared }` rồi gọi next(). Không chặn.
      * siteId: chuỗi hoặc (req) => chuỗi. skip(req) → 'skipped'. apiRateLimit: { session, ip } | (req) => { session, ip } | null.
      */
-    middleware({ siteId, skip, apiRateLimit = opts.apiRateLimit } = {}) {
+    middleware({ siteId, skip, apiRateLimit = opts.apiRateLimit, authKey = opts.authKey } = {}) {
       if (!siteId) throw new TypeError('middleware: cần `siteId`')
       async function judge(req) {
         if (skip?.(req)) return { type: 'skipped', score: 0, reasons: [], cleared: false }
@@ -407,12 +449,20 @@ export function createBotServer(opts = {}) {
         if (!s) ids.push('api.no-session')
 
         // Bước 2: theo route (baseUrl + path, không query). shortcut: path có id (/items/123) đếm riêng từng id — gom theo req.route nếu cần
+        const route = (req.baseUrl ?? '') + (req.path ?? url.split('?')[0])
         const lim = typeof apiRateLimit == 'function' ? apiRateLimit(req) : apiRateLimit
         if (lim !== null) {
-          const route = (req.baseUrl ?? '') + (req.path ?? url.split('?')[0])
           if (s && (await count(apiPerSession, `${site}\n${s.sessionId}\n${route}`)) > (lim?.session ?? 120)) ids.push('api.burst-session')
           if (!ipOff && (await count(apiPerIp, `${site}\n${ip}\n${route}`)) > (lim?.ip ?? 600)) ids.push('api.burst-ip')
         }
+
+        // mvp2/05: từ kết quả login đã báo → có hiệu lực từ request kế tiếp. multi-key-session nằm sẵn trong session.
+        reqCtx.set(req, { site, sid: s?.sessionId, ip: ipOff ? null : ip, route })
+        if (!ipOff && (await afIp.size(`${site}\n${ip}`)) >= AUTH.multiKeyIp) ids.push('auth.multi-key-ip')
+        const key = authKey?.(req)
+        if (key != null && key !== '' && (await afKey.size(`${site}\n${keyHash(site, key)}`)) >= AUTH.keyTargeted) ids.push('auth.key-targeted')
+        const attempts = (await afRoute.get(`${site}\n${route}`))?.consumedPoints
+        if (attempts && isAttack(attempts, (await afRouteFail.get(`${site}\n${route}`))?.consumedPoints ?? 0)) ids.push('auth.route-attack')
 
         // Bước 5 (03 §3): X-Bot-Clearance, không có thì cookie _bdk. Không đổi type / score (trọng số 0).
         const token = headers['x-bot-clearance'] ?? cookieOf(headers, '_bdk')

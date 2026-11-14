@@ -28,6 +28,32 @@ export function sharedState({ redis, report }) {
     },
 
     /**
+     * Đếm phần tử khác nhau trong cửa sổ cố định ttl (ms) tính từ lần thêm đầu: async add(key, member) → số phần tử; size(key).
+     * Redis: SADD + EXPIRE NX + SCARD một pipeline. Luôn đếm cả trong RAM: Redis lỗi → dùng số của instance này.
+     */
+    sets(name, { max, ttl, cap = 1000 }) {
+      const c = new LRUCache({ max, ttl })
+      const add = (k, m) => {
+        let s = c.get(k)
+        if (!s) c.set(k, (s = new Set()))
+        if (s.size < cap) s.add(m) // ngưỡng đều nhỏ hơn cap nhiều; chặn một khoá phình RAM
+        return s.size
+      }
+      const size = (k) => c.get(k)?.size ?? 0
+      if (!redis) return { add: async (k, m) => add(k, m), size: async (k) => size(k) }
+      const key = (k) => `${PREFIX}${name}:${k}`
+      return {
+        add: async (k, m) => {
+          const n = add(k, m)
+          const r = await safe(name, () => redis.pipeline().sadd(key(k), m).expire(key(k), Math.ceil(ttl / 1000), 'NX').scard(key(k)).exec(), null)
+          const [err, v] = r?.[2] ?? [true]
+          return err ? n : Math.max(n, v)
+        },
+        size: async (k) => Math.max(size(k), (await safe(name, () => redis.scard(key(k)), 0)) ?? 0),
+      }
+    },
+
+    /**
      * Cờ có hạn: async get / set(key, value, ttlMs?) / delete / claim(key) (true đúng một lần trong ttl — chống dùng lại).
      * Redis: SET bd:<name>:<key> value PX ttl [NX]. claim khi Redis lỗi → giữ trong RAM của instance này.
      */

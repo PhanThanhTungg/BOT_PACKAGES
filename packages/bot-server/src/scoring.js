@@ -57,6 +57,11 @@ const TABLE = {
   'api.session-mismatch': [0, E],
   'challenge.passed': [0, E],
   'challenge.invalid': [0, E],
+  // mvp2/05 — multi-key-session ghi vào session; còn lại chỉ trong req.bot. key-targeted / route-attack nói về mục tiêu → 0
+  'auth.multi-key-session': [70, D],
+  'auth.multi-key-ip': [40, E],
+  'auth.key-targeted': [0, E],
+  'auth.route-attack': [0, E],
 }
 // Họ: các tín hiệu cùng một sự việc, chỉ tính cái nặng nhất. Id khác là họ riêng.
 const FAMILY = {

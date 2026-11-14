@@ -78,6 +78,24 @@ test('Redis thật: hạn mức và cờ dùng chung giữa 2 instance; tắt Re
   assert.ok(await pa.redeemChallenge(sol))
   assert.equal(await pb.redeemChallenge(sol), false)
 
+  // mvp2/05: key sai đếm chung — 3 IP vào A, 2 IP vào B cùng một tài khoản → B thấy auth.key-targeted; Redis chỉ có hash
+  const mw = (bot) => bot.middleware({ siteId: 'demo', authKey: (req) => req.body.email })
+  const [ma, mb] = [mw(a), mw(b)]
+  const req = (ip2) => ({ headers: { 'user-agent': UA }, ip: ip2, method: 'POST', path: '/login', body: { email: 'Victim@x.vn' } })
+  for (const [m, bot, i] of [[ma, a, 1], [ma, a, 2], [ma, a, 3], [mb, b, 4], [mb, b, 5]]) {
+    const r = req(`20.0.0.${i}`)
+    await m(r, {}, () => {})
+    bot.reportOutcome(r, { ok: false, key: r.body.email })
+  }
+  await new Promise((r) => setTimeout(r, 200))
+  const last = req('20.0.0.9')
+  await mb(last, {}, () => {})
+  assert.ok(last.bot.reasons.includes('auth.key-targeted'))
+  const keys = await redis.keys('bd:af-*')
+  assert.ok(keys.length && !keys.some((k) => /victim/i.test(k)))
+  const ttl = await redis.ttl(keys.find((k) => k.startsWith('bd:af-k:')))
+  assert.ok(ttl > 0 && ttl <= 900)
+
   redis.disconnect()
   const t0 = Date.now()
   const sid2 = randomUUID()

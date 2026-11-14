@@ -34,6 +34,38 @@ app.post('/api/login', (req, res) => {
 - Phía trình duyệt: `fetch('/api/…', { headers: bot.headers() })` (API khác origin phải cho phép `Access-Control-Allow-Headers: X-Bot-Session`); form POST thường thì bật cookie: `init({ cookie: true })` (script tag: `data-cookie`) ghi `_bds` (cookie phiên, `Path=/`, `SameSite=Lax`, `Secure`, theo consent như `localStorage`). Không có cookie thì login dạng form POST luôn ra `unknown`.
 - Người thật gọi API trong ~1–2 giây đầu sau khi tải trang (beacon chưa xử lý xong) cũng là `unknown` → chỉ challenge, đừng chặn.
 
+## Dò mật khẩu: `bot.reportOutcome()`
+
+Dò mật khẩu phân tán xoay hàng nghìn IP, mỗi IP / session vài request nên `api.burst-*` không thấy. Package không biết login đúng hay sai → site báo lại.
+
+```js
+createBotServer({ …, onAuthAttack: ({ siteId, route, attempts, failRatio }) => alert(…) })
+app.use('/api', express.json(), bot.middleware({ siteId: 'demo', authKey: (req) => req.body?.email }))  // authKey tuỳ chọn, cần body đã parse
+app.post('/api/login', async (req, res) => {
+  const { type, cleared, reasons } = req.bot
+  if (type === 'bot') return res.sendStatus(403)
+  const targeted = reasons.includes('auth.key-targeted') || reasons.includes('auth.route-attack')
+  // Đang bị dò: đòi clearance với mọi request vào route / tài khoản đó, kể cả human
+  if ((targeted || type === 'unknown' || type === 'suspicious') && !cleared) return res.status(401).json({ challenge: true })
+  const ok = await checkPassword(req.body.email, req.body.password)
+  bot.reportOutcome(req, { ok, key: req.body.email })  // không throw, không chờ
+  // …
+})
+```
+
+| reason | Khi | Trọng số |
+|---|---|---|
+| `auth.multi-key-session` | Session sai trên ≥ 5 tài khoản / 10 phút. Ghi vào session (chấm lại, thường thành `bot`) | 70, trực tiếp |
+| `auth.multi-key-ip` | IP sai trên ≥ 20 tài khoản / 10 phút. Chỉ `req.bot` | 40, môi trường (tối đa `suspicious`) |
+| `auth.key-targeted` | Tài khoản của request (cần `authKey`) bị sai từ ≥ 5 IP / 15 phút | 0 |
+| `auth.route-attack` | Route ≥ 100 lượt / 15 phút, sai ≥ 60%. `onAuthAttack` tối đa 1 lần / route / 15 phút | 0 |
+
+- `key-targeted` / `route-attack` trọng số 0 vì nói về **mục tiêu**: chủ tài khoản thật đăng nhập đúng lúc bị tấn công cũng dính → dùng để đòi `cleared`, đừng chặn.
+- Có hiệu lực từ request **kế tiếp** (tính từ kết quả đã báo). Ngưỡng ghi đè bằng `authThresholds: { multiKeySession, multiKeyIp, keyTargeted, routeAttempts, routeFailRatio }`.
+- Chỉ giữ `sha256(siteId + key viết thường)` trong bộ đếm có TTL ≤ 15 phút (RAM, hoặc `SADD` trên Redis); không ghi vào session / store.
+- Gọi `reportOutcome` khi chưa mount `middleware()` → bỏ qua, `onError` một lần. Request bị `skip` → bỏ qua.
+- Ngoài package: kiểm mật khẩu đã lộ bằng [HIBP Pwned Passwords](https://haveibeenpwned.com/API/v3#PwnedPasswords) (range API, k-anonymity, miễn phí).
+
 ## Thử thách proof-of-work + clearance
 
 ```js
