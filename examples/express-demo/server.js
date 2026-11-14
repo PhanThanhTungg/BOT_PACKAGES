@@ -117,4 +117,11 @@ app.get('/p/:n', (req, res) => {
 })
 app.use(express.static(fileURLToPath(new URL('public', import.meta.url))))
 
-app.listen(PORT, () => console.log(`express-demo: http://localhost:${PORT}`))
+const server = app.listen(PORT, () => console.log(`express-demo: http://localhost:${PORT}`))
+// mvp2/07 §4: SIGTERM → ngừng nhận kết nối, xử lý hết beacon đang chờ rồi mới thoát. memoryStore không có lô để flush (store gom lô: await store.close()).
+for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, async () => {
+  server.close()
+  await bot.close()
+  console.log('express-demo: đã xử lý hết hàng đợi, thoát')
+  process.exit(0)
+})
