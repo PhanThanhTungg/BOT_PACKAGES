@@ -1,0 +1,20 @@
+// mvp2/08 §4 — câu mô tả cho chủ website. Package chỉ trả id trong `reasons`; câu chữ do bên dùng giữ.
+export const REASONS = {
+  'ip.datacenter': 'Truy cập từ máy chủ thuê (cloud / VPS)',
+  'ip.tor': 'Truy cập qua mạng Tor',
+  'ip.asn-hopping': 'Đổi mạng liên tục trong một lượt truy cập (dấu hiệu proxy xoay vòng)',
+  'client.tz-mismatch': 'Giờ của thiết bị không khớp quốc gia của địa chỉ IP',
+  'client.tz-utc': 'Thiết bị để múi giờ UTC (thường gặp ở máy chủ)',
+  'form.honeypot': 'Điền vào ô ẩn mà người thật không nhìn thấy',
+  'form.fast-submit': 'Gửi form quá nhanh sau khi bắt đầu điền',
+  'form.untrusted-fill': 'Điền form bằng script, không có thao tác thật',
+  'api.burst-session': 'Gọi API dồn dập trong một lượt truy cập',
+  'api.burst-ip': 'Một địa chỉ IP gọi API dồn dập',
+  'auth.multi-key-session': 'Thử đăng nhập vào nhiều tài khoản khác nhau trong một lượt truy cập',
+  'auth.multi-key-ip': 'Một địa chỉ IP thử đăng nhập vào nhiều tài khoản',
+  'auth.key-targeted': 'Tài khoản này đang bị thử mật khẩu từ nhiều nơi',
+  'auth.route-attack': 'Trang đăng nhập đang bị dò mật khẩu hàng loạt',
+}
+
+/** id → câu mô tả; id chưa có câu thì giữ nguyên id. */
+export const describe = (ids) => ids.map((id) => ({ id, text: REASONS[id] ?? id }))

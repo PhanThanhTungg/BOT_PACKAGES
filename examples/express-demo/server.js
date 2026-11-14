@@ -6,6 +6,7 @@ import { createBotServer, memoryStore } from '@tung/bot-server'
 import { expressHandlers } from '@tung/bot-server/express'
 import { featuresJob, jsonl, memorySessions } from './features.js'
 import { autoLabel, labelStore, qaVisitors } from './labels.js'
+import { describe } from './reasons.js'
 
 const PORT = Number(process.env.PORT ?? 3000)
 const SITE = 'demo'
@@ -84,7 +85,8 @@ app.get('/api/search', (req, res) => {
 // Webhook giả lập (Stripe…): trong skip → req.bot.type = 'skipped'
 app.post('/api/webhook/payment', (req, res) => res.json({ bot: req.bot.type }))
 app.get('/api/verdict', async (req, res) => {
-  res.json(await bot.getVerdict({ siteId: SITE, sessionId: req.query.sid, visitorId: req.query.vid }))
+  const v = await bot.getVerdict({ siteId: SITE, sessionId: req.query.sid, visitorId: req.query.vid })
+  res.json(v && { ...v, reasons: describe(v.reasons) }) // mvp2/08 §4: câu mô tả cho chủ site
 })
 // mvp2/06 §1: nhãn synthetic (bot-matrix.js) và khai máy QA (/qa.html). Không có LABEL_TOKEN → tắt (404).
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
