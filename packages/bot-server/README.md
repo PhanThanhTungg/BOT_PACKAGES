@@ -42,21 +42,28 @@ Dòng đầu để bot tốt tuân thủ không vào bẫy. Dòng thứ hai là 
 
 **5. Kết quả:** `onTrapHit({ siteId, ip, ua, source, verified, verifiedBot })`, `source` ∈ `js` · `static` · `robots`. Bot tốt đã xác thực DNS có `verified: true` và không bị gắn cờ. Lưu lại để báo cáo crawler (số lượt, IP / UA hàng đầu). Session bấm link JS của chính nó có `honeypot.link`; session khác cùng IP + UA có `honeypot.ip-ua`.
 
-## Uy tín IP (GeoIP, Tor)
+## Uy tín IP (GeoIP, Tor, dải IP cloud)
 
 ```js
 createBotServer({
+  // bỏ trống → tự tải DB-IP Lite (xem dưới)
   geoip: { asnPath: '/var/lib/GeoIP/GeoLite2-ASN.mmdb', countryPath: '/var/lib/GeoIP/GeoLite2-Country.mmdb' },
-  cacheDir: '/var/cache/bot-server', // lưu bản Tor exit list tốt gần nhất, dùng khi khởi động lại
+  cacheDir: '/var/cache/bot-server', // lưu bản tốt gần nhất của mọi danh sách tải về, dùng khi khởi động lại
   // đổi sang mirror nội bộ; `false` = không gọi mạng, chỉ đọc cacheDir
-  lists: { tor: 'https://check.torproject.org/torbulkexitlist', botRanges: { gptbot: 'https://mirror.local/gptbot.json' } },
+  lists: {
+    tor: 'https://check.torproject.org/torbulkexitlist',
+    botRanges: { gptbot: 'https://mirror.local/gptbot.json' },
+    cloudRanges: { azure: 'https://mirror.local/ServiceTags_Public.json' },
+    geo: { asn: 'https://mirror.local/asn.mmdb', country: 'https://mirror.local/country.mmdb' },
+  },
 })
 ```
 
+- **Không truyền `geoip`** → tự tải [DB-IP Lite](https://db-ip.com/db/lite.php) ASN + Country (mmdb, CC BY 4.0, ~10 MB gzip) mỗi tháng vào `cacheDir` (không có `cacheDir` thì chỉ giữ trong RAM, tải lại mỗi lần khởi động). Dòng ghi nguồn _"IP Geolocation by DB-IP"_ là trách nhiệm của bên dùng. `lists: false` mà `cacheDir` không có `geo-asn.mmdb` / `geo-country.mmdb` → không có tín hiệu `ip.*` theo ASN và `client.tz-mismatch`.
 - **File `.mmdb` do bạn tự tải** (`geoipupdate` chạy cron với license key MaxMind của bạn); package không kèm file. Tài khoản MaxMind, cập nhật DB theo EULA và dòng ghi nguồn _"This product includes GeoLite2 data created by MaxMind, available from https://www.maxmind.com"_ là trách nhiệm của bên dùng. Cần chính xác hơn thì dùng GeoIP2 trả phí, cùng định dạng.
 - Mỗi giờ kiểm `mtime`: thay file là có hiệu lực, không cần khởi động lại. Tor list tải lại mỗi 30 phút.
 - Thiếu file / tải lỗi → `onError` cảnh báo, không có tín hiệu `ip.*`, mọi thứ khác vẫn chạy. `await bot.ready` nếu muốn chờ lượt nạp đầu.
-- Tín hiệu (nhóm môi trường, một mình tối đa `suspicious`): `ip.datacenter` (ASN trong [`data/hosting-asn.json`](data/hosting-asn.json)), `ip.tor`, `ip.asn-hopping` (≥ 3 ASN trong một session). Session có thêm `asn`, `asnOrg`, `country`, `asns` (tối đa 5).
+- Tín hiệu (nhóm môi trường, một mình tối đa `suspicious`): `ip.datacenter` (IP thuộc dải cloud công bố — AWS, GCP, Oracle, DigitalOcean, Linode, tải mỗi ngày — hoặc ASN trong [`data/hosting-asn.json`](data/hosting-asn.json)). Azure Service Tags không có URL cố định: tự tải bản JSON hằng tuần về mirror và truyền `lists.cloudRanges.azure`; `ip.tor`, `ip.asn-hopping` (≥ 3 ASN trong một session). Session có thêm `asn`, `asnOrg`, `country`, `asns` (tối đa 5).
 - **Dải IP bot công bố** (Google, Bing, Apple, OpenAI GPTBot / OAI-SearchBot / ChatGPT-User, Perplexity PerplexityBot / Perplexity-User) tải mỗi ngày, xét **trước** DNS: IP thuộc dải → `good-bot`, `verifiedBot` (vd. `gptbot`), không gọi DNS. AI crawler không có reverse DNS: ngoài dải → `ua.fake-good-bot`; chưa tải được dải → `verify.unknown`.
-- Môi trường chặn egress: `lists: false` và tự đặt file vào `cacheDir`, mỗi dòng một mục: `tor-exit.txt` (IP), `bot-ranges-<bot>.txt` (CIDR; `<bot>` ∈ `googlebot`, `bingbot`, `applebot`, `gptbot`, `oai-searchbot`, `chatgpt-user`, `perplexitybot`, `perplexity-user`).
+- Môi trường chặn egress: `lists: false` và tự đặt file vào `cacheDir`, mỗi dòng một mục: `tor-exit.txt` (IP), `bot-ranges-<bot>.txt` (CIDR; `<bot>` ∈ `googlebot`, `bingbot`, `applebot`, `gptbot`, `oai-searchbot`, `chatgpt-user`, `perplexitybot`, `perplexity-user`), `cloud-ranges-<tên>.txt` (CIDR; `aws`, `gcp`, `oracle`, `digitalocean`, `linode`), `geo-asn.mmdb` / `geo-country.mmdb`.
 - Múi giờ (beacon `load` của `bot-client` gửi `tz`, `tzo`): `client.tz-utc` (máy desktop để UTC) hoặc `client.tz-mismatch` (offset hiện tại không thuộc quốc gia của IP; so offset chứ không so tên zone). Chỉ tính một trong hai; có `ip.tor` thì không tính. [`data/country-zones.json`](data/country-zones.json) sinh lại bằng `node scripts/build-country-zones.js [zone.tab]` khi nâng Node / tzdata.

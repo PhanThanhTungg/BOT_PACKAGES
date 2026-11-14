@@ -1,5 +1,7 @@
-// mvp2/01 §1–5 — GeoIP (ASN, quốc gia), ASN hosting, Tor exit list, dải IP bot công bố. Tra cứu trong RAM; thiếu dữ liệu → không tín hiệu (fail open).
+// mvp2/01 §1–5 — GeoIP (ASN, quốc gia), ASN hosting, dải IP cloud, Tor exit list, dải IP bot công bố.
+// Tra cứu trong RAM; thiếu dữ liệu → không tín hiệu (fail open).
 import { createRequire } from 'node:module'
+import { gunzipSync } from 'node:zlib'
 import { BlockList, isIP } from 'node:net'
 import { join } from 'node:path'
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
@@ -21,6 +23,18 @@ const BOT_RANGES = {
   perplexitybot: ['https://www.perplexity.ai/perplexitybot.json'],
   'perplexity-user': ['https://www.perplexity.ai/perplexity-user.json'],
 }
+// §1: dải IP cloud công bố, kiểm URL 14/11/2026. Azure Service Tags không có URL cố định (tên file đổi mỗi tuần,
+// trang tải không gọi được tự động) → không mặc định; bên dùng tự đưa bản mirror qua lists.cloudRanges.azure.
+const CLOUD_RANGES = {
+  aws: 'https://ip-ranges.amazonaws.com/ip-ranges.json',
+  gcp: 'https://www.gstatic.com/ipranges/cloud.json',
+  oracle: 'https://docs.oracle.com/en-us/iaas/tools/public_ip_ranges.json',
+  digitalocean: 'https://digitalocean.com/geo/google.csv',
+  linode: 'https://geoip.linode.com/',
+}
+// §1: DB-IP Lite (CC BY 4.0, cùng định dạng mmdb — databaseType "DBIP-ASN-Lite (compat=GeoLite2-ASN)", kiểm 14/11/2026).
+// Tên file theo tháng; đầu tháng chưa phát hành (404) thì lấy tháng trước.
+const dbipUrl = (kind, d) => `https://download.db-ip.com/free/dbip-${kind}-lite-${d.toISOString().slice(0, 7)}.mmdb.gz`
 const require = createRequire(import.meta.url)
 const HOSTING = new Set(require('../data/hosting-asn.json').map((x) => x.asn))
 const ZONES = require('../data/country-zones.json')
@@ -32,6 +46,9 @@ const ips = (text) => lines(text).filter((s) => isIP(s))
 const ipSet = (items) => (items.length ? new Set(items.filter((s) => isIP(s))) : null)
 // {"prefixes":[{"ipv4Prefix":"1.2.3.0/24"},{"ipv6Prefix":"…"}]} → ["1.2.3.0/24", …]
 const prefixes = (text) => JSON.parse(text).prefixes.map((p) => p.ipv4Prefix ?? p.ipv6Prefix)
+// Mọi chuỗi dạng CIDR trong file (JSON AWS / GCP / Oracle / Azure, CSV geofeed DigitalOcean / Linode); blockList lọc chuỗi sai
+const cidrs = (text) => [...new Set(text.match(/[0-9a-f:.]+\/\d{1,3}/gi) ?? [])]
+const family = (ip) => (ip.includes(':') ? 'ipv6' : 'ipv4')
 const blockList = (items) => {
   const b = new BlockList()
   let n = 0
@@ -61,10 +78,11 @@ export function countryOffsets(now = new Date()) {
 }
 
 /**
- * geoip: { asnPath?, countryPath?, open? } — `open(path)` thay Reader.open (test dùng reader giả).
- * lists: { tor?, botRanges?: { [bot]: url | url[] } } | false — false: không gọi mạng, chỉ đọc file trong cacheDir.
+ * geoip: { asnPath?, countryPath?, open? } — `open(path)` thay Reader.open (test dùng reader giả). Không truyền → DB-IP Lite.
+ * lists: { tor?, botRanges?, cloudRanges?: { [name]: url | url[] }, geo?: { asn?, country? } }
+ *   | false — false: không gọi mạng, chỉ đọc file trong cacheDir. `openBuffer` thay Reader.openBuffer (test).
  */
-export function ipReputation({ geoip, cacheDir, lists, report }) {
+export function ipReputation({ geoip, cacheDir, lists, report, openBuffer = Reader.openBuffer }) {
   const open = geoip?.open ?? Reader.open
   const readers = {} // asn / country → ReaderModel hiện hành; đổi tham chiếu, reader cũ để GC dọn
   const mtimes = {}
@@ -86,6 +104,47 @@ export function ipReputation({ geoip, cacheDir, lists, report }) {
       }
     }
   }
+
+  // §1: không truyền geoip → DB-IP Lite. Bản trong cacheDir đổi mtime (lists: false — bên dùng tự cập nhật) → mở lại;
+  // tải khi chưa có bản của tháng này. shortcut: bản tháng trước tải lúc đầu tháng được tính là của tháng này
+  // (mtime file) nên khởi động lại không thử tải lại tới tháng sau — đổi sang lưu tháng nguồn nếu DB-IP phát hành trễ nhiều.
+  const months = {}
+  async function refreshDbip() {
+    const now = new Date(), month = now.toISOString().slice(0, 7)
+    for (const kind of ['asn', 'country']) {
+      const path = cacheDir && join(cacheDir, `geo-${kind}.mmdb`)
+      try {
+        const m = path && (await stat(path).catch(() => null))?.mtime
+        if (m && +m !== mtimes[kind]) {
+          readers[kind] = openBuffer(await readFile(path))
+          mtimes[kind] = +m
+          months[kind] = m.toISOString().slice(0, 7)
+        }
+        if (lists === false || months[kind] === month) continue
+        const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
+        const urls = lists?.geo ? [lists.geo[kind]].filter(Boolean) : [[dbipUrl(kind, now), month], [dbipUrl(kind, prev), prev.toISOString().slice(0, 7)]]
+        let buf, from
+        for (const u of urls) {
+          const [url, mon] = [u].flat()
+          const res = await fetch(url, { signal: AbortSignal.timeout(120_000) })
+          if (res.ok) { buf = Buffer.from(await res.arrayBuffer()); from = mon ?? month; break }
+        }
+        if (!buf) throw new Error('không tải được')
+        if (buf[0] === 0x1f && buf[1] === 0x8b) buf = gunzipSync(buf)
+        readers[kind] = openBuffer(buf) // file hỏng → ném lỗi, giữ reader cũ
+        months[kind] = from
+        if (path) {
+          await mkdir(cacheDir, { recursive: true })
+          await writeFile(path + '.tmp', buf)
+          await rename(path + '.tmp', path)
+          mtimes[kind] = +(await stat(path)).mtime
+        }
+      } catch (e) {
+        report(new Error(`bot-server: DB-IP Lite ${kind} lỗi (${e.message}) — ${readers[kind] ? 'dùng bản cũ' : 'chưa có tín hiệu ip.* theo ASN / quốc gia'}`))
+      }
+    }
+  }
+  const refreshGeoAll = geoip ? refreshGeo : refreshDbip
 
   // Danh sách tải định kỳ (§1, §5): đọc bản trong cacheDir khi chưa có bản nào (lists: false → đọc lại mỗi lượt, file do
   // bên dùng tự cập nhật), rồi tải về nếu được phép; lưu bản tốt gần nhất, mỗi dòng một mục. Lỗi → giữ bản đang có.
@@ -120,11 +179,17 @@ export function ipReputation({ geoip, cacheDir, lists, report }) {
   const ranges = {}
   for (const [bot, urls] of Object.entries({ ...BOT_RANGES, ...lists?.botRanges })) ranges[bot] = remoteList(`bot-ranges-${bot}.txt`, [urls].flat(), prefixes, blockList, DAY)
 
-  const ready = Promise.all([refreshGeo(), tor.refresh(), ...Object.values(ranges).map((l) => l.refresh())])
+  // shortcut: BlockList quét tuyến tính — ~20 nghìn dải cloud ≈ 0,12 ms / IP không thuộc dải; đổi sang tìm nhị phân trên khoảng nếu p95 sát 20 ms
+  const cloud = Object.entries({ ...CLOUD_RANGES, ...lists?.cloudRanges }).map(([name, urls]) => remoteList(`cloud-ranges-${name}.txt`, [urls].flat(), cidrs, blockList, DAY))
+
+  const all = [tor, ...Object.values(ranges), ...cloud]
+  const ready = Promise.all([refreshGeoAll(), ...all.map((l) => l.refresh())])
   setInterval(() => { refreshGeo(); offsets = countryOffsets() }, HOUR).unref()
+  if (!geoip) setInterval(refreshDbip, DAY).unref()
 
   return {
-    ready, refreshGeo, refreshTor: tor.refresh,
+    ready, refreshGeo: refreshGeoAll, refreshTor: tor.refresh,
+
 
     /** §5: BlockList dải IP đã tải của bot, hoặc undefined (chưa tải được). */
     ranges: (bot) => ranges[bot]?.value ?? undefined,
@@ -139,7 +204,7 @@ export function ipReputation({ geoip, cacheDir, lists, report }) {
       const a = readers.asn && safe(() => readers.asn.asn(ip))
       const c = readers.country && safe(() => readers.country.country(ip))
       const asn = a?.autonomousSystemNumber
-      if (HOSTING.has(asn)) ids.push('ip.datacenter')
+      if (HOSTING.has(asn) || (isIP(ip) && cloud.some((l) => l.value?.check(ip, family(ip))))) ids.push('ip.datacenter')
       if (tor.value?.has(ip)) ids.push('ip.tor')
       return { asn, asnOrg: a?.autonomousSystemOrganization, country: c?.country?.isoCode, ids }
     },
