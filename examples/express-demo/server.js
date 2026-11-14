@@ -14,6 +14,7 @@ const bot = createBotServer({
   resolveSite: async (siteId) => (siteId === SITE ? { origins: ORIGINS } : null),
   onSessionChange: (s, prev) => console.log('session', s.sessionId, prev, '→', s.type),
   onTrapHit: (hit) => console.log('trap', hit),
+  onAuthAttack: (a) => console.log('auth attack', a),
   onError: (err) => console.error('bot', err),
   // mvp2/03: nhiều instance phải dùng chung khoá; mảng để xoay khoá (phần tử đầu ký)
   clearanceSecret: process.env.CLEARANCE_SECRET ?? randomBytes(32).toString('hex'),
@@ -30,22 +31,30 @@ app.get('/bd/c', h.challenge)
 app.post('/bd/c', h.challenge)
 
 // mvp2/00 §4: middleware chỉ gắn nhãn req.bot. Chỉ mount lên route do trình duyệt gọi; webhook / app mobile → skip.
-app.use('/api', bot.middleware({
+// Body parse trước middleware để authKey đọc được email (auth.key-targeted)
+app.use('/api', express.urlencoded({ extended: false }), bot.middleware({
   siteId: SITE,
+  authKey: (req) => (req.path === '/login' ? req.body?.email : undefined),
   skip: (req) => req.path.startsWith('/webhook/'),
   // Siết login (10 lượt / phút / session); autocomplete để mặc định 120 / 600
   apiRateLimit: (req) => (req.path === '/login' ? { session: 10, ip: 100 } : undefined),
 }))
-// Gợi ý bảng 00 §4: bot → 403; unknown / suspicious chưa cleared → 401 { challenge: true }; còn lại cho qua
+// Gợi ý bảng 00 §4: bot → 403; unknown / suspicious chưa cleared → 401 { challenge: true }; còn lại cho qua.
+// Route / tài khoản đang bị dò (mvp2/05) → đòi cleared cả với human.
 const guard = (req, res, next) => {
   const { type, cleared, reasons } = req.bot
   console.log('api', req.method, req.originalUrl, type, reasons.join(' '))
   if (type === 'bot') return res.status(403).json({ error: 'forbidden' })
-  if ((type === 'unknown' || type === 'suspicious') && !cleared) return res.status(401).json({ challenge: true })
+  const targeted = reasons.includes('auth.key-targeted') || reasons.includes('auth.route-attack')
+  if ((targeted || type === 'unknown' || type === 'suspicious') && !cleared) return res.status(401).json({ challenge: true })
   next()
 }
-app.post('/api/login', express.urlencoded({ extended: false }), guard, (req, res) => {
-  res.send(`Xin chào ${String(req.body?.email ?? '').replace(/[<>&"]/g, '')} — req.bot.type = ${req.bot.type}`)
+// Mật khẩu đúng của demo: "demo". Báo kết quả để đếm dò mật khẩu (auth.multi-key-*, auth.route-attack)
+app.post('/api/login', guard, (req, res) => {
+  const email = String(req.body?.email ?? '')
+  const ok = req.body?.password === 'demo'
+  bot.reportOutcome(req, { ok, key: email })
+  res.status(ok ? 200 : 401).send(`${ok ? 'Xin chào' : 'Sai mật khẩu'} ${email.replace(/[<>&"]/g, '')} — req.bot.type = ${req.bot.type}`)
 })
 app.get('/api/search', (req, res) => {
   const q = String(req.query.q ?? '').toLowerCase()

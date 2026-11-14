@@ -8,6 +8,7 @@
 </head>
 <body>
   <h1>Đăng nhập</h1>
+  <p>Mật khẩu đúng: <code>demo</code>. Sai trên ≥ 5 email trong 10 phút → session thành <code>bot</code>.</p>
   <!-- Không JS: form POST thường, session đi theo cookie _bds. Có JS: fetch + bot.headers(), 401 { challenge } → bot.challenge() rồi gửi lại -->
   <form id="login" method="post" action="/api/login">
     <label>Email <input name="email" type="email" autocomplete="username" required></label>
@@ -23,7 +24,7 @@
       e.preventDefault()
       const send = () => fetch('/api/login', { method: 'POST', headers: bot.headers(), body: new URLSearchParams(new FormData(login)) })
       let res = await send()
-      if (res.status === 401 && (await res.clone().json()).challenge) {
+      if (res.status === 401 && (await res.clone().json().catch(() => ({}))).challenge) {
         const t = performance.now()
         const ok = await bot.challenge()
         console.log('challenge', ok, Math.round(performance.now() - t), 'ms')
