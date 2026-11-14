@@ -9,6 +9,10 @@ const REDIS_URL = process.env.REDIS_URL
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 const beacon = (sid) => JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: sid, sessionId: sid, pageviewId: randomUUID() })
 const flush = async () => { for (let i = 0; i < 20; i++) await tick() }
+// Beacon đi qua Redis thật (vài round-trip) → chờ tới khi session được ghi, tối đa 2 giây
+const waitSession = async (store, sid) => {
+  for (let i = 0; i < 100; i++) { const s = await store.getSession('demo', sid); if (s) return s; await new Promise((r) => setTimeout(r, 20)) }
+}
 const make = (o) => createBotServer({ lists: false, resolveSite: async () => ({ origins: [] }), ...o })
 
 // Client kiểu ioredis đã mất kết nối mà còn offline queue: mọi lệnh treo mãi
@@ -59,8 +63,7 @@ test('Redis thật: hạn mức và cờ dùng chung giữa 2 instance; tắt Re
   await a.trapHit({ siteId: 'demo', ip: '9.9.9.9', ua: UA, token: 's' })
   const sid = randomUUID()
   await b.collect({ body: beacon(sid), headers: { 'user-agent': UA }, ip: '9.9.9.9' })
-  await flush()
-  assert.equal((await store.getSession('demo', sid)).signals['honeypot.ip-ua'], 1)
+  assert.equal((await waitSession(store, sid)).signals['honeypot.ip-ua'], 1)
 
   // Cờ rate.ip-flood ghi ở instance bị vượt, instance kia đọc được
   assert.equal(await redis.exists(`bd:flood:${ip}\n` + (await import('node:crypto')).hash('sha1', UA, 'base64')), 1)
@@ -69,7 +72,6 @@ test('Redis thật: hạn mức và cờ dùng chung giữa 2 instance; tắt Re
   const t0 = Date.now()
   const sid2 = randomUUID()
   await a.collect({ body: beacon(sid2), headers: { 'user-agent': UA }, ip: '10.0.0.1' })
-  await flush()
   assert.ok(Date.now() - t0 < 1000)
-  assert.equal((await store.getSession('demo', sid2))?.pageviews, 1)
+  assert.equal((await waitSession(store, sid2))?.pageviews, 1)
 })
