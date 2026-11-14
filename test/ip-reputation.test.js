@@ -179,3 +179,25 @@ test('chấm điểm (01 §Test case): ip.* là nhóm môi trường', () => {
   assert.equal(v(['ip.datacenter', 'ip.tor', 'ip.asn-hopping', 'header.no-accept-language']).type, 'suspicious')
   assert.equal(score({ signals: { 'ip.datacenter': 1 }, verifiedBot: 'googlebot' }).type, 'good-bot')
 })
+
+test('getVerdict({ ua, ip }): session chỉ dùng được khi cùng UA và ASN đã đi qua (02 §1)', async () => {
+  const { bot, send } = await server()
+  await send('14.0.0.1') // VNPT
+  await send('14.0.0.2') // cùng session chuyển sang 4G Viettel
+  const q = (o) => bot.getVerdict({ siteId: 'demo', sessionId: SID, ...o })
+  assert.ok(await q({ ua: 'UA', ip: '14.0.0.1' }))
+  assert.ok(await q({ ua: 'UA', ip: '14.0.0.2' }))
+  assert.equal(await q({ ua: 'curl/8.0', ip: '14.0.0.1' }), null) // X-Bot-Session của trình duyệt thật gửi từ UA khác
+  assert.equal(await q({ ua: 'UA', ip: '3.0.0.1' }), null) // cùng UA, khác ASN
+  assert.ok(await q({ ua: 'UA', ip: '9.9.9.9' })) // IP không có trong DB → chỉ xét UA
+  assert.ok(await q({})) // không truyền → như cũ
+  assert.equal(await bot.getVerdict({ siteId: 'demo', visitorId: VID, ua: 'UA', ip: '3.0.0.1' }), null)
+})
+
+test('getVerdict({ ua, ip }) không có GeoIP → chỉ xét UA', async () => {
+  const bot = createBotServer({ store: memoryStore(), lists: false, resolveSite: async () => ({ origins: [] }) })
+  await bot.collect({ body: beacon(), headers: { 'user-agent': 'UA' }, ip: '14.0.0.1' })
+  await flush()
+  assert.ok(await bot.getVerdict({ siteId: 'demo', sessionId: SID, ua: 'UA', ip: '3.0.0.1' }))
+  assert.equal(await bot.getVerdict({ siteId: 'demo', sessionId: SID, ua: 'Other', ip: '14.0.0.1' }), null)
+})

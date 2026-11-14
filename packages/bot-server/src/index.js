@@ -106,6 +106,13 @@ export function createBotServer(opts = {}) {
   const rep = ipReputation({ geoip, cacheDir, lists, report })
   // IP không đáng tin (`trust proxy` sai) → không tra uy tín IP
   const ipInfo = (ip, byIp) => (byIp ? rep.check(ip) : { ids: [] })
+  // mvp2/02 §1: session chỉ dùng được với đúng UA tạo ra nó và một ASN nó đã đi qua. Thiếu GeoIP / ASN → chỉ xét UA.
+  // So tập asns chứ không chỉ ASN lúc tạo: Wi-Fi ↔ 4G giữa chừng (cả hai đều đã gửi beacon) vẫn dùng được.
+  const usable = (s, ua, ip) => {
+    if (ua !== undefined && s.ua !== ua) return false
+    const asn = ip === undefined ? null : ipInfo(normIp(ip), !ipOff).asn
+    return asn == null || !s.asns?.length || s.asns.includes(asn)
+  }
 
   const toCounts = (ids) => Object.fromEntries(ids.map((id) => [id, 1]))
   const signalsOf = serverSignals()
@@ -275,12 +282,15 @@ export function createBotServer(opts = {}) {
       }
     },
 
-    /** Có thể nâng nhãn: `behavior.no-leave` phụ thuộc thời gian nên xét lại ở đây (06 §Tổng hợp điểm). */
-    async getVerdict({ siteId, sessionId, visitorId }) {
+    /**
+     * Có thể nâng nhãn: `behavior.no-leave` phụ thuộc thời gian nên xét lại ở đây (06 §Tổng hợp điểm).
+     * Truyền `ua` / `ip` của request đang dùng session → lệch UA / ASN thì coi như không có session (null).
+     */
+    async getVerdict({ siteId, sessionId, visitorId, ua, ip }) {
       let s = sessionId
         ? await store.getSession(siteId, sessionId)
         : await store.findLatestByVisitor(siteId, visitorId, Date.now() - DAY)
-      if (!s || s.typeRank < 0) return null
+      if (!s || s.typeRank < 0 || !usable(s, ua, ip)) return null
       const more = await addSessionSignals(s, Date.now())
       if (more) s = await classify(more)
       return { type: s.type, score: s.score, reasons: Object.keys(s.signals) }
