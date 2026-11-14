@@ -6,7 +6,7 @@ Mỗi session có một nhãn, chỉ nâng không hạ: `human` < `suspicious` <
 
 - `bot` cần `score ≥ 70`, tín hiệu **trực tiếp** ≥ 40 và đến từ ≥ 2 họ khác nhau, hoặc một tín hiệu trực tiếp ≥ 70. Tín hiệu môi trường (DevTools, máy ảo, IP dùng chung…) chỉ góp điểm, một mình không bao giờ ra `bot`.
 - `weights: { [id]: số }` ghi đè trọng số (0 = tắt, vẫn nằm trong `reasons`). `thresholds` mặc định `{ bot: 70, suspicious: 40, direct: 40, directFamilies: 2 }`, ghi đè từng khoá.
-- Bảng trọng số, nhóm, họ: [requirements/mvp1/06-scoring.md](../../requirements/mvp1/06-scoring.md).
+- Bảng trọng số, nhóm, họ: [requirements/mvp1/06-scoring.md](../../requirements/mvp1/06-scoring.md) + [requirements/mvp2/08-scoring.md](../../requirements/mvp2/08-scoring.md) §1. Tín hiệu mạng (`ip.*`, `client.tz-*`) và mọi bộ đếm theo IP là môi trường: người dùng VPN / Tor / VDI tối đa `suspicious`.
 - Session gắn với trình duyệt tạo ra nó: beacon mang `sessionId` đã có nhưng UA khác bị bỏ (`stats.sessionMismatch`). Khi hỏi nhãn cho một request, truyền `getVerdict({ siteId, sessionId, ua, ip })`: UA khác, hoặc ASN (khi có GeoIP) chưa từng gặp trong session → `null`, như không có session.
 
 ### Tín hiệu của bạn: `extraSignals` + `addSignals()`
