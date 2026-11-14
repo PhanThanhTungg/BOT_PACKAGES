@@ -20,6 +20,9 @@ export function init(opts = {}) {
 
     const doc = document
     const bot = self.__bd = { sessionId: id('sessionStorage', 's'), visitorId: ok ? id('localStorage', 'v') : uuid() }
+    // mvp2/00 §4: site gắn vào fetch tới API của mình; cookie cho form POST / điều hướng (cùng consent với localStorage)
+    bot.headers = () => ({ 'X-Bot-Session': bot.sessionId })
+    if (opts.cookie && ok) document.cookie = `_bds=${bot.sessionId}; Path=/; SameSite=Lax; Secure`
     const b = behavior()
     const env = cheap()
     // Page view hiện tại. Chưa có pageviewId = trang chưa từng hiện (prerender / tab nền) → không beacon nào

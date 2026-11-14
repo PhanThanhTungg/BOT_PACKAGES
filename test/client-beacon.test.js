@@ -92,3 +92,20 @@ test('SPA đổi route trước lúc rảnh → tín hiệu nặng vẫn đi the
   g.location.pathname = '/c'; fire(g.navigation, 'currententrychange')
   assert.ok('cdp' in sent.at(-1).signals)
 })
+
+test('bot.headers() → X-Bot-Session; cookie _bds chỉ khi init({ cookie: true }) và có consent', () => {
+  const cookies = []
+  Object.defineProperty(doc, 'cookie', { configurable: true, set: (v) => cookies.push(v), get: () => '' })
+  const bot = init({ ...opts, cookie: true })
+  assert.deepEqual(bot.headers(), { 'X-Bot-Session': bot.sessionId })
+  assert.deepEqual(cookies, [`_bds=${bot.sessionId}; Path=/; SameSite=Lax; Secure`])
+})
+
+test('cookie: mặc định tắt; consent từ chối → không ghi', () => {
+  const cookies = []
+  Object.defineProperty(doc, 'cookie', { configurable: true, set: (v) => cookies.push(v), get: () => '' })
+  init(opts)
+  g.__bd = undefined
+  init({ ...opts, cookie: true, consent: () => false })
+  assert.deepEqual(cookies, [])
+})
