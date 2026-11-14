@@ -1,9 +1,27 @@
 import { build } from 'esbuild'
 import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { gzipSync } from 'node:zlib'
 
 const LIMIT = 10 * 1024 // 00 §7: ≤ 10 KB gzip
-const common = { bundle: true, minify: true, target: 'es2020', sourcemap: false, logLevel: 'warning' }
+// mvp2/02 §3: S('…') → XOR với khoá theo phiên bản + base64. shortcut: khoá nằm ngay trong bundle — chỉ chặn mức grep,
+// trình duyệt không giữ được bí mật nào (BotD đã công khai danh sách này); đổi khoá mỗi phiên bản.
+const KEY = 'bd' + JSON.parse(readFileSync('package.json', 'utf8')).version
+const encode = (s) => Buffer.from([...Buffer.from(s)].map((b, i) => b ^ KEY.charCodeAt(i % KEY.length))).toString('base64')
+const strings = {
+  name: 'strings',
+  setup(b) {
+    b.onLoad({ filter: /[\\/]src[\\/]s\.js$/ }, () => ({
+      loader: 'js',
+      contents: `const K=${JSON.stringify(KEY)};export const S=(b)=>[...atob(b)].map((c,i)=>String.fromCharCode(c.charCodeAt(0)^K.charCodeAt(i%K.length))).join('')`,
+    }))
+    b.onLoad({ filter: /[\\/]src[\\/][^\\/]+\.js$/ }, async (a) => ({
+      loader: 'js',
+      contents: (await readFile(a.path, 'utf8')).replace(/\bS\('([^'\\]*)'\)/g, (_, s) => `S('${encode(s)}')`),
+    }))
+  },
+}
+const common = { bundle: true, minify: true, target: 'es2020', sourcemap: false, logLevel: 'warning', plugins: [strings] }
 
 await build({ ...common, entryPoints: ['src/index.js'], format: 'esm', outfile: 'dist/bot-client.mjs' })
 await build({ ...common, entryPoints: ['src/iife.js'], format: 'iife', outfile: 'dist/bot-client.js' })

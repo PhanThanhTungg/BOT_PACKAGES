@@ -1,7 +1,11 @@
 // 02 — C1, C2, C3, C3d. Chỉ thu giá trị thô; server quy ra tín hiệu. Tự viết, BotD chỉ làm tham chiếu (02 §BotD).
 
-const GLOBALS = ['__playwright__binding__', '__pwInitScripts', '_phantom', 'callPhantom', '__nightmare', 'domAutomation', '__selenium_unwrapped', '__webdriver_evaluate']
-const API = ['webdriver', 'plugins', 'mimeTypes', 'languages', 'hardwareConcurrency', 'deviceMemory']
+import { S } from './s.js'
+
+const GLOBALS = [S('__playwright__binding__'), S('__pwInitScripts'), S('_phantom'), S('callPhantom'), S('__nightmare'), S('domAutomation'), S('__selenium_unwrapped'), S('__webdriver_evaluate')]
+const WD = S('webdriver')
+const CDC = new RegExp('^\\$?' + S('cdc_'))
+const API = [WD, 'plugins', 'mimeTypes', 'languages', 'hardwareConcurrency', 'deviceMemory']
 const RENDER = [['HTMLCanvasElement', 'toDataURL'], ['CanvasRenderingContext2D', 'getImageData'], ['WebGLRenderingContext', 'getParameter'], ['AudioBuffer', 'getChannelData']]
 const NATIVE = /^function [^(]*\(\) \{\s*\[native code\]\s*\}$/
 
@@ -11,9 +15,9 @@ const t = async (f) => { try { return await f() } catch {} }
 export function cheap() {
   const w = window, d = document, n = navigator, u = n.userAgentData
   const globals = GLOBALS.filter((k) => k in w || k in d)
-  for (const k of [...Object.getOwnPropertyNames(w), ...Object.getOwnPropertyNames(d)]) if (/^\$?cdc_/.test(k)) globals.push(k)
+  for (const k of [...Object.getOwnPropertyNames(w), ...Object.getOwnPropertyNames(d)]) if (CDC.test(k)) globals.push(k)
   return {
-    webdriver: n.webdriver === true,
+    [WD]: n[WD] === true, // khoá payload vẫn là `webdriver` (server không cần keymap)
     globals,
     ua: n.userAgent,
     platform: n.platform,
