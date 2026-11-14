@@ -105,7 +105,7 @@ export function createBotServer(opts = {}) {
 
   const rep = ipReputation({ geoip, cacheDir, lists, report })
   // IP không đáng tin (`trust proxy` sai) → không tra uy tín IP
-  const signalsOf = serverSignals({ ranges: rep.ranges })
+  const signalsOf = serverSignals({ ranges: rep.ranges, agentKeys: rep.agentKeys })
   const ipInfo = (ip, byIp) => (byIp ? rep.check(ip) : { ids: [] })
   // mvp2/02 §1: session chỉ dùng được với đúng UA tạo ra nó và một ASN nó đã đi qua. Thiếu GeoIP / ASN → chỉ xét UA.
   // So tập asns chứ không chỉ ASN lúc tạo: Wi-Fi ↔ 4G giữa chừng (cả hai đều đã gửi beacon) vẫn dùng được.
@@ -139,13 +139,13 @@ export function createBotServer(opts = {}) {
     return next
   }
 
-  async function processBeacon({ beacon, headers, ip, ipUa, byIp, mismatch, extra }) {
+  async function processBeacon({ beacon, headers, ip, ipUa, byIp, mismatch, extra, url }) {
     const now = Date.now()
     const raw = beacon.signals ?? {}
     const { siteId, sessionId, type } = beacon
     const ua = typeof headers['user-agent'] == 'string' ? headers['user-agent'] : ''
     // Origin lạ không được dùng để né luật "thiếu Sec-Fetch / Client Hints" của trang HTTP
-    const server = await signalsOf({ ip, ua, headers: mismatch ? { ...headers, origin: undefined } : headers, verifyIp: byIp })
+    const server = await signalsOf({ ip, ua, headers: mismatch ? { ...headers, origin: undefined } : headers, verifyIp: byIp, method: 'POST', url })
     const net = ipInfo(ip, byIp)
     const ids = [...extra, ...server.ids, ...net.ids]
     if (type !== 'leave') {
@@ -207,8 +207,8 @@ export function createBotServer(opts = {}) {
     /** Adapter dùng cho CORS (03 bước 1): origin thuộc một site đã tra gần đây. */
     corsAllowed: (origin) => origins.has(origin),
 
-    /** 03 bước 3–6 và 8. body: chuỗi thô. Luôn resolve, không bao giờ throw. */
-    async collect({ body, headers = {}, ip } = {}) {
+    /** 03 bước 3–6 và 8. body: chuỗi thô; url: path của endpoint (kiểm chữ ký Web Bot Auth). Luôn resolve, không bao giờ throw. */
+    async collect({ body, headers = {}, ip, url } = {}) {
       try {
         ip = normIp(ip)
         trackIp(ip)
@@ -243,7 +243,7 @@ export function createBotServer(opts = {}) {
         const extra = []
         if (mismatch) extra.push('server.origin-mismatch')
         if (byIp && flooded.has(ipUa)) extra.push('rate.ip-flood')
-        queue.push({ beacon, headers, ip, ipUa, byIp, mismatch, extra })
+        queue.push({ beacon, headers, ip, ipUa, byIp, mismatch, extra, url })
         if (workers < WORKERS) { workers++; setImmediate(drain) }
       } catch (e) {
         report(e)
@@ -301,9 +301,9 @@ export function createBotServer(opts = {}) {
     },
 
     /** Không đọc / ghi store. Luật header chỉ chạy khi có `headers`. */
-    async checkRequest({ siteId, ip, ua, headers, signals } = {}) {
+    async checkRequest({ siteId, ip, ua, headers, signals, method, url } = {}) {
       if (typeof ua != 'string') ua = typeof headers?.['user-agent'] == 'string' ? headers['user-agent'] : ''
-      const s = await signalsOf({ ip: normIp(ip), ua, headers, beacon: false, verifyIp: !ipOff })
+      const s = await signalsOf({ ip: normIp(ip), ua, headers, beacon: false, verifyIp: !ipOff, method, url })
       const sig = { ...signals, ...toCounts([...s.ids, ...ipInfo(normIp(ip), !ipOff).ids]) }
       const { type, score: sc } = score({ signals: sig, verifiedBot: s.verifiedBot }, opts)
       return { type, score: sc, reasons: Object.keys(sig) }

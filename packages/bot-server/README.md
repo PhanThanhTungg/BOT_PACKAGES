@@ -42,7 +42,7 @@ Dòng đầu để bot tốt tuân thủ không vào bẫy. Dòng thứ hai là 
 
 **5. Kết quả:** `onTrapHit({ siteId, ip, ua, source, verified, verifiedBot })`, `source` ∈ `js` · `static` · `robots`. Bot tốt đã xác thực DNS có `verified: true` và không bị gắn cờ. Lưu lại để báo cáo crawler (số lượt, IP / UA hàng đầu). Session bấm link JS của chính nó có `honeypot.link`; session khác cùng IP + UA có `honeypot.ip-ua`.
 
-## Uy tín IP (GeoIP, Tor, dải IP cloud)
+## Uy tín IP (GeoIP, Tor, dải IP cloud, Web Bot Auth)
 
 ```js
 createBotServer({
@@ -55,6 +55,7 @@ createBotServer({
     botRanges: { gptbot: 'https://mirror.local/gptbot.json' },
     cloudRanges: { azure: 'https://mirror.local/ServiceTags_Public.json' },
     geo: { asn: 'https://mirror.local/asn.mmdb', country: 'https://mirror.local/country.mmdb' },
+    signatureAgents: { 'https://agent.example': 'https://agent.example/.well-known/http-message-signatures-directory' },
   },
 })
 ```
@@ -65,5 +66,6 @@ createBotServer({
 - Thiếu file / tải lỗi → `onError` cảnh báo, không có tín hiệu `ip.*`, mọi thứ khác vẫn chạy. `await bot.ready` nếu muốn chờ lượt nạp đầu.
 - Tín hiệu (nhóm môi trường, một mình tối đa `suspicious`): `ip.datacenter` (IP thuộc dải cloud công bố — AWS, GCP, Oracle, DigitalOcean, Linode, tải mỗi ngày — hoặc ASN trong [`data/hosting-asn.json`](data/hosting-asn.json)). Azure Service Tags không có URL cố định: tự tải bản JSON hằng tuần về mirror và truyền `lists.cloudRanges.azure`; `ip.tor`, `ip.asn-hopping` (≥ 3 ASN trong một session). Session có thêm `asn`, `asnOrg`, `country`, `asns` (tối đa 5).
 - **Dải IP bot công bố** (Google, Bing, Apple, OpenAI GPTBot / OAI-SearchBot / ChatGPT-User, Perplexity PerplexityBot / Perplexity-User) tải mỗi ngày, xét **trước** DNS: IP thuộc dải → `good-bot`, `verifiedBot` (vd. `gptbot`), không gọi DNS. AI crawler không có reverse DNS: ngoài dải → `ua.fake-good-bot`; chưa tải được dải → `verify.unknown`.
-- Môi trường chặn egress: `lists: false` và tự đặt file vào `cacheDir`, mỗi dòng một mục: `tor-exit.txt` (IP), `bot-ranges-<bot>.txt` (CIDR; `<bot>` ∈ `googlebot`, `bingbot`, `applebot`, `gptbot`, `oai-searchbot`, `chatgpt-user`, `perplexitybot`, `perplexity-user`), `cloud-ranges-<tên>.txt` (CIDR; `aws`, `gcp`, `oracle`, `digitalocean`, `linode`), `geo-asn.mmdb` / `geo-country.mmdb`.
+- **Web Bot Auth** (chữ ký HTTP Message Signatures, draft-ietf-webbotauth-httpsig-protocol, Ed25519): chỉ agent trong [`data/signature-agents.json`](data/signature-agents.json) (hiện có ChatGPT agent, `verifiedBot = chatgpt-agent`) hoặc khai thêm qua `lists.signatureAgents`; **không bao giờ** fetch URL lấy từ header `Signature-Agent`. Thư mục khoá tải mỗi ngày. Xét trước dải IP và DNS: chữ ký đúng → `good-bot`; sai / hết hạn (lệch đồng hồ > 5 phút) → `ua.fake-good-bot`; agent lạ, chưa có khoá hoặc `keyid` lạ → như không có chữ ký.
+- Môi trường chặn egress: `lists: false` và tự đặt file vào `cacheDir`, mỗi dòng một mục: `tor-exit.txt` (IP), `bot-ranges-<bot>.txt` (CIDR; `<bot>` ∈ `googlebot`, `bingbot`, `applebot`, `gptbot`, `oai-searchbot`, `chatgpt-user`, `perplexitybot`, `perplexity-user`), `cloud-ranges-<tên>.txt` (CIDR; `aws`, `gcp`, `oracle`, `digitalocean`, `linode`), `signature-agent-<host>.txt` (mỗi dòng một JWK), `geo-asn.mmdb` / `geo-country.mmdb`.
 - Múi giờ (beacon `load` của `bot-client` gửi `tz`, `tzo`): `client.tz-utc` (máy desktop để UTC) hoặc `client.tz-mismatch` (offset hiện tại không thuộc quốc gia của IP; so offset chứ không so tên zone). Chỉ tính một trong hai; có `ip.tor` thì không tính. [`data/country-zones.json`](data/country-zones.json) sinh lại bằng `node scripts/build-country-zones.js [zone.tab]` khi nâng Node / tzdata.

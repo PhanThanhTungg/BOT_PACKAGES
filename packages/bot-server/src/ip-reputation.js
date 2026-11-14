@@ -1,6 +1,7 @@
-// mvp2/01 §1–5 — GeoIP (ASN, quốc gia), ASN hosting, dải IP cloud, Tor exit list, dải IP bot công bố.
+// mvp2/01 §1–6 — GeoIP (ASN, quốc gia), ASN hosting, dải IP cloud, Tor exit list, dải IP bot công bố, khoá Web Bot Auth.
 // Tra cứu trong RAM; thiếu dữ liệu → không tín hiệu (fail open).
 import { createRequire } from 'node:module'
+import { createHash, createPublicKey } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
 import { BlockList, isIP } from 'node:net'
 import { join } from 'node:path'
@@ -38,6 +39,7 @@ const dbipUrl = (kind, d) => `https://download.db-ip.com/free/dbip-${kind}-lite-
 const require = createRequire(import.meta.url)
 const HOSTING = new Set(require('../data/hosting-asn.json').map((x) => x.asn))
 const ZONES = require('../data/country-zones.json')
+const AGENTS = require('../data/signature-agents.json')
 
 // IP không có trong DB → AddressNotFoundError; IP sai định dạng → ValueError. Cả hai: không có dữ liệu.
 const safe = (fn) => { try { return fn() } catch { return null } }
@@ -48,6 +50,13 @@ const ipSet = (items) => (items.length ? new Set(items.filter((s) => isIP(s))) :
 const prefixes = (text) => JSON.parse(text).prefixes.map((p) => p.ipv4Prefix ?? p.ipv6Prefix)
 // Mọi chuỗi dạng CIDR trong file (JSON AWS / GCP / Oracle / Azure, CSV geofeed DigitalOcean / Linode); blockList lọc chuỗi sai
 const cidrs = (text) => [...new Set(text.match(/[0-9a-f:.]+\/\d{1,3}/gi) ?? [])]
+// §6: JWKS → mỗi khoá Ed25519 một dòng; dựng Map keyid (thumbprint RFC 7638 / 8037) → KeyObject
+const jwks = (text) => JSON.parse(text).keys.filter((k) => k.kty === 'OKP' && k.crv === 'Ed25519' && typeof k.x == 'string').map((k) => JSON.stringify({ crv: k.crv, kty: k.kty, x: k.x }))
+const keyMap = (items) => {
+  const m = new Map()
+  for (const s of items) try { m.set(createHash('sha256').update(s).digest('base64url'), createPublicKey({ key: JSON.parse(s), format: 'jwk' })) } catch {}
+  return m.size ? m : null
+}
 const family = (ip) => (ip.includes(':') ? 'ipv6' : 'ipv4')
 const blockList = (items) => {
   const b = new BlockList()
@@ -79,7 +88,7 @@ export function countryOffsets(now = new Date()) {
 
 /**
  * geoip: { asnPath?, countryPath?, open? } — `open(path)` thay Reader.open (test dùng reader giả). Không truyền → DB-IP Lite.
- * lists: { tor?, botRanges?, cloudRanges?: { [name]: url | url[] }, geo?: { asn?, country? } }
+ * lists: { tor?, botRanges?, cloudRanges?: { [name]: url | url[] }, geo?: { asn?, country? }, signatureAgents?: { [agentUrl]: dirUrl } }
  *   | false — false: không gọi mạng, chỉ đọc file trong cacheDir. `openBuffer` thay Reader.openBuffer (test).
  */
 export function ipReputation({ geoip, cacheDir, lists, report, openBuffer = Reader.openBuffer }) {
@@ -181,8 +190,12 @@ export function ipReputation({ geoip, cacheDir, lists, report, openBuffer = Read
 
   // shortcut: BlockList quét tuyến tính — ~20 nghìn dải cloud ≈ 0,12 ms / IP không thuộc dải; đổi sang tìm nhị phân trên khoảng nếu p95 sát 20 ms
   const cloud = Object.entries({ ...CLOUD_RANGES, ...lists?.cloudRanges }).map(([name, urls]) => remoteList(`cloud-ranges-${name}.txt`, [urls].flat(), cidrs, blockList, DAY))
+  // §6: chỉ agent trong data/signature-agents.json (hoặc bên dùng khai qua lists.signatureAgents) — không fetch URL lấy từ header
+  const agents = new Map(AGENTS.map((a) => [a.agent, { verifiedBot: a.verifiedBot, dir: a.directory ?? a.agent + '/.well-known/http-message-signatures-directory' }]))
+  for (const [agent, dir] of Object.entries(lists?.signatureAgents ?? {})) agents.set(agent, { verifiedBot: agents.get(agent)?.verifiedBot ?? new URL(agent).host, dir })
+  for (const [agent, a] of agents) a.list = remoteList(`signature-agent-${new URL(agent).host}.txt`, [a.dir], jwks, keyMap, DAY)
 
-  const all = [tor, ...Object.values(ranges), ...cloud]
+  const all = [tor, ...Object.values(ranges), ...cloud, ...[...agents.values()].map((a) => a.list)]
   const ready = Promise.all([refreshGeoAll(), ...all.map((l) => l.refresh())])
   setInterval(() => { refreshGeo(); offsets = countryOffsets() }, HOUR).unref()
   if (!geoip) setInterval(refreshDbip, DAY).unref()
@@ -190,6 +203,11 @@ export function ipReputation({ geoip, cacheDir, lists, report, openBuffer = Read
   return {
     ready, refreshGeo: refreshGeoAll, refreshTor: tor.refresh,
 
+    /** §6: `{ keys, verifiedBot }` của agent trong danh sách (keys null khi chưa tải được), hoặc undefined. */
+    agentKeys(url) {
+      const a = agents.get(url)
+      return a && { keys: a.list.value, verifiedBot: a.verifiedBot }
+    },
 
     /** §5: BlockList dải IP đã tải của bot, hoặc undefined (chưa tải được). */
     ranges: (bot) => ranges[bot]?.value ?? undefined,

@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { Resolver } from 'node:dns/promises'
 import { isbot } from 'isbot'
 import { LRUCache } from 'lru-cache'
+import { webBotAuth } from './web-bot-auth.js'
 
 const DAY = 864e5
 const HEADLESS = /HeadlessChrome|PhantomJS/
@@ -97,9 +98,10 @@ async function forwardConfirmed(resolver, ip, suffixes) {
 
 /**
  * UA + header + xác thực bot tốt cho một request. `verifyIp = false` khi `trust proxy` sai (03): IP không đáng tin → `verify.unknown`.
- * `ranges(bot)` → BlockList dải IP công bố đã tải (mvp2/01 §5), xét trước DNS. Trả `{ ids, verifiedBot? }`.
+ * `ranges(bot)` → BlockList dải IP công bố đã tải (mvp2/01 §5), xét trước DNS. `agentKeys(url)` → khoá Web Bot Auth (mvp2/01 §6),
+ * xét trước cả UA. `method` / `url` của request để kiểm chữ ký phủ @method / @path. Trả `{ ids, verifiedBot? }`.
  */
-export function serverSignals({ ranges } = {}) {
+export function serverSignals({ ranges, agentKeys } = {}) {
   const resolver = new Resolver({ timeout: 1500, tries: 1 })
   // ip + tên bot → verified / failed (24 giờ) / unknown (1 phút). fetch() gộp các lượt tra trùng đang chạy.
   const dns = new LRUCache({
@@ -125,7 +127,11 @@ export function serverSignals({ ranges } = {}) {
     return dns.fetch(ip + '\n' + bot)
   }
 
-  return async ({ ip, ua, headers, beacon = true, verifyIp = true }) => {
+  return async ({ ip, ua, headers, beacon = true, verifyIp = true, method, url }) => {
+    // mvp2/01 §6: chữ ký → dải IP → DNS. Agent trình duyệt dùng UA Chrome bình thường nên xét trước luật UA.
+    const w = headers && agentKeys ? webBotAuth(headers, agentKeys, { method, url }) : null
+    if (w === 'invalid') return { ids: ['ua.fake-good-bot'] }
+    if (w) return { ids: [], verifiedBot: w }
     const u = uaInfo(ua)
     if (u.signal) return { ids: [u.signal] }
     if (!u.bot) return { ids: headers ? headerSignals(ua, headers, beacon) : [] }

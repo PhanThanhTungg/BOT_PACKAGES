@@ -1,0 +1,71 @@
+// mvp2/01 §6 — Web Bot Auth: HTTP Message Signatures (RFC 9421) theo draft-ietf-webbotauth-httpsig-protocol-01.
+// Chỉ Ed25519, chỉ node:crypto. Khoá lấy từ agentKeys(url) (thư mục khoá đã tải sẵn) — không bao giờ fetch URL trong header.
+import { verify } from 'node:crypto'
+
+const SKEW = 300 // giây lệch đồng hồ cho created / expires
+const KEY = '[a-z*][a-z0-9_.*-]*'
+const PARAM = `;${KEY}(?:=(?:"[^"\\\\]*"|[^;,\\s]*))?`
+const INPUT = new RegExp(`(${KEY})=(\\(([^)]*)\\)((?:${PARAM})*))`, 'g')
+const SIG = new RegExp(`(${KEY})=:([A-Za-z0-9+/=]*):`, 'g')
+const DICT = new RegExp(`(?:^|,)\\s*(${KEY})="([^"\\\\]*)"\\s*(?=,|$)`, 'g')
+const str = (v) => (Array.isArray(v) ? v.join(', ') : typeof v == 'string' ? v : undefined)
+const params = (s) => Object.fromEntries([...s.matchAll(/;([a-z*][a-z0-9_.*-]*)(?:=(?:"([^"]*)"|([^;]*)))?/g)].map((m) => [m[1], m[2] ?? m[3] ?? true]))
+
+// Dạng dictionary `sig1="https://a"` (member có tham số bị bỏ, §5.2.1) hoặc dạng cũ chuỗi trần `"https://a"` → { '': url }
+function agentDict(v) {
+  const legacy = v.match(/^\s*"([^"\\]*)"\s*$/)
+  if (legacy) return { '': legacy[1] }
+  return Object.fromEntries([...v.matchAll(DICT)].map((m) => [m[1], m[2]]))
+}
+
+/**
+ * headers: header thường (chữ thường). req: { method?, url? } để tính @method / @path / @query / @target-uri.
+ * agentKeys(url) → { keys: Map<keyid, KeyObject> | null, verifiedBot } | undefined (agent không có trong danh sách).
+ * Trả verifiedBot (đúng chữ ký), 'invalid' (sai chữ ký / hết hạn) hoặc null (không có chữ ký xét được → như không ký).
+ */
+export function webBotAuth(headers, agentKeys, req = {}, now = Date.now() / 1000) {
+  const input = str(headers['signature-input']), sigHeader = str(headers.signature), agentHeader = str(headers['signature-agent'])
+  if (!input || !sigHeader || !agentHeader) return null
+  const dict = agentDict(agentHeader)
+  const sigs = Object.fromEntries([...sigHeader.matchAll(SIG)].map((m) => [m[1], m[2]]))
+  const host = str(headers.host)?.toLowerCase()
+  const url = typeof req.url == 'string' ? req.url : undefined
+  const q = url?.indexOf('?') ?? -1
+  const derived = {
+    '@authority': host,
+    '@method': req.method?.toUpperCase(),
+    '@path': url && (q < 0 ? url : url.slice(0, q)),
+    '@query': url && (q < 0 ? '?' : url.slice(q)),
+    '@target-uri': host && url && `https://${host}${url}`,
+  }
+
+  let invalid = false
+  for (const [, label, sigParams, list, rawParams] of input.matchAll(INPUT)) {
+    const p = params(rawParams)
+    if (p.tag !== 'web-bot-auth') continue
+    const comps = [...list.matchAll(/"([^"]+)"((?:;[a-z][a-z0-9-]*(?:="[^"]*")?)*)/g)].map((m) => ({ id: m[0], name: m[1], p: params(m[2]), raw: m[2] }))
+    if (!comps.some((c) => c.name === '@authority' && !c.raw)) continue
+    const sa = comps.find((c) => c.name === 'signature-agent')
+    const agentUrl = sa && (sa.p.key ? dict[sa.p.key] : dict[''] ?? dict[label])
+    const agent = agentUrl && agentKeys(agentUrl)
+    // Khoá lạ: draft bảo bỏ chữ ký; cũng tránh gắn nhầm khi agent vừa xoay khoá mà bản cache chưa có
+    const key = agent?.keys?.get(p.keyid)
+    if (!key || (p.alg && p.alg !== 'ed25519')) continue
+
+    const values = comps.map((c) => {
+      if (c.name.startsWith('@')) return c.raw ? undefined : derived[c.name]
+      if (c.raw && !c.p.key) return undefined // ;sf / ;bs / ;req… chưa hỗ trợ
+      if (c.p.key) return dict[c.p.key] === undefined ? undefined : `"${dict[c.p.key]}"`
+      return str(headers[c.name])?.trim()
+    })
+    if (values.some((v) => v === undefined)) continue // phủ thành phần không tính được → như không ký
+
+    const created = Number(p.created), expires = Number(p.expires)
+    const base = comps.map((c, i) => `${c.id}: ${values[i]}`).concat(`"@signature-params": ${sigParams}`).join('\n')
+    let ok = false
+    try { ok = created <= now + SKEW && expires >= now - SKEW && !!sigs[label] && verify(null, Buffer.from(base), key, Buffer.from(sigs[label], 'base64')) } catch {}
+    if (ok) return agent.verifiedBot
+    invalid = true
+  }
+  return invalid ? 'invalid' : null
+}
