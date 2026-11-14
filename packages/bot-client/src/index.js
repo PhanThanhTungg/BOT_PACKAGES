@@ -1,6 +1,7 @@
 import { cheap, heavy } from './signals.js'
 import { behavior } from './behavior.js'
 import { trapHtml } from './trap.js'
+import { solveChallenge } from './challenge.js'
 
 const V = '0.1.0'
 
@@ -21,7 +22,10 @@ export function init(opts = {}) {
     const doc = document
     const bot = self.__bd = { sessionId: id('sessionStorage', 's'), visitorId: ok ? id('localStorage', 'v') : uuid() }
     // mvp2/00 §4: site gắn vào fetch tới API của mình; cookie cho form POST / điều hướng (cùng consent với localStorage)
-    bot.headers = () => ({ 'X-Bot-Session': bot.sessionId })
+    let clearance
+    bot.headers = () => ({ 'X-Bot-Session': bot.sessionId, ...(clearance && { 'X-Bot-Clearance': clearance }) })
+    // mvp2/03 §2: Promise<boolean>; token giữ trong bộ nhớ, headers() gắn kèm (server cũng đặt cookie _bdk)
+    bot.challenge = async () => { const t = await solveChallenge(opts.challengePath, opts.siteId, bot.sessionId); if (t) clearance = t; return !!t }
     if (opts.cookie && ok) document.cookie = `_bds=${bot.sessionId}; Path=/; SameSite=Lax; Secure`
     const b = behavior()
     const env = cheap()

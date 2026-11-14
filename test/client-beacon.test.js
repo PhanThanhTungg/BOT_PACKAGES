@@ -109,3 +109,42 @@ test('cookie: mặc định tắt; consent từ chối → không ghi', () => {
   init({ ...opts, cookie: true, consent: () => false })
   assert.deepEqual(cookies, [])
 })
+
+// Worker giả: chạy đúng mã worker (blob URL) trong process, dùng crypto.subtle của Node
+import { resolveObjectURL } from 'node:buffer'
+import { createHash } from 'node:crypto'
+class FakeWorker {
+  constructor(url) {
+    this.ready = resolveObjectURL(url).text().then((code) => new Function('postMessage', `let onmessage;${code};return onmessage`)((data) => this.onmessage({ data })))
+  }
+  postMessage(data) { this.ready.then((fn) => fn({ data })) }
+  terminate() {}
+}
+
+test('bot.challenge(): retryAfter 2 lần → xin bài không session, giải trong Worker, headers() có X-Bot-Clearance', async (t) => {
+  const salt = 'abc123', number = 777
+  const challenge = createHash('sha256').update(salt + number).digest('hex')
+  const calls = []
+  const realFetch = g.fetch
+  g.Worker = FakeWorker
+  g.fetch = async (url, o = {}) => {
+    calls.push([o.method ?? 'GET', String(url), o.body && JSON.parse(o.body)])
+    if (o.method === 'POST') return new Response(JSON.stringify({ token: 'tok.sig' }))
+    return new Response(JSON.stringify(String(url).includes('&s=') ? { retryAfter: 0 } : { algorithm: 'SHA-256', challenge, salt, maxNumber: 2000, signature: 'sig', exp: 1 }))
+  }
+  t.after(() => { g.fetch = realFetch; delete g.Worker })
+  const bot = init({ ...opts, challengePath: '/bd/c' })
+  assert.equal(await bot.challenge(), true)
+  assert.deepEqual(calls.map((c) => c[0] + ' ' + c[1]), [
+    `GET /bd/c?site=demo&s=${bot.sessionId}`, `GET /bd/c?site=demo&s=${bot.sessionId}`, `GET /bd/c?site=demo&s=${bot.sessionId}`,
+    'GET /bd/c?site=demo', 'POST /bd/c',
+  ])
+  assert.deepEqual(calls[4][2], { siteId: 'demo', salt, number, signature: 'sig', exp: 1 })
+  assert.deepEqual(bot.headers(), { 'X-Bot-Session': bot.sessionId, 'X-Bot-Clearance': 'tok.sig' })
+})
+
+test('bot.challenge(): không có Worker / crypto.subtle (trang HTTP, CSP) → false, không lỗi', async () => {
+  const bot = init({ ...opts, challengePath: '/bd/c' })
+  assert.equal(await bot.challenge(), false)
+  assert.equal(await init(opts).challenge(), false) // chưa cấu hình challengePath
+})
