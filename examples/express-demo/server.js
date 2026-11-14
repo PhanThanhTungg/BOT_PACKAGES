@@ -15,6 +15,7 @@ const bot = createBotServer({
   onSessionChange: (s, prev) => console.log('session', s.sessionId, prev, '→', s.type),
   onTrapHit: (hit) => console.log('trap', hit),
   onAuthAttack: (a) => console.log('auth attack', a),
+  onNoScriptTraffic: (h) => console.log('noscript', h),
   onError: (err) => console.error('bot', err),
   // mvp2/03: nhiều instance phải dùng chung khoá; mảng để xoay khoá (phần tử đầu ký)
   clearanceSecret: process.env.CLEARANCE_SECRET ?? randomBytes(32).toString('hex'),
@@ -66,6 +67,19 @@ app.get('/api/verdict', async (req, res) => {
   res.json(await bot.getVerdict({ siteId: SITE, sessionId: req.query.sid, visitorId: req.query.vid }))
 })
 app.use('/assets', express.static(dirname(fileURLToPath(import.meta.resolve('@tung/bot-client/iife')))))
+// mvp2/00 §4 route HTML: đếm trang không có beacon (scraper không chạy JS) → onNoScriptTraffic. Chỉ báo cáo, không chặn.
+// cookie: true đặt _bdc — không bật trên route có cache công khai ở CDN.
+app.use(bot.middleware({ siteId: SITE, html: { cookie: true } }))
+// 30 trang sản phẩm trỏ lẫn nhau để thử wget -r
+const page = (n) => `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Sản phẩm ${n}</title>
+<script src="/assets/bot-client.js" data-endpoint="/bd/e" data-site="demo" data-trap="/bd/t" data-cookie defer></script></head>
+<body><h1>Sản phẩm ${n}</h1><p><a href="/">Trang chủ</a></p>
+<p>${Array.from({ length: 30 }, (_, i) => `<a href="/p/${i + 1}">${i + 1}</a>`).join(' ')}</p></body></html>`
+app.get('/p/:n', (req, res) => {
+  const n = Number(req.params.n)
+  if (!(Number.isInteger(n) && n >= 1 && n <= 30)) return res.sendStatus(404)
+  res.type('html').send(page(n))
+})
 app.use(express.static(fileURLToPath(new URL('public', import.meta.url))))
 
 app.listen(PORT, () => console.log(`express-demo: http://localhost:${PORT}`))
