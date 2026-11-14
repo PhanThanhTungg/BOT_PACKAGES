@@ -119,10 +119,18 @@ export function createBotServer(opts = {}) {
 
   const toCounts = (ids) => Object.fromEntries(ids.map((id) => [id, 1]))
 
+  // packages §5, 00 §4 bước 1: luật UA + header + uy tín IP trên một request — dùng chung cho checkRequest() và middleware()
+  async function requestSignals({ ip, ua, headers, method, url }) {
+    const s = await signalsOf({ ip, ua, headers, beacon: false, verifyIp: !ipOff, method, url })
+    return { ids: [...s.ids, ...ipInfo(ip, !ipOff).ids], verifiedBot: s.verifiedBot }
+  }
+
   // 04 §4: bộ đếm cửa sổ cố định, chỉ penalty() để đếm, không chặn
   const counter = (name, duration) => shared.limiter(name, 1, duration)
   const pvPerSession = counter('pv', 60), newPerIp = counter('new-ip', 600), newPerIpUa = counter('new-ipua', 600), leavesPerIpUa = counter('leave-ipua', 600)
   const count = async (rl, key) => (await rl.penalty(key)).consumedPoints
+  // 00 §4 bước 2: tần suất theo route, chỉ đếm (ngưỡng theo route nên so ở ngoài)
+  const apiPerSession = counter('api-s', 60), apiPerIp = counter('api-ip', 60)
 
   // Luật cấp session (02 C5) và tín hiệu của session mới (04 §4) → ghi thêm một delta không đổi pageviews / thời gian
   async function addSessionSignals(session, now, more = []) {
@@ -306,10 +314,55 @@ export function createBotServer(opts = {}) {
     /** Không đọc / ghi store. Luật header chỉ chạy khi có `headers`. */
     async checkRequest({ siteId, ip, ua, headers, signals, method, url } = {}) {
       if (typeof ua != 'string') ua = typeof headers?.['user-agent'] == 'string' ? headers['user-agent'] : ''
-      const s = await signalsOf({ ip: normIp(ip), ua, headers, beacon: false, verifyIp: !ipOff, method, url })
-      const sig = { ...signals, ...toCounts([...s.ids, ...ipInfo(normIp(ip), !ipOff).ids]) }
-      const { type, score: sc } = score({ signals: sig, verifiedBot: s.verifiedBot }, opts)
+      const r = await requestSignals({ ip: normIp(ip), ua, headers, method, url })
+      const sig = { ...signals, ...toCounts(r.ids) }
+      const { type, score: sc } = score({ signals: sig, verifiedBot: r.verifiedBot }, opts)
       return { type, score: sc, reasons: Object.keys(sig) }
+    },
+
+    /**
+     * 00 §4: middleware kiểu Express / Connect, luôn gắn `req.bot = { type, score, reasons, cleared }` rồi gọi next(). Không chặn.
+     * siteId: chuỗi hoặc (req) => chuỗi. skip(req) → 'skipped'. apiRateLimit: { session, ip } | (req) => { session, ip } | null.
+     */
+    middleware({ siteId, skip, apiRateLimit = opts.apiRateLimit } = {}) {
+      if (!siteId) throw new TypeError('middleware: cần `siteId`')
+      async function judge(req) {
+        if (skip?.(req)) return { type: 'skipped', score: 0, reasons: [], cleared: false }
+        const headers = req.headers ?? {}
+        const site = typeof siteId == 'function' ? siteId(req) : siteId
+        const ua = typeof headers['user-agent'] == 'string' ? headers['user-agent'] : ''
+        const ip = normIp(req.ip ?? req.socket?.remoteAddress)
+        const url = req.originalUrl ?? req.url ?? ''
+        const r = await requestSignals({ ip, ua, headers, method: req.method, url })
+        const ids = [...r.ids]
+
+        // Bước 3: X-Bot-Session, không có thì cookie _bds. Chỉ dùng khi cùng UA (và ASN đã gặp nếu có GeoIP).
+        const sid = headers['x-bot-session'] ?? /(?:^|;\s*)_bds=([^;]*)/.exec(headers.cookie ?? '')?.[1]
+        let s = UUID.test(sid) ? await store.getSession(site, sid) : null
+        if (s && !usable(s, ua, ip)) { s = null; ids.push('api.session-mismatch') }
+        if (!s) ids.push('api.no-session')
+
+        // Bước 2: theo route (baseUrl + path, không query). shortcut: path có id (/items/123) đếm riêng từng id — gom theo req.route nếu cần
+        const lim = typeof apiRateLimit == 'function' ? apiRateLimit(req) : apiRateLimit
+        if (lim !== null) {
+          const route = (req.baseUrl ?? '') + (req.path ?? url.split('?')[0])
+          if (s && (await count(apiPerSession, `${site}\n${s.sessionId}\n${route}`)) > (lim?.session ?? 120)) ids.push('api.burst-session')
+          if (!ipOff && (await count(apiPerIp, `${site}\n${ip}\n${route}`)) > (lim?.ip ?? 600)) ids.push('api.burst-ip')
+        }
+
+        // Bước 4: tín hiệu session + request, mỗi id một lần. Chỉ tính trong bộ nhớ, không ghi gì vào session.
+        const sig = { ...s?.signals, ...toCounts(s ? sessionSignals(s, Date.now()) : []), ...toCounts(ids) }
+        const v = score({ signals: sig, verifiedBot: r.verifiedBot ?? s?.verifiedBot }, opts)
+        const type = !s ? (v.type === 'bot' ? 'bot' : 'unknown') : s.typeRank > v.rank ? s.type : v.type // nhãn session chỉ nâng
+        return { type, score: v.score, reasons: Object.keys(sig), cleared: false }
+      }
+      return async (req, res, next) => {
+        try { req.bot = await judge(req) } catch (e) {
+          report(e)
+          req.bot = { type: 'unknown', score: 0, reasons: ['api.no-session'], cleared: false }
+        }
+        next()
+      }
     },
   }
 }

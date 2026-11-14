@@ -50,6 +50,11 @@ const TABLE = {
   'ip.asn-hopping': [40, E],
   'client.tz-mismatch': [20, E],
   'client.tz-utc': [20, E],
+  // mvp2/08 §1 — chỉ trong req.bot của middleware(), không ghi vào session
+  'api.burst-session': [40, D],
+  'api.burst-ip': [40, E],
+  'api.no-session': [0, E],
+  'api.session-mismatch': [0, E],
 }
 // Họ: các tín hiệu cùng một sự việc, chỉ tính cái nặng nhất. Id khác là họ riêng.
 const FAMILY = {

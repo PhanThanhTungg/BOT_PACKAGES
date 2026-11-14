@@ -9,6 +9,31 @@ Mỗi session có một nhãn, chỉ nâng không hạ: `human` < `suspicious` <
 - Bảng trọng số, nhóm, họ: [requirements/mvp1/06-scoring.md](../../requirements/mvp1/06-scoring.md).
 - Session gắn với trình duyệt tạo ra nó: beacon mang `sessionId` đã có nhưng UA khác bị bỏ (`stats.sessionMismatch`). Khi hỏi nhãn cho một request, truyền `getVerdict({ siteId, sessionId, ua, ip })`: UA khác, hoặc ASN (khi có GeoIP) chưa từng gặp trong session → `null`, như không có session.
 
+## Gắn nhãn request API: `bot.middleware()`
+
+```js
+app.use('/api', bot.middleware({
+  siteId: 'demo',                                   // hoặc (req) => siteId
+  skip: (req) => req.path.startsWith('/webhook/'),  // webhook, app mobile, công cụ giám sát của bạn → type 'skipped'
+  // Mặc định 120 lượt / phút / route / session và 600 / phút / route / IP — cố ý cao cho autocomplete, giỏ hàng, polling.
+  // Siết route nhạy cảm, tắt (null) route gọi dồn dập:
+  apiRateLimit: (req) => (req.path === '/login' ? { session: 10, ip: 100 } : req.path === '/poll' ? null : undefined),
+}))
+app.post('/api/login', (req, res) => {
+  const { type, cleared } = req.bot
+  if (type === 'bot') return res.sendStatus(403)
+  if ((type === 'unknown' || type === 'suspicious') && !cleared) return res.status(401).json({ challenge: true })
+  // … đăng nhập
+})
+```
+
+- **Chỉ mount lên route do trình duyệt của site gọi.** Webhook (Stripe, PayPal…) và app mobile không có session, UA là thư viện HTTP (`okhttp`…) → `unknown` / `bot`. Ngoại lệ nằm trong route đã mount thì đưa vào `skip`.
+- **`apiRateLimit`** sinh `api.burst-session` (40, trực tiếp) khi một session vượt ngưỡng trên một route, `api.burst-ip` (40, môi trường) khi một IP vượt. Đặt ngưỡng chặt cho login; route autocomplete / polling để mặc định hoặc `null`.
+- Luôn gắn `req.bot = { type, score, reasons, cleared }`, không bao giờ `null`, không tự chặn. `type` ∈ `human` · `suspicious` · `declared-bot` · `bot` · `good-bot` · `unknown` (không có session hợp lệ, reason `api.no-session`) · `skipped`.
+- Mỗi request: luật UA + header + uy tín IP (như `checkRequest()`), tần suất theo route, rồi session từ header `X-Bot-Session` hoặc cookie `_bds` — chỉ dùng khi cùng UA (và ASN đã gặp nếu có GeoIP), lệch → `api.session-mismatch`. Tín hiệu của request chỉ nằm trong `req.bot`, không ghi vào session.
+- Phía trình duyệt: `fetch('/api/…', { headers: bot.headers() })` (API khác origin phải cho phép `Access-Control-Allow-Headers: X-Bot-Session`); form POST thường thì bật cookie: `init({ cookie: true })` (script tag: `data-cookie`) ghi `_bds` (cookie phiên, `Path=/`, `SameSite=Lax`, `Secure`, theo consent như `localStorage`). Không có cookie thì login dạng form POST luôn ra `unknown`.
+- Người thật gọi API trong ~1–2 giây đầu sau khi tải trang (beacon chưa xử lý xong) cũng là `unknown` → chỉ challenge, đừng chặn.
+
 ## Link bẫy
 
 Bắt crawler đi theo mọi link (kể cả bot không chạy JS) và bot JS bấm link ẩn. Chi tiết: `requirements/mvp1/05-honeypot.md`.
