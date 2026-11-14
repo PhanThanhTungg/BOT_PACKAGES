@@ -99,3 +99,12 @@ test('08 §1: TABLE khớp trọng số và nhóm của mọi tín hiệu MVP2',
     if (group) assert.equal(v([id], { weights: { [id]: 100 } }).type, group === D ? 'bot' : 'suspicious', id)
   }
 })
+
+test('00 §8 người thật: extension đổi UA / dev mở DevTools trên VPN → tối đa suspicious', () => {
+  // Extension đổi UA: mọi tín hiệu lệch UA cùng họ `ua` → chỉ tính một (60, trực tiếp nhưng < 70 và một họ)
+  const ua = ['client.ua-mismatch', 'client.platform-mismatch', 'client.uach-mismatch', 'client.worker-ua-mismatch', 'header.ch-mismatch', 'header.ch-on-non-chromium']
+  assert.deepEqual([v(ua).score, v(ua).type], [60, 'suspicious'])
+  // DevTools (CDP) trên VPN nước khác: toàn tín hiệu môi trường
+  const dev = ['client.cdp', 'ip.datacenter', 'client.tz-mismatch']
+  assert.deepEqual([v(dev).score, v(dev).type], [100, 'suspicious'])
+})
