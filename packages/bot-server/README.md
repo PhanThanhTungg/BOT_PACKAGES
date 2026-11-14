@@ -34,6 +34,27 @@ app.post('/api/login', (req, res) => {
 - Phía trình duyệt: `fetch('/api/…', { headers: bot.headers() })` (API khác origin phải cho phép `Access-Control-Allow-Headers: X-Bot-Session`); form POST thường thì bật cookie: `init({ cookie: true })` (script tag: `data-cookie`) ghi `_bds` (cookie phiên, `Path=/`, `SameSite=Lax`, `Secure`, theo consent như `localStorage`). Không có cookie thì login dạng form POST luôn ra `unknown`.
 - Người thật gọi API trong ~1–2 giây đầu sau khi tải trang (beacon chưa xử lý xong) cũng là `unknown` → chỉ challenge, đừng chặn.
 
+## Thử thách proof-of-work + clearance
+
+```js
+createBotServer({ …, clearanceSecret: process.env.CLEARANCE_SECRET })  // chuỗi hoặc mảng (xoay khoá)
+app.get('/bd/c', h.challenge); app.post('/bd/c', h.challenge)
+```
+
+```js
+// Trình duyệt — init({ challengePath: '/bd/c' }) hoặc script tag data-challenge="/bd/c"
+let res = await fetch('/api/login', { method: 'POST', headers: bot.headers(), body })
+if (res.status === 401 && (await res.clone().json()).challenge && (await bot.challenge()))
+  res = await fetch('/api/login', { method: 'POST', headers: bot.headers(), body })
+```
+
+- Không UI. `bot.challenge()` xin bài (kèm session; session chưa được ghi thì thử lại 2 lần rồi xin bài không session), giải trong Web Worker bằng `crypto.subtle`, nộp lời giải. Server cấp clearance gắn site + session (hoặc không session) + UA + ASN: cookie `_bdk` (`HttpOnly`, `Secure`, `SameSite=Lax`) và token trong body, `bot.headers()` gắn thêm `X-Bot-Clearance`. Trả `false` khi không có `crypto.subtle` / Worker (trang HTTP, CSP chặn `blob:` worker) — dùng CAPTCHA riêng nếu có.
+- `middleware()` gắn `req.bot.cleared` và reason `challenge.passed` / `challenge.invalid` (trọng số 0). Clearance **không đổi `type` / `score`**: chỉ là cổng cho `unknown` / `suspicious`. Session bị nâng thành `bot` thì vẫn `bot`. Session `bot` / khác UA vẫn nhận bài nhưng không bao giờ được cấp.
+- Độ khó `challengeDifficulty: { human: 50_000, suspicious: 500_000 }` (suspicious dùng cả cho không session); hạn `clearanceTtl: { session: 30 phút, anonymous: 10 phút }`. Bài hết hạn sau 5 phút; mỗi lời giải dùng một lần.
+- **Nhiều instance:** dùng chung `clearanceSecret`. Có `redis` thì lời giải đã dùng được ghi chung (`SET … NX`); không có `redis` thì lời giải gửi lại ở instance khác vẫn dùng được trong 5 phút.
+- Không có `clearanceSecret` → route challenge `404`, `cleared` luôn `false`.
+- Thời gian giải đo trên Chrome 156 desktop (i5-14600KF), bài 500.000: trung bình 0,57 giây, chậm nhất 1,2 giây (8 lần). **Chưa đo trên Android tầm trung** (throttling CPU của DevTools không áp lên Worker); JS trên Android tầm trung thường chậm hơn 4–6 lần → 500.000 có thể vượt mục tiêu 2 giây: đo trên máy thật (`POW_HUMAN=500000 npm run demo`) rồi chỉnh `challengeDifficulty`.
+
 ## Link bẫy
 
 Bắt crawler đi theo mọi link (kể cả bot không chạy JS) và bot JS bấm link ẩn. Chi tiết: `requirements/mvp1/05-honeypot.md`.

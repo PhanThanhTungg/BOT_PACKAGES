@@ -68,6 +68,16 @@ test('Redis thật: hạn mức và cờ dùng chung giữa 2 instance; tắt Re
   // Cờ rate.ip-flood ghi ở instance bị vượt, instance kia đọc được
   assert.equal(await redis.exists(`bd:flood:${ip}\n` + (await import('node:crypto')).hash('sha1', UA, 'base64')), 1)
 
+  // PoW (mvp2/03): giải ở A, gửi lại lời giải ở B → từ chối nhờ SET NX trên Redis
+  const pa = make({ store, redis, clearanceSecret: 'k', challengeDifficulty: { suspicious: 2000 } })
+  const pb = make({ store, redis, clearanceSecret: 'k', challengeDifficulty: { suspicious: 2000 } })
+  const c = await pa.issueChallenge({ siteId: 'demo', ua: UA, ip })
+  let n = 0
+  while ((await import('node:crypto')).hash('sha256', c.salt + n) !== c.challenge) n++
+  const sol = { siteId: 'demo', salt: c.salt, number: n, signature: c.signature, exp: c.exp, ua: UA, ip }
+  assert.ok(await pa.redeemChallenge(sol))
+  assert.equal(await pb.redeemChallenge(sol), false)
+
   redis.disconnect()
   const t0 = Date.now()
   const sid2 = randomUUID()

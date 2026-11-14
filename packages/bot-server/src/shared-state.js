@@ -27,17 +27,27 @@ export function sharedState({ redis, report }) {
       return new RLWrapperTimeouts({ limiter: store, timeoutMs: TIMEOUT, insuranceLimiter: memory })
     },
 
-    /** Cờ có hạn: async get / set(key, value, ttlMs?) / delete. Redis: SET bd:<name>:<key> value PX ttl. */
+    /**
+     * Cờ có hạn: async get / set(key, value, ttlMs?) / delete / claim(key) (true đúng một lần trong ttl — chống dùng lại).
+     * Redis: SET bd:<name>:<key> value PX ttl [NX]. claim khi Redis lỗi → giữ trong RAM của instance này.
+     */
     flags(name, { max, ttl }) {
+      const c = new LRUCache({ max, ttl })
+      const local = (k) => (c.has(k) ? false : (c.set(k, 1), true))
       if (!redis) {
-        const c = new LRUCache({ max, ttl })
-        return { get: async (k) => c.get(k), set: async (k, v, t = ttl) => { c.set(k, v, { ttl: t }) }, delete: async (k) => { c.delete(k) } }
+        return { get: async (k) => c.get(k), set: async (k, v, t = ttl) => { c.set(k, v, { ttl: t }) }, delete: async (k) => { c.delete(k) }, claim: async (k) => local(k) }
       }
       const key = (k) => `${PREFIX}${name}:${k}`
       return {
         get: async (k) => (await safe(name, () => redis.get(key(k)), null)) ?? undefined,
         set: async (k, v, t = ttl) => { await safe(name, () => redis.set(key(k), String(v), 'PX', t)) },
         delete: async (k) => { await safe(name, () => redis.del(key(k))) },
+        claim: async (k) => {
+          const r = await safe(name, () => redis.set(key(k), '1', 'PX', ttl, 'NX'), undefined)
+          if (r === undefined) return local(k)
+          if (r === 'OK') c.set(k, 1) // nhớ cả trong RAM: Redis mất sau đó vẫn chặn được dùng lại ở instance này
+          return r === 'OK'
+        },
       }
     },
   }

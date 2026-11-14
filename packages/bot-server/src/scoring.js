@@ -55,6 +55,8 @@ const TABLE = {
   'api.burst-ip': [40, E],
   'api.no-session': [0, E],
   'api.session-mismatch': [0, E],
+  'challenge.passed': [0, E],
+  'challenge.invalid': [0, E],
 }
 // Họ: các tín hiệu cùng một sự việc, chỉ tính cái nặng nhất. Id khác là họ riêng.
 const FAMILY = {

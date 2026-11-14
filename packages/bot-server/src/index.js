@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module'
-import { hash } from 'node:crypto'
+import { createHmac, hash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { Ajv } from 'ajv'
 import { LRUCache } from 'lru-cache'
 import { score } from './scoring.js'
@@ -43,6 +43,8 @@ const normIp = (ip) => (typeof ip == 'string' ? ip.replace(/^::ffff:(?=\d+\.)/, 
 const uaHash = (ua) => hash('sha1', ua, 'base64')
 // 05: cờ IP + UA; không có UA thì chỉ theo IP (TTL ngắn hơn)
 const ipKey = (siteId, ip, ua) => siteId + '\n' + ip + (ua ? '\n' + uaHash(ua) : '')
+const cookieOf = (headers, name) => new RegExp(`(?:^|;\\s*)${name}=([^;]*)`).exec(headers?.cookie ?? '')?.[1]
+const sha256 = (s) => hash('sha256', s)
 const parse = (body) => {
   try { return JSON.parse(body) } catch { return null }
 }
@@ -118,6 +120,28 @@ export function createBotServer(opts = {}) {
   }
 
   const toCounts = (ids) => Object.fromEntries(ids.map((id) => [id, 1]))
+
+  // mvp2/03: PoW + clearance. Không có clearanceSecret → tắt hẳn. Phần tử đầu dùng để ký, mọi phần tử dùng để kiểm (xoay khoá).
+  const secrets = [opts.clearanceSecret].flat().filter((k) => typeof k == 'string' && k)
+  const difficulty = { human: 50_000, suspicious: 500_000, ...opts.challengeDifficulty }
+  const clearanceTtl = { session: 30 * 60_000, anonymous: 10 * 60_000, ...opts.clearanceTtl }
+  const usedSalts = shared.flags('ch', { max: 100_000, ttl: 5 * 60_000 })
+  const mac = (key, s) => createHmac('sha256', key).update(s).digest('base64url')
+  const macOk = (s, sig) => typeof sig == 'string' && secrets.some((k) => {
+    const a = Buffer.from(mac(k, s)), b = Buffer.from(sig)
+    return a.length === b.length && timingSafeEqual(a, b)
+  })
+  // 03 §3: chữ ký, hạn, site, UA, ASN (nếu có GeoIP); sid = session đang dùng, hoặc null khi request không có session hợp lệ
+  function clearanceOk(token, { site, ua, ip, session }) {
+    const [p, sig] = String(token).split('.')
+    if (!p || !macOk(p, sig)) return false
+    let c
+    try { c = JSON.parse(Buffer.from(p, 'base64url')) } catch { return false }
+    if (!(c.exp > Date.now()) || c.site !== site || c.ua !== uaHash(ua)) return false
+    const asn = ipInfo(ip, !ipOff).asn
+    if (c.asn != null && asn != null && c.asn !== asn) return false
+    return c.sid === null ? !session : c.sid === session?.sessionId
+  }
 
   // packages §5, 00 §4 bước 1: luật UA + header + uy tín IP trên một request — dùng chung cho checkRequest() và middleware()
   async function requestSignals({ ip, ua, headers, method, url }) {
@@ -311,6 +335,46 @@ export function createBotServer(opts = {}) {
       return { type: s.type, score: s.score, reasons: Object.keys(s.signals) }
     },
 
+    /**
+     * 03 §1 bước 2. null = tắt (không clearanceSecret → 404); false = 403; { retryAfter } khi session chưa được ghi.
+     * Session khác UA / đã là bot vẫn nhận bài bình thường, chỉ không bao giờ được cấp clearance (không lộ lý do).
+     */
+    async issueChallenge({ siteId, sessionId, ua, ip } = {}) {
+      if (!secrets.length) return null
+      if (typeof siteId != 'string' || !(await sites.fetch(siteId))) return false
+      let max = difficulty.suspicious, sid = ''
+      if (sessionId) {
+        if (!UUID.test(sessionId)) return false
+        const s = await store.getSession(siteId, sessionId)
+        if (!s) return { retryAfter: 1 }
+        sid = sessionId
+        if (s.typeRank === 0 && s.ua === ua) max = difficulty.human
+      }
+      const salt = randomBytes(12).toString('hex')
+      const challenge = sha256(salt + randomInt(0, max + 1))
+      const exp = Date.now() + 5 * 60_000
+      return { algorithm: 'SHA-256', challenge, salt, maxNumber: max, signature: mac(secrets[0], [challenge, siteId, sid, exp].join('\n')), exp }
+    },
+
+    /** 03 §1 bước 4. null = tắt; false = 403 (sai / hết hạn / đã dùng / session không được cấp); { token, maxAge }. */
+    async redeemChallenge({ siteId, sessionId, salt, number, signature, exp, ua, ip } = {}) {
+      if (!secrets.length) return null
+      ip = normIp(ip)
+      if (typeof ua != 'string') ua = ''
+      const sid = sessionId ?? ''
+      if (typeof siteId != 'string' || typeof salt != 'string' || salt.length > 64 || !Number.isInteger(number) || number < 0) return false
+      if (!(typeof exp == 'number' && exp > Date.now()) || (sid && !UUID.test(sid))) return false
+      if (!macOk([sha256(salt + number), siteId, sid, exp].join('\n'), signature)) return false
+      if (!(await usedSalts.claim(salt))) return false // chống dùng lại lời giải (Redis: dùng chung mọi instance)
+      if (sid) {
+        const s = await store.getSession(siteId, sid)
+        if (!s || !usable(s, ua, ip) || s.type === 'bot') return false
+      }
+      const maxAge = sid ? clearanceTtl.session : clearanceTtl.anonymous
+      const p = Buffer.from(JSON.stringify({ site: siteId, sid: sid || null, ua: uaHash(ua), asn: ipInfo(ip, !ipOff).asn ?? null, exp: Date.now() + maxAge })).toString('base64url')
+      return { token: p + '.' + mac(secrets[0], p), maxAge }
+    },
+
     /** Không đọc / ghi store. Luật header chỉ chạy khi có `headers`. */
     async checkRequest({ siteId, ip, ua, headers, signals, method, url } = {}) {
       if (typeof ua != 'string') ua = typeof headers?.['user-agent'] == 'string' ? headers['user-agent'] : ''
@@ -337,7 +401,7 @@ export function createBotServer(opts = {}) {
         const ids = [...r.ids]
 
         // Bước 3: X-Bot-Session, không có thì cookie _bds. Chỉ dùng khi cùng UA (và ASN đã gặp nếu có GeoIP).
-        const sid = headers['x-bot-session'] ?? /(?:^|;\s*)_bds=([^;]*)/.exec(headers.cookie ?? '')?.[1]
+        const sid = headers['x-bot-session'] ?? cookieOf(headers, '_bds')
         let s = UUID.test(sid) ? await store.getSession(site, sid) : null
         if (s && !usable(s, ua, ip)) { s = null; ids.push('api.session-mismatch') }
         if (!s) ids.push('api.no-session')
@@ -350,11 +414,16 @@ export function createBotServer(opts = {}) {
           if (!ipOff && (await count(apiPerIp, `${site}\n${ip}\n${route}`)) > (lim?.ip ?? 600)) ids.push('api.burst-ip')
         }
 
+        // Bước 5 (03 §3): X-Bot-Clearance, không có thì cookie _bdk. Không đổi type / score (trọng số 0).
+        const token = headers['x-bot-clearance'] ?? cookieOf(headers, '_bdk')
+        const cleared = !!secrets.length && !!token && clearanceOk(token, { site, ua, ip, session: s })
+        if (secrets.length && token) ids.push(cleared ? 'challenge.passed' : 'challenge.invalid')
+
         // Bước 4: tín hiệu session + request, mỗi id một lần. Chỉ tính trong bộ nhớ, không ghi gì vào session.
         const sig = { ...s?.signals, ...toCounts(s ? sessionSignals(s, Date.now()) : []), ...toCounts(ids) }
         const v = score({ signals: sig, verifiedBot: r.verifiedBot ?? s?.verifiedBot }, opts)
         const type = !s ? (v.type === 'bot' ? 'bot' : 'unknown') : s.typeRank > v.rank ? s.type : v.type // nhãn session chỉ nâng
-        return { type, score: v.score, reasons: Object.keys(sig), cleared: false }
+        return { type, score: v.score, reasons: Object.keys(sig), cleared }
       }
       return async (req, res, next) => {
         try { req.bot = await judge(req) } catch (e) {

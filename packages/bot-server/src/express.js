@@ -29,6 +29,24 @@ export function expressHandlers(bot) {
       (err, req, res, next) => res.sendStatus(err.status === 413 ? 413 : 204),
     ],
 
+    // mvp2/03: GET → bài PoW, POST → lời giải → cookie _bdk + token. Mount: app.get('/bd/c', h.challenge); app.post('/bd/c', h.challenge)
+    challenge: [
+      express.json({ limit: 1024 }),
+      async (req, res) => {
+        res.set('Cache-Control', 'no-store')
+        const ua = req.get('user-agent') ?? ''
+        const r = req.method === 'POST'
+          ? await bot.redeemChallenge({ ...req.body, ua, ip: req.ip })
+          : await bot.issueChallenge({ siteId: req.query.site, sessionId: req.query.s, ua, ip: req.ip })
+        if (r === null) return res.sendStatus(404)
+        if (!r) return res.status(403).end()
+        if (req.method !== 'POST') return res.json(r)
+        res.cookie('_bdk', r.token, { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: r.maxAge })
+        res.json({ token: r.token })
+      },
+      (err, req, res, next) => res.status(err.status === 413 ? 413 : 403).end(),
+    ],
+
     // 05 bước 2: prefetch / prerender / preview của trình duyệt và request từ site khác (URL bẫy bị nhúng) → không tính
     async trap(req, res) {
       const h = (n) => req.get(n) ?? ''
