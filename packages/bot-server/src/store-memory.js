@@ -23,6 +23,7 @@ export function memoryStore({ max = 100_000, ttl = DAY } = {}) {
     async mergeSession(d) {
       const k = key(d.siteId, d.sessionId)
       let s = sessions.get(k)
+      if (s && s.ua !== d.ua) return null // mvp2/02 §1: session gắn với UA tạo ra nó
       if (!s) {
         s = {
           siteId: d.siteId, sessionId: d.sessionId, visitorId: d.visitorId, ip: d.ip, ua: d.ua,

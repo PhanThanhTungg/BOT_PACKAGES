@@ -52,7 +52,7 @@ export function createBotServer(opts = {}) {
   if (!store || !resolveSite) throw new TypeError('createBotServer: cần `store` và `resolveSite`')
 
   const queue = []
-  const stats = { dropped: 0 }
+  const stats = { dropped: 0, sessionMismatch: 0 }
   // Nhiều worker: một beacon chờ DNS / store chậm không chặn cả hàng đợi. Store ghi nguyên tử nên chạy song song an toàn.
   const WORKERS = 16
   let workers = 0
@@ -156,7 +156,7 @@ export function createBotServer(opts = {}) {
     const ipUaKey = siteId + '\n' + ipUa
     if (countIp && type !== 'load') await leavesPerIpUa.penalty(ipUaKey)
     if (type !== 'leave') {
-      const pv = await count(pvPerSession, siteId + '\n' + sessionId)
+      const pv = await count(pvPerSession, siteId + '\n' + sessionId + '\n' + uaHash(ua)) // UA khác không đẩy bộ đếm của session gốc
       if (pv > 90) ids.push('rate.pageviews-very-high')
       else if (pv > 30) ids.push('rate.pageviews-high')
     }
@@ -168,7 +168,7 @@ export function createBotServer(opts = {}) {
       leaves: type === 'load' ? 0 : 1,
       firstSeen: now, lastSeen: now,
     })
-    if (!session) return
+    if (!session) { stats.sessionMismatch++; return } // mvp2/02 §1: sessionId đã có với UA khác
 
     // Session mới = beacon tải trang đầu tiên của nó. ponytail: hai cửa sổ cố định (session mới, leave) không thẳng hàng — đủ cho ngưỡng thô
     const more = []

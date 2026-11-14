@@ -89,6 +89,24 @@ test('thiếu store / resolveSite → lỗi cấu hình khi khởi tạo', () =>
   assert.throws(() => createBotServer({ store: memoryStore() }), TypeError)
 })
 
+test('beacon dùng sessionId với UA khác bị bỏ (mvp2/02 §1)', async () => {
+  const changes = []
+  const bot = make({ onSessionChange: (s, prev) => changes.push([s.type, prev]) })
+  const send = (ua) => bot.collect({ body: beacon(), headers: { 'user-agent': ua }, ip: '1.2.3.4' })
+  await send('UA')
+  await flush()
+  const before = await bot.getVerdict({ siteId: 'demo', sessionId: SID })
+  for (let i = 0; i < 31; i++) await send('curl/8.0')
+  await flush()
+  assert.equal(bot.stats.sessionMismatch, 31)
+  assert.equal(changes.length, 1)
+  assert.deepEqual(await bot.getVerdict({ siteId: 'demo', sessionId: SID }), before)
+  // beacon lệch UA không được đẩy bộ đếm pageview của session gốc
+  await send('UA')
+  await flush()
+  assert.ok(!(await bot.getVerdict({ siteId: 'demo', sessionId: SID })).reasons.includes('rate.pageviews-high'))
+})
+
 test('beacon sai schema / sai version / site lạ → không gọi store; trường lạ bị bỏ', async () => {
   const spy = spyStore()
   const bot = make({ store: spy.store })

@@ -49,3 +49,12 @@ test('findLatestByVisitor: session mới nhất, lọc theo sinceMs', async () =
   assert.equal(await st.findLatestByVisitor('s', 'v', 400), null)
   assert.equal(await st.getSession('s', 'zzz'), null)
 })
+
+test('mergeSession: sessionId đã có với ua khác → null, không ghi (mvp2/02 §1)', async () => {
+  const st = memoryStore()
+  await st.mergeSession(delta({ signals: { x: 1 } }))
+  assert.equal(await st.mergeSession(delta({ ua: 'Other', signals: { x: 1 } })), null)
+  const s = await st.getSession('s', 'a')
+  assert.deepEqual(s.signals, { x: 1 })
+  assert.equal(s.pageviews, 1)
+})
