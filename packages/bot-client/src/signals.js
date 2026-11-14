@@ -24,6 +24,8 @@ export function cheap() {
     hc: n.hardwareConcurrency,
     dm: n.deviceMemory,
     uach: u && { brands: u.brands?.map((b) => b.brand + ';' + b.version), platform: u.platform, mobile: u.mobile },
+    tz: Intl.DateTimeFormat().resolvedOptions().timeZone, // mvp2/01 §4
+    tzo: new Date().getTimezoneOffset(),
   }
 }
 
