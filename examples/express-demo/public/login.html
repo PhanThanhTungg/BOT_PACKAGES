@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Đăng nhập — express-demo</title>
+  <script src="/assets/bot-client.js" data-endpoint="/bd/e" data-site="demo" data-trap="/bd/t" data-cookie defer></script>
+</head>
+<body>
+  <h1>Đăng nhập</h1>
+  <!-- Form POST thường (không JS): session đi theo cookie _bds -->
+  <form method="post" action="/api/login">
+    <label>Email <input name="email" type="email" autocomplete="username" required></label>
+    <label>Mật khẩu <input name="password" type="password" autocomplete="current-password" required></label>
+    <button>Đăng nhập</button>
+  </form>
+  <p><label>Tìm kiếm <input id="q" autocomplete="off"></label> <span id="r"></span></p>
+  <script>
+    // Autocomplete: gắn bot.headers() vào fetch tới API của site
+    q.oninput = async () => {
+      const res = await fetch('/api/search?q=' + encodeURIComponent(q.value), { headers: self.__bd?.headers() })
+      r.textContent = (await res.json()).items.join(', ')
+    }
+  </script>
+</body>
+</html>

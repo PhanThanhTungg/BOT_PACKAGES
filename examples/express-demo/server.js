@@ -21,6 +21,31 @@ const app = express()
 app.post('/bd/e', h.collect)
 app.options('/bd/e', h.collect)
 app.get('/bd/t/:siteId/:token', h.trap)
+
+// mvp2/00 §4: middleware chỉ gắn nhãn req.bot. Chỉ mount lên route do trình duyệt gọi; webhook / app mobile → skip.
+app.use('/api', bot.middleware({
+  siteId: SITE,
+  skip: (req) => req.path.startsWith('/webhook/'),
+  // Siết login (10 lượt / phút / session); autocomplete để mặc định 120 / 600
+  apiRateLimit: (req) => (req.path === '/login' ? { session: 10, ip: 100 } : undefined),
+}))
+// Gợi ý bảng 00 §4: bot → 403; unknown / suspicious chưa cleared → 401 { challenge: true }; còn lại cho qua
+const guard = (req, res, next) => {
+  const { type, cleared, reasons } = req.bot
+  console.log('api', req.method, req.originalUrl, type, reasons.join(' '))
+  if (type === 'bot') return res.status(403).json({ error: 'forbidden' })
+  if ((type === 'unknown' || type === 'suspicious') && !cleared) return res.status(401).json({ challenge: true })
+  next()
+}
+app.post('/api/login', express.urlencoded({ extended: false }), guard, (req, res) => {
+  res.send(`Xin chào ${String(req.body?.email ?? '').replace(/[<>&"]/g, '')} — req.bot.type = ${req.bot.type}`)
+})
+app.get('/api/search', (req, res) => {
+  const q = String(req.query.q ?? '').toLowerCase()
+  res.json({ bot: req.bot.type, items: ['áo', 'áo khoác', 'quần', 'giày', 'mũ'].filter((x) => x.startsWith(q)) })
+})
+// Webhook giả lập (Stripe…): trong skip → req.bot.type = 'skipped'
+app.post('/api/webhook/payment', (req, res) => res.json({ bot: req.bot.type }))
 app.get('/api/verdict', async (req, res) => {
   res.json(await bot.getVerdict({ siteId: SITE, sessionId: req.query.sid, visitorId: req.query.vid }))
 })
