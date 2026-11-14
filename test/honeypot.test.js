@@ -15,7 +15,7 @@ const beacon = (o = {}) => JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'l
 const flush = async () => { for (let i = 0; i < 20; i++) await tick() }
 const make = (o = {}) => {
   const store = memoryStore()
-  const bot = createBotServer({ store, resolveSite: async (id) => (id === 'demo' || id === 'b' ? { origins: [] } : null), ...o })
+  const bot = createBotServer({ store, lists: false, resolveSite: async (id) => (id === 'demo' || id === 'b' ? { origins: [] } : null), ...o })
   const send = async ({ ip = IP, ua = UA, ...b } = {}) => {
     await bot.collect({ body: beacon(b), headers: { 'user-agent': ua }, ip })
     await flush()

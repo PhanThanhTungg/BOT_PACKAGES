@@ -87,7 +87,7 @@ test('header mâu thuẫn: ch-mismatch, ch-on-non-chromium, sec-fetch-invalid, t
 // ---- tích hợp qua collect()
 
 const SITE = 'demo', ORIGIN = 'https://shop.example'
-const make = (o = {}) => createBotServer({ store: memoryStore(), resolveSite: async (id) => (id === SITE ? { origins: [ORIGIN] } : null), ...o })
+const make = (o = {}) => createBotServer({ store: memoryStore(), lists: false, resolveSite: async (id) => (id === SITE ? { origins: [ORIGIN] } : null), ...o })
 const beacon = (o = {}) => JSON.stringify({ v: '0.1.0', siteId: SITE, type: 'load', visitorId: randomUUID(), sessionId: randomUUID(), pageviewId: randomUUID(), ...o })
 const chromeHeaders = { ...base, ...REAL.chrome, 'user-agent': UA.chrome, origin: ORIGIN }
 const flush = async () => { for (let i = 0; i < 50; i++) await tick() }

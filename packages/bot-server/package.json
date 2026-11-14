@@ -4,7 +4,8 @@
   "license": "UNLICENSED",
   "type": "module",
   "files": [
-    "src"
+    "src",
+    "data"
   ],
   "exports": {
     ".": "./src/index.js",
@@ -22,6 +23,7 @@
     }
   },
   "dependencies": {
+    "@maxmind/geoip2-node": "^7.1.0",
     "ajv": "^8.20.0",
     "isbot": "^5.2.3",
     "lru-cache": "^11.5.3",

@@ -6,6 +6,7 @@ import { RateLimiterMemory } from 'rate-limiter-flexible'
 import { score } from './scoring.js'
 import { loadSignals, leaveSignals, sessionSignals } from './client-signals.js'
 import { serverSignals } from './server-signals.js'
+import { ipReputation } from './ip-reputation.js'
 
 export { memoryStore } from './store-memory.js'
 
@@ -48,7 +49,7 @@ const parse = (body) => {
 
 /** packages.md §5. */
 export function createBotServer(opts = {}) {
-  const { store, resolveSite, onSessionChange, onTrapHit, onRateLimit, onError, maxQueue = 10_000, maxBodyBytes = 8192, rateLimitPerIp = 600 } = opts
+  const { store, resolveSite, onSessionChange, onTrapHit, onRateLimit, onError, maxQueue = 10_000, maxBodyBytes = 8192, rateLimitPerIp = 600, geoip, cacheDir, lists } = opts
   if (!store || !resolveSite) throw new TypeError('createBotServer: cần `store` và `resolveSite`')
 
   const queue = []
@@ -102,6 +103,10 @@ export function createBotServer(opts = {}) {
     workers--
   }
 
+  const rep = ipReputation({ geoip, cacheDir, lists, report })
+  // IP không đáng tin (`trust proxy` sai) → không tra uy tín IP
+  const ipInfo = (ip, byIp) => (byIp ? rep.check(ip) : { ids: [] })
+
   const toCounts = (ids) => Object.fromEntries(ids.map((id) => [id, 1]))
   const signalsOf = serverSignals()
 
@@ -134,7 +139,8 @@ export function createBotServer(opts = {}) {
     const ua = typeof headers['user-agent'] == 'string' ? headers['user-agent'] : ''
     // Origin lạ không được dùng để né luật "thiếu Sec-Fetch / Client Hints" của trang HTTP
     const server = await signalsOf({ ip, ua, headers: mismatch ? { ...headers, origin: undefined } : headers, verifyIp: byIp })
-    const ids = [...extra, ...server.ids]
+    const net = ipInfo(ip, byIp)
+    const ids = [...extra, ...server.ids, ...net.ids]
     if (type !== 'leave') ids.push(...loadSignals(raw, headers))
     const trapKey = siteId + '\n' + sessionId
     if (trapSessions.get(trapKey) === uaHash(ua)) {
@@ -163,6 +169,7 @@ export function createBotServer(opts = {}) {
 
     let session = await store.mergeSession({
       siteId, sessionId, visitorId: beacon.visitorId, ip, ua,
+      asn: net.asn, asnOrg: net.asnOrg, country: net.country,
       signals: toCounts(ids), counters, verifiedBot: server.verifiedBot,
       pageviews: type === 'leave' ? 0 : 1,
       leaves: type === 'load' ? 0 : 1,
@@ -183,6 +190,8 @@ export function createBotServer(opts = {}) {
   return {
     maxBodyBytes,
     stats,
+    /** Lượt nạp đầu GeoIP / Tor list xong (thành công hay không). Không cần chờ: trước lúc đó chỉ thiếu tín hiệu ip.*. */
+    ready: rep.ready.then(() => {}),
 
     /** Adapter dùng cho CORS (03 bước 1): origin thuộc một site đã tra gần đây. */
     corsAllowed: (origin) => origins.has(origin),
@@ -281,7 +290,7 @@ export function createBotServer(opts = {}) {
     async checkRequest({ siteId, ip, ua, headers, signals } = {}) {
       if (typeof ua != 'string') ua = typeof headers?.['user-agent'] == 'string' ? headers['user-agent'] : ''
       const s = await signalsOf({ ip: normIp(ip), ua, headers, beacon: false, verifyIp: !ipOff })
-      const sig = { ...signals, ...toCounts(s.ids) }
+      const sig = { ...signals, ...toCounts([...s.ids, ...ipInfo(normIp(ip), !ipOff).ids]) }
       const { type, score: sc } = score({ signals: sig, verifiedBot: s.verifiedBot }, opts)
       return { type, score: sc, reasons: Object.keys(sig) }
     },

@@ -40,3 +40,19 @@ Dòng đầu để bot tốt tuân thủ không vào bẫy. Dòng thứ hai là 
 **4. Speculation Rules / prefetch:** loại `<trapPath>` khỏi rule prefetch của site. Adapter đã bỏ qua request có `Sec-Purpose` / `Purpose: prefetch`, `X-Purpose: preview`, `X-Moz: prefetch` và `Sec-Fetch-Site: cross-site`; tự gọi `bot.trapHit({ siteId, ip, ua, token })` thì phải tự lọc như vậy.
 
 **5. Kết quả:** `onTrapHit({ siteId, ip, ua, source, verified, verifiedBot })`, `source` ∈ `js` · `static` · `robots`. Bot tốt đã xác thực DNS có `verified: true` và không bị gắn cờ. Lưu lại để báo cáo crawler (số lượt, IP / UA hàng đầu). Session bấm link JS của chính nó có `honeypot.link`; session khác cùng IP + UA có `honeypot.ip-ua`.
+
+## Uy tín IP (GeoIP, Tor)
+
+```js
+createBotServer({
+  geoip: { asnPath: '/var/lib/GeoIP/GeoLite2-ASN.mmdb', countryPath: '/var/lib/GeoIP/GeoLite2-Country.mmdb' },
+  cacheDir: '/var/cache/bot-server', // lưu bản Tor exit list tốt gần nhất, dùng khi khởi động lại
+  lists: { tor: 'https://check.torproject.org/torbulkexitlist' }, // đổi sang mirror nội bộ; `false` = không gọi mạng, chỉ đọc cacheDir
+})
+```
+
+- **File `.mmdb` do bạn tự tải** (`geoipupdate` chạy cron với license key MaxMind của bạn); package không kèm file. Tài khoản MaxMind, cập nhật DB theo EULA và dòng ghi nguồn _"This product includes GeoLite2 data created by MaxMind, available from https://www.maxmind.com"_ là trách nhiệm của bên dùng. Cần chính xác hơn thì dùng GeoIP2 trả phí, cùng định dạng.
+- Mỗi giờ kiểm `mtime`: thay file là có hiệu lực, không cần khởi động lại. Tor list tải lại mỗi 30 phút.
+- Thiếu file / tải lỗi → `onError` cảnh báo, không có tín hiệu `ip.*`, mọi thứ khác vẫn chạy. `await bot.ready` nếu muốn chờ lượt nạp đầu.
+- Tín hiệu (nhóm môi trường, một mình tối đa `suspicious`): `ip.datacenter` (ASN trong [`data/hosting-asn.json`](data/hosting-asn.json)), `ip.tor`, `ip.asn-hopping` (≥ 3 ASN trong một session). Session có thêm `asn`, `asnOrg`, `country`, `asns` (tối đa 5).
+- Môi trường chặn egress: `lists: false` và tự đặt `tor-exit.txt` (mỗi dòng một IP) vào `cacheDir`.

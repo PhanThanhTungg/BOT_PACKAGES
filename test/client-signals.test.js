@@ -91,7 +91,7 @@ const flush = async () => { for (let i = 0; i < 20; i++) await tick() }
 
 test('collect: tín hiệu client vào session, bộ đếm leave cộng dồn, no-interaction sau 3 trang', async () => {
   const store = memoryStore()
-  const bot = createBotServer({ store, resolveSite: async () => ({ origins: [] }) })
+  const bot = createBotServer({ store, lists: false, resolveSite: async () => ({ origins: [] }) })
   const send = (type, signals) => bot.collect({ body: JSON.stringify({ v: '0.1.0', siteId: 'demo', sessionId: SID, visitorId: SID, pageviewId: SID, type, signals }), headers: { 'user-agent': CHROME, ...CH, 'accept-language': 'vi', 'accept-encoding': 'gzip', 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'empty' } })
   await send('load', { webdriver: true })
   for (let i = 0; i < 3; i++) await send('leave', { trusted: {}, untrusted: {}, visibleMs: 3000 })
@@ -106,7 +106,7 @@ test('collect: tín hiệu client vào session, bộ đếm leave cộng dồn, 
 
 test('getVerdict xét lại no-leave khi load cuối đã cũ ≥ 60 giây', async () => {
   const store = memoryStore()
-  const bot = createBotServer({ store, resolveSite: async () => ({ origins: [] }) })
+  const bot = createBotServer({ store, lists: false, resolveSite: async () => ({ origins: [] }) })
   const old = Date.now() - 61_000
   const s = await store.mergeSession({ siteId: 'demo', sessionId: SID, visitorId: 'v', ip: '', ua: '', signals: {}, counters: {}, pageviews: 3, leaves: 0, firstSeen: old, lastSeen: old })
   await store.raiseType(s, 'human', 0, 0)

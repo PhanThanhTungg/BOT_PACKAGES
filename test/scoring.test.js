@@ -78,7 +78,7 @@ test('ghi đè weights / thresholds', () => {
   assert.equal(v(['client.tampered-api', 'behavior.no-interaction'], { weights: { 'behavior.no-interaction': 0 } }).type, 'suspicious')
   const u0 = v(['behavior.untrusted-events', 'client.headless-renderer'], { weights: { 'behavior.untrusted-events': 0 } })
   assert.deepEqual([u0.score, u0.type], [40, 'suspicious'])
-  assert.deepEqual([v(['ip.datacenter']).score, v(['ip.datacenter']).type], [0, 'human'])
+  assert.deepEqual([v(['x.unknown']).score, v(['x.unknown']).type], [0, 'human']) // id lạ: trọng số 0, nhóm môi trường
 })
 
 test('declared-bot', () => {
@@ -102,7 +102,7 @@ const flush = async () => { for (let i = 0; i < 20; i++) await tick() }
 const setup = (o) => {
   const changes = []
   const bot = createBotServer({
-    store: memoryStore(), resolveSite: async (id) => (id === 'demo' ? { origins: [] } : null),
+    store: memoryStore(), lists: false, resolveSite: async (id) => (id === 'demo' ? { origins: [] } : null),
     onSessionChange: (s, prev) => changes.push([s.type, prev]), ...o,
   })
   const send = async (headers) => { await bot.collect({ body, headers, ip: '1.2.3.4' }); await flush() }

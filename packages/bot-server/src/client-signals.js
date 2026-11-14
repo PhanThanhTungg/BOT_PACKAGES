@@ -80,5 +80,6 @@ export function sessionSignals(session, now) {
   if ((c.longViews ?? 0) >= 3 && !c.interactions) out.push('behavior.no-interaction')
   // 60 giây: Ctrl+click chép sessionStorage sang tab mới → vài `load` cùng sessionId, chưa có `leave` ngay
   if (session.pageviews >= 3 && !session.leaves && now - session.lastSeen >= 60_000) out.push('behavior.no-leave')
+  if ((session.asns?.length ?? 0) >= 3) out.push('ip.asn-hopping') // mvp2/01 §3: Wi-Fi ↔ 4G chỉ 2 ASN
   return out.filter((id) => !session.signals?.[id])
 }

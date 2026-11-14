@@ -1,0 +1,19 @@
+[
+  { "asn": 16509, "name": "Amazon (AMAZON-02)", "kind": "cloud" },
+  { "asn": 14618, "name": "Amazon (AMAZON-AES)", "kind": "cloud" },
+  { "asn": 396982, "name": "Google Cloud Platform", "kind": "cloud" },
+  { "asn": 8075, "name": "Microsoft", "kind": "cloud" },
+  { "asn": 45102, "name": "Alibaba Cloud", "kind": "cloud" },
+  { "asn": 132203, "name": "Tencent Cloud", "kind": "cloud" },
+  { "asn": 31898, "name": "Oracle Cloud", "kind": "cloud" },
+  { "asn": 14061, "name": "DigitalOcean", "kind": "vps" },
+  { "asn": 16276, "name": "OVH", "kind": "vps" },
+  { "asn": 24940, "name": "Hetzner", "kind": "vps" },
+  { "asn": 63949, "name": "Akamai Connected Cloud (Linode)", "kind": "vps" },
+  { "asn": 20473, "name": "Vultr (The Constant Company)", "kind": "vps" },
+  { "asn": 51167, "name": "Contabo", "kind": "vps" },
+  { "asn": 12876, "name": "Scaleway", "kind": "vps" },
+  { "asn": 60781, "name": "Leaseweb Netherlands", "kind": "vps" },
+  { "asn": 9009, "name": "M247", "kind": "vpn-host" },
+  { "asn": 212238, "name": "Datacamp (CDNEXT)", "kind": "vpn-host" }
+]

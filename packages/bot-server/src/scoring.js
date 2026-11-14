@@ -44,6 +44,10 @@ const TABLE = {
   'rate.ip-flood': [40, E],
   'honeypot.link': [100, D],
   'honeypot.ip-ua': [40, E],
+  // mvp2/08 §1
+  'ip.datacenter': [40, E],
+  'ip.tor': [40, E],
+  'ip.asn-hopping': [40, E],
 }
 // Họ: các tín hiệu cùng một sự việc, chỉ tính cái nặng nhất. Id khác là họ riêng.
 const FAMILY = {
