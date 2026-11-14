@@ -6,8 +6,9 @@ import { RateLimiterMemory, RateLimiterRedis } from 'rate-limiter-flexible'
 
 const TIMEOUT = 50
 const PREFIX = 'bd:'
-// Một lệnh lỗi / quá 50 ms → bỏ qua Redis 5 giây: beacon gọi vài lệnh nối tiếp, mỗi lệnh chờ 50 ms là response chậm 150 ms
-const DOWN_MS = 5000
+// ≥ 3 lệnh lỗi / quá 50 ms trong 1 giây → bỏ qua Redis 5 giây: beacon gọi vài lệnh nối tiếp, mỗi lệnh chờ 50 ms là response chậm 150 ms.
+// Một lệnh chậm lẻ (GC, CPU bận) không ngắt.
+const DOWN_MS = 5000, TRIP = 3
 
 const within = (p) => {
   let timer
@@ -16,10 +17,12 @@ const within = (p) => {
 
 export function sharedState({ redis, report }) {
   let warned = 0 // Redis down → báo onError tối đa 1 lần / phút, không theo từng beacon
-  let downUntil = 0
+  let downUntil = 0, fails = 0, failsSince = 0
   const down = () => Date.now() < downUntil
   const fail = (name, e) => {
-    downUntil = Date.now() + DOWN_MS
+    const now = Date.now()
+    if (now - failsSince > 1000) { fails = 0; failsSince = now }
+    if (++fails >= TRIP) downUntil = now + DOWN_MS
     if (Date.now() - warned > 60_000) { warned = Date.now(); report(new Error(`bot-server: redis lỗi ở ${name} (${e.message}) — tạm dùng RAM / bỏ qua cờ`)) }
   }
   const safe = (name, fn, fallback) => (down() ? Promise.resolve(fallback) : within(Promise.resolve().then(fn)).catch((e) => { fail(name, e); return fallback }))
