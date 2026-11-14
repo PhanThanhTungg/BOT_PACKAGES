@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="vi">
+<head><meta charset="utf-8"><title>Khai báo máy QA</title>
+<script src="/assets/bot-client.js" data-endpoint="/bd/e" data-site="demo" defer></script></head>
+<body>
+<h1>Khai báo máy QA</h1>
+<p>Mỗi trình duyệt QA khai một lần. Session của <code>visitorId</code> này được gắn nhãn <code>human</code> (<code>internal-human</code>) khi kết thúc.</p>
+<p>visitorId: <code id="vid">…</code></p>
+<form id="f"><label>LABEL_TOKEN <input id="tok" type="password" autocomplete="off" required></label> <button>Khai báo</button></form>
+<p id="out" role="status"></p>
+<script>
+addEventListener('DOMContentLoaded', () => {
+  vid.textContent = self.__bd?.visitorId ?? '(bot-client chưa chạy)'
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const r = await fetch('/internal/qa', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tok.value }, body: JSON.stringify({ visitorId: self.__bd.visitorId }) })
+    out.textContent = r.ok ? 'Đã khai báo.' : 'Lỗi ' + r.status
+  })
+})
+</script>
+</body>
+</html>

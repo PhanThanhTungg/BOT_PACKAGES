@@ -1,10 +1,11 @@
 import express from 'express'
-import { randomBytes } from 'node:crypto'
+import { hash, randomBytes } from 'node:crypto'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createBotServer, memoryStore } from '@tung/bot-server'
 import { expressHandlers } from '@tung/bot-server/express'
 import { featuresJob, jsonl, memorySessions } from './features.js'
+import { autoLabel, labelStore, qaVisitors } from './labels.js'
 
 const PORT = Number(process.env.PORT ?? 3000)
 const SITE = 'demo'
@@ -27,8 +28,14 @@ const bot = createBotServer({
   ...(process.env.POW_HUMAN && { challengeDifficulty: { human: Number(process.env.POW_HUMAN) } }),
 })
 const h = expressHandlers(bot)
-// mvp2/06 §3: mỗi phút ghi features của session đã nghỉ 30 phút → data/features.jsonl
-const logFeatures = featuresJob({ sessions, write: jsonl(fileURLToPath(new URL('features.jsonl', DATA))) })
+// mvp2/06 §1, §3: mỗi phút, session đã nghỉ 30 phút (IDLE_MIN để thử) → nhãn tự động (honeypot, internal-human) → data/labels.jsonl,
+// features (lấy mẫu) → data/features.jsonl
+const labels = labelStore(fileURLToPath(new URL('labels.jsonl', DATA)))
+const qa = qaVisitors(fileURLToPath(new URL('qa-visitors.json', DATA)))
+const logFeatures = featuresJob({
+  sessions, write: jsonl(fileURLToPath(new URL('features.jsonl', DATA))), keep: autoLabel({ labels, qa }),
+  ...(process.env.IDLE_MIN && { idleMs: Number(process.env.IDLE_MIN) * 60_000 }),
+})
 setInterval(() => logFeatures().catch((e) => console.error('features', e)), 60_000).unref()
 
 const app = express()
@@ -78,6 +85,21 @@ app.get('/api/search', (req, res) => {
 app.post('/api/webhook/payment', (req, res) => res.json({ bot: req.bot.type }))
 app.get('/api/verdict', async (req, res) => {
   res.json(await bot.getVerdict({ siteId: SITE, sessionId: req.query.sid, visitorId: req.query.vid }))
+})
+// mvp2/06 §1: nhãn synthetic (bot-matrix.js) và khai máy QA (/qa.html). Không có LABEL_TOKEN → tắt (404).
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const TOKEN = process.env.LABEL_TOKEN
+const sha = (s) => hash('sha256', String(s))
+const internal = (req, res, next) => (TOKEN && sha(req.get('authorization')) === sha(`Bearer ${TOKEN}`) ? next() : res.sendStatus(404))
+app.post('/internal/labels', internal, express.json({ limit: 1024 }), async (req, res) => {
+  if (!UUID.test(req.body?.sessionId)) return res.sendStatus(400)
+  await labels.add({ siteId: SITE, sessionId: req.body.sessionId, label: 'bot', source: 'synthetic' })
+  res.sendStatus(204)
+})
+app.post('/internal/qa', internal, express.json({ limit: 1024 }), async (req, res) => {
+  if (!UUID.test(req.body?.visitorId)) return res.sendStatus(400)
+  await qa.add(req.body.visitorId)
+  res.sendStatus(204)
 })
 app.use('/assets', express.static(dirname(fileURLToPath(import.meta.resolve('@tung/bot-client/iife')))))
 // mvp2/00 §4 route HTML: đếm trang không có beacon (scraper không chạy JS) → onNoScriptTraffic. Chỉ báo cáo, không chặn.

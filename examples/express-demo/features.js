@@ -31,18 +31,18 @@ export function memorySessions(store) {
 }
 
 /**
- * Trả hàm chạy một lượt (gọi mỗi phút). Lấy mẫu 06 §3: type ≠ human hoặc keep(s) (có đơn / có nhãn) → 100%, human còn lại → humanRate.
- * Session không được chọn vẫn đánh dấu featuresLoggedAt để không xét lại.
+ * Trả hàm chạy một lượt (gọi mỗi phút). keep(s) chạy cho mọi session nghỉ (chỗ ghi nhãn tự động), trả true nếu có đơn / có nhãn.
+ * Lấy mẫu 06 §3: type ≠ human hoặc keep → 100%, human còn lại → humanRate. Session không được chọn vẫn đánh dấu featuresLoggedAt.
  */
-export function featuresJob({ sessions, write, humanRate = 0.1, keep = async () => false, random = Math.random }) {
+export function featuresJob({ sessions, write, humanRate = 0.1, keep = async () => false, random = Math.random, idleMs = IDLE_MS }) {
   let running = false
   return async (now = Date.now()) => {
     if (running) return 0
     running = true
     let n = 0
     try {
-      for (const s of await sessions.idle(now - IDLE_MS)) {
-        const sampleRate = s.type !== 'human' || (await keep(s)) ? 1 : humanRate
+      for (const s of await sessions.idle(now - idleMs)) {
+        const sampleRate = (await keep(s)) || s.type !== 'human' ? 1 : humanRate
         if (random() < sampleRate) { await write({ ...toFeatures(s), sampleRate }); n++ }
         await sessions.markLogged(s, now)
       }
