@@ -149,7 +149,7 @@ test('DNS timeout → verify.unknown (cache 1 phút, không 24 giờ)', async (t
 })
 
 test('checkRequest: luật UA + header, signals bên dùng cộng thêm', async () => {
-  const bot = make()
+  const bot = make({ extraSignals: { 'x.custom': { weight: 0, group: 'env' } } })
   assert.deepEqual((await bot.checkRequest({ siteId: SITE, ip: '1.1.1.1', ua: 'curl/8' })).reasons, ['ua.http-library'])
   assert.deepEqual((await bot.checkRequest({ siteId: SITE, ip: '1.1.1.1', ua: UA.chrome })).reasons, [], 'không có headers → không xét luật header')
   const r = await bot.checkRequest({ siteId: SITE, ip: '1.1.1.1', ua: UA.chrome, headers: { 'user-agent': UA.chrome }, signals: { 'x.custom': 1 } })

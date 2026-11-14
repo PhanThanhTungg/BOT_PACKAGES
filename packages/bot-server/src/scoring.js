@@ -79,11 +79,15 @@ const RANK = { human: 0, suspicious: 1, 'declared-bot': 2, bot: 3, 'good-bot': 4
 const THRESHOLDS = { bot: 70, suspicious: 40, direct: 40, directFamilies: 2 }
 const STRONG = 70 // một tín hiệu trực tiếp ≥ 70 một mình đủ thành bot
 
+/** Id do package định nghĩa — extraSignals không được trùng. */
+export const isBuiltin = (id) => Object.hasOwn(TABLE, id)
+
 const sum = (o) => Math.min(100, Object.values(o).reduce((a, b) => a + b, 0))
 
-/** session: { signals: { id: count }, verifiedBot? }. opts: { weights?, thresholds? } (packages.md §5). */
+/** session: { signals: { id: count }, verifiedBot? }. opts: { weights?, thresholds?, extraSignals? } (packages.md §5, mvp2/08 §2). */
 export function score(session, opts = {}) {
   const weights = opts.weights ?? {}
+  const extra = opts.extraSignals ?? {}
   const t = { ...THRESHOLDS, ...opts.thresholds }
   const reasons = Object.keys(session.signals ?? {})
   const all = {}, direct = {}
@@ -91,11 +95,13 @@ export function score(session, opts = {}) {
   const tor = 'ip.tor' in (session.signals ?? {})
   for (const id of reasons) {
     if (tor && id.startsWith('client.tz-')) continue // mvp2/08 §2
-    // Id lạ (MVP2+ chưa có ở đây): trọng số từ `weights`, nhóm môi trường, họ riêng
-    const w = weights[id] ?? TABLE[id]?.[0] ?? 0
-    const f = FAMILY[id] ?? id
+    // Id của bên dùng (extraSignals, không trùng id package) → trọng số / nhóm / họ đã khai; họ tách không gian tên với họ của package.
+    // Id lạ khác: trọng số từ `weights`, nhóm môi trường, họ riêng.
+    const x = TABLE[id] ? null : Object.hasOwn(extra, id) ? extra[id] : null
+    const w = weights[id] ?? TABLE[id]?.[0] ?? (Number(x?.weight) || 0)
+    const f = FAMILY[id] ?? (x?.family ? 'x:' + x.family : id)
     all[f] = Math.max(all[f] ?? 0, w)
-    if (TABLE[id]?.[1] === D && w > 0) {
+    if ((TABLE[id]?.[1] ?? (x?.group === 'direct' ? D : E)) === D && w > 0) {
       direct[f] = Math.max(direct[f] ?? 0, w)
       maxDirect = Math.max(maxDirect, w)
     }

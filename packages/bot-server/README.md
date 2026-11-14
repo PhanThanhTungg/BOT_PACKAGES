@@ -9,6 +9,26 @@ Mỗi session có một nhãn, chỉ nâng không hạ: `human` < `suspicious` <
 - Bảng trọng số, nhóm, họ: [requirements/mvp1/06-scoring.md](../../requirements/mvp1/06-scoring.md).
 - Session gắn với trình duyệt tạo ra nó: beacon mang `sessionId` đã có nhưng UA khác bị bỏ (`stats.sessionMismatch`). Khi hỏi nhãn cho một request, truyền `getVerdict({ siteId, sessionId, ua, ip })`: UA khác, hoặc ASN (khi có GeoIP) chưa từng gặp trong session → `null`, như không có session.
 
+### Tín hiệu của bạn: `extraSignals` + `addSignals()`
+
+Nạp tín hiệu package cố ý không tự làm (sự kiện giỏ hàng / thanh toán, điểm bot của CDN / WAF, JA4…). Mỗi id phải khai trước:
+
+```js
+const bot = createBotServer({ …, extraSignals: {
+  'shop.payment-attempts': { weight: 60, group: 'direct', family: 'payment' },
+  'shop.payment-attempts-high': { weight: 80, group: 'direct', family: 'payment' },  // cùng họ → chỉ tính cái nặng nhất
+  'cf.bot-score-low': { weight: 40, group: 'env' },  // bộ đếm theo IP / điểm từ bên ngoài: khai 'env'
+} })
+
+await bot.addSignals({ siteId, sessionId, signals: ['shop.payment-attempts-high'] })  // → { type, score, reasons } | null
+// Không có session (đơn hàng, request lẻ): cf-bot-score của Cloudflare
+await bot.checkRequest({ siteId, ip, headers, signals: Number(req.get('cf-bot-score')) < 30 ? ['cf.bot-score-low'] : [] })
+```
+
+- `signals`: mảng id hoặc `{ id: số }`. Id chưa khai, hoặc trùng id của package → bỏ qua, báo `onError`.
+- Cùng luật như tín hiệu có sẵn: gộp họ, nhóm `direct` / `env` (môi trường một mình không bao giờ ra `bot`), ngưỡng; `weights` ghi đè được.
+- `addSignals` ghi vào session rồi chấm lại ngay → có thể nâng nhãn, `onSessionChange` gọi khi nhãn đổi. Bộ đếm riêng của bạn tự đếm (có thể dùng chung Redis).
+
 ## Gắn nhãn request API: `bot.middleware()`
 
 ```js

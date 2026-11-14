@@ -2,7 +2,7 @@ import { createRequire } from 'node:module'
 import { createHmac, hash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { Ajv } from 'ajv'
 import { LRUCache } from 'lru-cache'
-import { score } from './scoring.js'
+import { isBuiltin, score } from './scoring.js'
 import { loadSignals, leaveSignals, sessionSignals, tzSignals } from './client-signals.js'
 import { serverSignals } from './server-signals.js'
 import { ipReputation } from './ip-reputation.js'
@@ -133,6 +133,18 @@ export function createBotServer(opts = {}) {
 
   const toCounts = (ids) => Object.fromEntries(ids.map((id) => [id, 1]))
 
+  // mvp2/08 §2: tín hiệu của bên dùng phải khai trong extraSignals và không trùng id của package
+  const extra = opts.extraSignals ?? {}
+  for (const id in extra) if (isBuiltin(id)) report(new Error(`extraSignals: '${id}' trùng id của package — bỏ qua`))
+  const declared = (id) => Object.hasOwn(extra, id) && !isBuiltin(id)
+  // signals: mảng id hoặc { id: số } → id hợp lệ; id bỏ đi báo onError một lần cho cả lượt
+  const userIds = (signals, where) => {
+    const ids = Array.isArray(signals) ? signals : Object.keys(signals ?? {})
+    const bad = ids.filter((id) => !declared(id))
+    if (bad.length) report(new Error(`${where}: bỏ tín hiệu chưa khai trong extraSignals / trùng id của package: ${bad.join(', ')}`))
+    return ids.filter(declared)
+  }
+
   // mvp2/03: PoW + clearance. Không có clearanceSecret → tắt hẳn. Phần tử đầu dùng để ký, mọi phần tử dùng để kiểm (xoay khoá).
   const secrets = [opts.clearanceSecret].flat().filter((k) => typeof k == 'string' && k)
   const difficulty = { human: 50_000, suspicious: 500_000, ...opts.challengeDifficulty }
@@ -206,6 +218,12 @@ export function createBotServer(opts = {}) {
     if (!ids.length) return null
     const { siteId, sessionId, visitorId, ip, ua, firstSeen, lastSeen } = session
     return store.mergeSession({ siteId, sessionId, visitorId, ip, ua, signals: toCounts(ids), counters: {}, pageviews: 0, leaves: 0, firstSeen, lastSeen })
+  }
+
+  // Ghi thêm tín hiệu vào session đã có rồi chấm lại (addSignals, auth.multi-key-session). Trả session sau khi chấm.
+  async function pushSignals(session, ids) {
+    const more = await addSessionSignals(session, Date.now(), ids)
+    return more ? classify(more) : session
   }
 
   // Chấm điểm (06) → raiseType → onSessionChange nếu nhãn đổi. Trả nhãn sau khi nâng.
@@ -444,17 +462,28 @@ export function createBotServer(opts = {}) {
         if (ip) await Promise.all([afIp.add(`${site}\n${ip}`, kh), afKey.add(`${site}\n${kh}`, ip)])
         if (sid && (await afSession.add(`${site}\n${sid}`, kh)) >= AUTH.multiKeySession) {
           const s = await store.getSession(site, sid)
-          const more = s && (await addSessionSignals(s, Date.now(), ['auth.multi-key-session']))
-          if (more) await classify(more)
+          if (s) await pushSignals(s, ['auth.multi-key-session'])
         }
       })().catch(report)
+    },
+
+    /**
+     * mvp2/08 §2: nạp tín hiệu bên dùng (đã khai trong extraSignals) vào session rồi chấm lại — có thể nâng nhãn.
+     * signals: mảng id hoặc { id: số }. Trả { type, score, reasons } hoặc null nếu không có session.
+     */
+    async addSignals({ siteId, sessionId, signals } = {}) {
+      let s = typeof sessionId == 'string' ? await store.getSession(siteId, sessionId) : null
+      if (!s) return null
+      const ids = userIds(signals, 'addSignals')
+      if (ids.length) s = await pushSignals(s, ids)
+      return { type: s.type, score: s.score, reasons: Object.keys(s.signals) }
     },
 
     /** Không đọc / ghi store. Luật header chỉ chạy khi có `headers`. */
     async checkRequest({ siteId, ip, ua, headers, signals, method, url } = {}) {
       if (typeof ua != 'string') ua = typeof headers?.['user-agent'] == 'string' ? headers['user-agent'] : ''
       const r = await requestSignals({ ip: normIp(ip), ua, headers, method, url })
-      const sig = { ...signals, ...toCounts(r.ids) }
+      const sig = { ...toCounts(userIds(signals, 'checkRequest')), ...toCounts(r.ids) }
       const { type, score: sc } = score({ signals: sig, verifiedBot: r.verifiedBot }, opts)
       return { type, score: sc, reasons: Object.keys(sig) }
     },
