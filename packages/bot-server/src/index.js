@@ -2,11 +2,11 @@ import { createRequire } from 'node:module'
 import { hash } from 'node:crypto'
 import { Ajv } from 'ajv'
 import { LRUCache } from 'lru-cache'
-import { RateLimiterMemory } from 'rate-limiter-flexible'
 import { score } from './scoring.js'
 import { loadSignals, leaveSignals, sessionSignals, tzSignals } from './client-signals.js'
 import { serverSignals } from './server-signals.js'
 import { ipReputation } from './ip-reputation.js'
+import { sharedState } from './shared-state.js'
 
 export { memoryStore } from './store-memory.js'
 
@@ -49,7 +49,7 @@ const parse = (body) => {
 
 /** packages.md §5. */
 export function createBotServer(opts = {}) {
-  const { store, resolveSite, onSessionChange, onTrapHit, onRateLimit, onError, maxQueue = 10_000, maxBodyBytes = 8192, rateLimitPerIp = 600, geoip, cacheDir, lists } = opts
+  const { store, resolveSite, onSessionChange, onTrapHit, onRateLimit, onError, maxQueue = 10_000, maxBodyBytes = 8192, rateLimitPerIp = 600, geoip, cacheDir, lists, redis } = opts
   if (!store || !resolveSite) throw new TypeError('createBotServer: cần `store` và `resolveSite`')
 
   const queue = []
@@ -72,13 +72,15 @@ export function createBotServer(opts = {}) {
       return site
     },
   })
-  const limiter = new RateLimiterMemory({ points: rateLimitPerIp, duration: 60 }) // bước 5, khoá ip + siteId
-  const bad = new RateLimiterMemory({ points: BAD_PER_MIN, duration: 60 }) // beacon trượt bước 3–4, khoá ip
-  const flooded = new LRUCache({ max: 100_000, ttl: 3_600_000 }) // ip + hash(ua) từng bị giới hạn → rate.ip-flood
-  const notified = new LRUCache({ max: 100_000, ttl: 60_000 }) // onRateLimit tối đa 1 lần / IP / phút
+  // mvp2/07 §1: bộ đếm và cờ qua một chỗ — RAM, hoặc Redis khi bên dùng truyền `redis`
+  const shared = sharedState({ redis, report })
+  const limiter = shared.limiter('rl', rateLimitPerIp, 60) // bước 5, khoá ip + siteId
+  const bad = shared.limiter('bad', BAD_PER_MIN, 60) // beacon trượt bước 3–4, khoá ip
+  const flooded = shared.flags('flood', { max: 100_000, ttl: 3_600_000 }) // ip + hash(ua) từng bị giới hạn → rate.ip-flood
+  const notified = new LRUCache({ max: 100_000, ttl: 60_000 }) // onRateLimit tối đa 1 lần / IP / phút (mỗi instance)
   // 05: cờ bẫy. siteId + sessionId → hash(ua) của lượt bấm; ipKey → token của lượt bấm
-  const trapSessions = new LRUCache({ max: 100_000, ttl: DAY })
-  const trapIps = new LRUCache({ max: 100_000, ttl: DAY })
+  const trapSessions = shared.flags('trap-s', { max: 100_000, ttl: DAY })
+  const trapIps = shared.flags('trap', { max: 100_000, ttl: DAY })
 
   // Tự kiểm tra `trust proxy`: > 50% trong 1000 beacon gần nhất là IP private → tắt mọi thứ theo IP.
   // ponytail: chờ đủ 100 mẫu để một beacon nội bộ lúc khởi động không tắt nhầm
@@ -118,8 +120,8 @@ export function createBotServer(opts = {}) {
   const toCounts = (ids) => Object.fromEntries(ids.map((id) => [id, 1]))
 
   // 04 §4: bộ đếm cửa sổ cố định, chỉ penalty() để đếm, không chặn
-  const counter = (duration) => new RateLimiterMemory({ points: 1, duration })
-  const pvPerSession = counter(60), newPerIp = counter(600), newPerIpUa = counter(600), leavesPerIpUa = counter(600)
+  const counter = (name, duration) => shared.limiter(name, 1, duration)
+  const pvPerSession = counter('pv', 60), newPerIp = counter('new-ip', 600), newPerIpUa = counter('new-ipua', 600), leavesPerIpUa = counter('leave-ipua', 600)
   const count = async (rl, key) => (await rl.penalty(key)).consumedPoints
 
   // Luật cấp session (02 C5) và tín hiệu của session mới (04 §4) → ghi thêm một delta không đổi pageviews / thời gian
@@ -154,13 +156,13 @@ export function createBotServer(opts = {}) {
       if (!net.ids.includes('ip.tor')) ids.push(...tzSignals(raw, ua, rep.offsets(net.country)))
     }
     const trapKey = siteId + '\n' + sessionId
-    if (trapSessions.get(trapKey) === uaHash(ua)) {
+    if ((await trapSessions.get(trapKey)) === uaHash(ua)) {
       ids.push('honeypot.link')
-      trapSessions.delete(trapKey)
+      await trapSessions.delete(trapKey)
     }
     // Cờ IP + UA của beacon, và cờ chỉ theo IP (lượt vào bẫy không có UA) áp cho mọi UA cùng IP
-    const flagged = (k) => { const t = trapIps.get(k); return t !== undefined && t !== sessionId }
-    if (byIp && (flagged(ipKey(siteId, ip, ua)) || flagged(ipKey(siteId, ip, '')))) ids.push('honeypot.ip-ua')
+    const flagged = async (k) => { const t = await trapIps.get(k); return t !== undefined && t !== sessionId }
+    if (byIp && ((await flagged(ipKey(siteId, ip, ua))) || (await flagged(ipKey(siteId, ip, ''))))) ids.push('honeypot.ip-ua')
     let counters = {}
     if (type !== 'load') {
       const l = leaveSignals(raw)
@@ -230,7 +232,7 @@ export function createBotServer(opts = {}) {
           const over = await limiter.consume(ip + '\n' + beacon.siteId).then(() => false, () => true)
           if (over) {
             stats.dropped++
-            if (!mismatch) flooded.set(ipUa, true) // beacon lệch Origin có thể do site khác bắn hộ → không ghi cờ
+            if (!mismatch) await flooded.set(ipUa, 1) // beacon lệch Origin có thể do site khác bắn hộ → không ghi cờ
             if (onRateLimit && !notified.has(ip)) {
               notified.set(ip, true)
               ;(async () => onRateLimit({ ip, ua }))().catch(report)
@@ -239,10 +241,11 @@ export function createBotServer(opts = {}) {
           }
         }
 
-        if (queue.length >= maxQueue) { stats.dropped++; return }
         const extra = []
         if (mismatch) extra.push('server.origin-mismatch')
-        if (byIp && flooded.has(ipUa)) extra.push('rate.ip-flood')
+        if (byIp && (await flooded.get(ipUa)) !== undefined) extra.push('rate.ip-flood')
+        // Kiểm và đẩy vào hàng đợi liền nhau, không await ở giữa: beacon đồng thời không vượt maxQueue
+        if (queue.length >= maxQueue) { stats.dropped++; return }
         queue.push({ beacon, headers, ip, ipUa, byIp, mismatch, extra, url })
         if (workers < WORKERS) { workers++; setImmediate(drain) }
       } catch (e) {
@@ -271,15 +274,15 @@ export function createBotServer(opts = {}) {
         }
         if (source === 'js') {
           const k = siteId + '\n' + token
-          trapSessions.set(k, uaHash(ua))
+          await trapSessions.set(k, uaHash(ua))
           const s = await store.getSession(siteId, token)
           if (s && s.ua === ua) {
-            trapSessions.delete(k)
+            await trapSessions.delete(k)
             const more = await addSessionSignals(s, Date.now(), ['honeypot.link'])
             if (more) await classify(more)
           }
         }
-        if (!ipOff) trapIps.set(ipKey(siteId, ip, ua), source === 'js' ? token : source, ua ? undefined : { ttl: 3_600_000 })
+        if (!ipOff) await trapIps.set(ipKey(siteId, ip, ua), source === 'js' ? token : source, ua ? undefined : 3_600_000)
         try { await onTrapHit?.({ siteId, ip, ua, source, verified: false }) } catch (e) { report(e) }
       } catch (e) {
         report(e)

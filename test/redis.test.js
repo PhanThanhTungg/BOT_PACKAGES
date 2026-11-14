@@ -1,0 +1,75 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { setImmediate as tick } from 'node:timers/promises'
+import { createBotServer, memoryStore } from '@tung/bot-server'
+
+// mvp2/07 §1. Test với Redis thật chạy khi có REDIS_URL (vd. docker run -p 6390:6379 redis:7-alpine; REDIS_URL=redis://127.0.0.1:6390)
+const REDIS_URL = process.env.REDIS_URL
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+const beacon = (sid) => JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: sid, sessionId: sid, pageviewId: randomUUID() })
+const flush = async () => { for (let i = 0; i < 20; i++) await tick() }
+const make = (o) => createBotServer({ lists: false, resolveSite: async () => ({ origins: [] }), ...o })
+
+// Client kiểu ioredis đã mất kết nối mà còn offline queue: mọi lệnh treo mãi
+class HangingRedis {
+  status = 'reconnecting'
+  defineCommand(name) { this[name] = () => new Promise(() => {}) }
+  multi() { const m = new Proxy({}, { get: (_, k) => (k === 'exec' ? () => new Promise(() => {}) : () => m) }); return m }
+  set() { return new Promise(() => {}) }
+  get() { return new Promise(() => {}) }
+  del() { return new Promise(() => {}) }
+}
+
+test('Redis treo: collect vẫn resolve nhanh, beacon vẫn xử lý, rate limit chuyển sang bản memory', async () => {
+  const store = memoryStore()
+  const bot = make({ store, redis: new HangingRedis(), rateLimitPerIp: 2 })
+  const sid = randomUUID()
+  const t0 = Date.now()
+  for (let i = 0; i < 3; i++) await bot.collect({ body: beacon(sid), headers: { 'user-agent': UA }, ip: '1.2.3.4' })
+  assert.ok(Date.now() - t0 < 1000, `collect chậm ${Date.now() - t0} ms`)
+  assert.equal(bot.stats.dropped, 1)
+  for (let i = 0; i < 10; i++) { await flush(); await new Promise((r) => setTimeout(r, 60)) }
+  assert.equal((await store.getSession('demo', sid))?.pageviews, 2)
+})
+
+test('Redis treo: trapHit không treo, cờ đọc lỗi = không có cờ', async () => {
+  const bot = make({ store: memoryStore(), redis: new HangingRedis() })
+  const t0 = Date.now()
+  await bot.trapHit({ siteId: 'demo', ip: '1.2.3.4', ua: UA, token: 's' })
+  assert.ok(Date.now() - t0 < 1000)
+})
+
+test('Redis thật: hạn mức và cờ dùng chung giữa 2 instance; tắt Redis giữa chừng vẫn chạy', { skip: !REDIS_URL && 'cần REDIS_URL' }, async (t) => {
+  const { default: Redis } = await import('ioredis')
+  const redis = new Redis(REDIS_URL, { commandTimeout: 50, enableOfflineQueue: false, maxRetriesPerRequest: 0, lazyConnect: true })
+  t.after(() => redis.disconnect())
+  await redis.connect()
+  await redis.flushdb()
+  const store = memoryStore()
+  const a = make({ store, redis, rateLimitPerIp: 3 })
+  const b = make({ store, redis, rateLimitPerIp: 3 })
+  const ip = '5.6.7.8'
+
+  // Hạn mức tính trên tổng 2 instance: 4 beacon chia đều → bỏ 1
+  for (const bot of [a, b, a, b]) await bot.collect({ body: beacon(randomUUID()), headers: { 'user-agent': UA }, ip })
+  assert.equal(a.stats.dropped + b.stats.dropped, 1)
+
+  // Cờ bẫy ghi ở A, beacon tới B → honeypot.ip-ua
+  await a.trapHit({ siteId: 'demo', ip: '9.9.9.9', ua: UA, token: 's' })
+  const sid = randomUUID()
+  await b.collect({ body: beacon(sid), headers: { 'user-agent': UA }, ip: '9.9.9.9' })
+  await flush()
+  assert.equal((await store.getSession('demo', sid)).signals['honeypot.ip-ua'], 1)
+
+  // Cờ rate.ip-flood ghi ở instance bị vượt, instance kia đọc được
+  assert.equal(await redis.exists(`bd:flood:${ip}\n` + (await import('node:crypto')).hash('sha1', UA, 'base64')), 1)
+
+  redis.disconnect()
+  const t0 = Date.now()
+  const sid2 = randomUUID()
+  await a.collect({ body: beacon(sid2), headers: { 'user-agent': UA }, ip: '10.0.0.1' })
+  await flush()
+  assert.ok(Date.now() - t0 < 1000)
+  assert.equal((await store.getSession('demo', sid2))?.pageviews, 1)
+})

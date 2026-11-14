@@ -69,3 +69,16 @@ createBotServer({
 - **Web Bot Auth** (chữ ký HTTP Message Signatures, draft-ietf-webbotauth-httpsig-protocol, Ed25519): chỉ agent trong [`data/signature-agents.json`](data/signature-agents.json) (hiện có ChatGPT agent, `verifiedBot = chatgpt-agent`) hoặc khai thêm qua `lists.signatureAgents`; **không bao giờ** fetch URL lấy từ header `Signature-Agent`. Thư mục khoá tải mỗi ngày. Xét trước dải IP và DNS: chữ ký đúng → `good-bot`; sai / hết hạn (lệch đồng hồ > 5 phút) → `ua.fake-good-bot`; agent lạ, chưa có khoá hoặc `keyid` lạ → như không có chữ ký.
 - Môi trường chặn egress: `lists: false` và tự đặt file vào `cacheDir`, mỗi dòng một mục: `tor-exit.txt` (IP), `bot-ranges-<bot>.txt` (CIDR; `<bot>` ∈ `googlebot`, `bingbot`, `applebot`, `gptbot`, `oai-searchbot`, `chatgpt-user`, `perplexitybot`, `perplexity-user`), `cloud-ranges-<tên>.txt` (CIDR; `aws`, `gcp`, `oracle`, `digitalocean`, `linode`), `signature-agent-<host>.txt` (mỗi dòng một JWK), `geo-asn.mmdb` / `geo-country.mmdb`.
 - Múi giờ (beacon `load` của `bot-client` gửi `tz`, `tzo`): `client.tz-utc` (máy desktop để UTC) hoặc `client.tz-mismatch` (offset hiện tại không thuộc quốc gia của IP; so offset chứ không so tên zone). Chỉ tính một trong hai; có `ip.tor` thì không tính. [`data/country-zones.json`](data/country-zones.json) sinh lại bằng `node scripts/build-country-zones.js [zone.tab]` khi nâng Node / tzdata.
+
+## Nhiều instance (Redis)
+
+```js
+import Redis from 'ioredis' // peer dependency tuỳ chọn, tự cài
+
+const redis = new Redis(process.env.REDIS_URL, { commandTimeout: 50, enableOfflineQueue: false })
+createBotServer({ store, resolveSite, redis })
+```
+
+- Có `redis` → rate limit theo IP, bộ đếm tần suất (`RateLimiterRedis`), cờ bẫy và cờ `rate.ip-flood` (`SET bd:… PX`) dùng chung giữa các instance; ngưỡng tính trên tổng mọi instance. Cache DNS, `resolveSite()`, GeoIP, Tor, dải IP vẫn ở RAM mỗi instance.
+- Redis lỗi / chậm: mỗi lệnh tối đa 50 ms (package tự cắt, kể cả khi quên `commandTimeout`), bộ đếm chuyển sang bản memory của từng instance, cờ đọc lỗi coi như không có; beacon vẫn `204`. `onError` báo tối đa 1 lần / phút. Khuyến nghị `commandTimeout: 50`, `enableOfflineQueue: false` để không dồn lệnh khi mất kết nối.
+- Store phải ghi nguyên tử thì mới chạy nhiều instance (`memoryStore()` chỉ một instance).
