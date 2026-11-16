@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { memoryStore } from '@tung/bot-server'
+import { memoryStore } from '@phanthanhtungg/bot-server'
 
 const delta = (o = {}) => ({
   siteId: 's', sessionId: 'a', visitorId: 'v', ip: '1.1.1.1', ua: 'UA',

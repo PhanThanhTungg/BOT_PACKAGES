@@ -1,6 +1,6 @@
 # 02 — Tín hiệu phía client
 
-> Package: `@tung/bot-client` thu giá trị thô; `@tung/bot-server` quy ra tín hiệu và trọng số.
+> Package: `@phanthanhtungg/bot-client` thu giá trị thô; `@phanthanhtungg/bot-server` quy ra tín hiệu và trọng số.
 
 ## Mục đích
 

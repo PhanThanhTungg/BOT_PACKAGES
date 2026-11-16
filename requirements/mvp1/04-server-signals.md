@@ -1,6 +1,6 @@
 # 04 — Tín hiệu phía server
 
-> Package: `@tung/bot-server`.
+> Package: `@phanthanhtungg/bot-server`.
 
 ## Mục đích
 

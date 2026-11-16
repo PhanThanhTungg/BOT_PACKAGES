@@ -1,8 +1,8 @@
 import express from 'express'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createBotServer, memoryStore } from '@tung/bot-server'
-import { expressHandlers } from '@tung/bot-server/express'
+import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
+import { expressHandlers } from '@phanthanhtungg/bot-server/express'
 
 const PORT = Number(process.env.PORT ?? 3000)
 const SITE = 'demo'
@@ -24,7 +24,7 @@ app.get('/bd/t/:siteId/:token', h.trap)
 app.get('/api/verdict', async (req, res) => {
   res.json(await bot.getVerdict({ siteId: SITE, sessionId: req.query.sid, visitorId: req.query.vid }))
 })
-app.use('/assets', express.static(dirname(fileURLToPath(import.meta.resolve('@tung/bot-client/iife')))))
+app.use('/assets', express.static(dirname(fileURLToPath(import.meta.resolve('@phanthanhtungg/bot-client/iife')))))
 app.use(express.static(fileURLToPath(new URL('public', import.meta.url))))
 
 app.listen(PORT, () => console.log(`express-demo: http://localhost:${PORT}`))

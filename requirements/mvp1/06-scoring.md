@@ -1,6 +1,6 @@
 # 06 — Chấm điểm & phân loại theo session
 
-> Package: `@tung/bot-server`. Trọng số và ngưỡng ghi đè qua tuỳ chọn `weights` / `thresholds` ([../packages.md §5](../packages.md#5-tungbot-server)).
+> Package: `@phanthanhtungg/bot-server`. Trọng số và ngưỡng ghi đè qua tuỳ chọn `weights` / `thresholds` ([../packages.md §5](../packages.md#5-tungbot-server)).
 
 ## Mục đích
 

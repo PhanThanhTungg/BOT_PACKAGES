@@ -1,5 +1,5 @@
 {
-  "name": "@tung/bot-client",
+  "name": "@phanthanhtungg/bot-client",
   "version": "0.1.0",
   "license": "UNLICENSED",
   "type": "module",
@@ -14,9 +14,18 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "node build.js"
+    "build": "node build.js",
+    "prepublishOnly": "node build.js"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/PhanThanhTungg/BOT_PACKAGES.git",
+    "directory": "packages/bot-client"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
   }
 }

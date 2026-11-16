@@ -4,7 +4,7 @@
 
 ## 1. Mục tiêu
 
-Hai package `@tung/bot-client` và `@tung/bot-server` phát hiện bot truy cập **một website bất kỳ** và trả nhãn cho chủ website — chưa chặn.
+Hai package `@phanthanhtungg/bot-client` và `@phanthanhtungg/bot-server` phát hiện bot truy cập **một website bất kỳ** và trả nhãn cho chủ website — chưa chặn.
 
 MVP1 coi là thành công khi:
 

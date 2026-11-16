@@ -6,8 +6,8 @@
     "start": "node server.js"
   },
   "dependencies": {
-    "@tung/bot-client": "^0.1.0",
-    "@tung/bot-server": "^0.1.0",
+    "@phanthanhtungg/bot-client": "^0.1.0",
+    "@phanthanhtungg/bot-server": "^0.1.0",
     "express": "^5.3.0"
   }
 }

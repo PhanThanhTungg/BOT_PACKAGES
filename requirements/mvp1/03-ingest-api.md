@@ -1,6 +1,6 @@
 # 03 — `bot-server`: nhận beacon (ingest)
 
-> Package: `@tung/bot-server`, hàm `collect()` và adapter `expressHandlers().collect`. API: [../packages.md §5](../packages.md#5-tungbot-server).
+> Package: `@phanthanhtungg/bot-server`, hàm `collect()` và adapter `expressHandlers().collect`. API: [../packages.md §5](../packages.md#5-tungbot-server).
 
 ## Mục đích
 
