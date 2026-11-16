@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { Resolver } from 'node:dns/promises'
 import { setImmediate as tick } from 'node:timers/promises'
-import { createBotServer, memoryStore } from '@tung/bot-server'
+import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
 import { uaInfo, headerSignals } from '../packages/bot-server/src/server-signals.js'
 
 // ponytail: fixture viết tay theo header beacon thật; 04 §2 vẫn đòi thu fixture thật trên express-demo (cùng domain + cross-origin, sau CDN)

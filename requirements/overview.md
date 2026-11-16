@@ -10,8 +10,8 @@ Tài liệu liệt kê các kỹ thuật phát hiện bot, **chỗ chúng chạy
 
 Hai package npm private dùng cho **mọi website**:
 
-- `@tung/bot-client`: chạy trong trình duyệt, thu tín hiệu rồi gửi beacon về backend của site.
-- `@tung/bot-server`: chạy trong backend Node của site, nhận beacon, chấm điểm session, trả nhãn bot (`human`, `suspicious`, `declared-bot`, `good-bot`, `bot`) kèm lý do.
+- `@phanthanhtungg/bot-client`: chạy trong trình duyệt, thu tín hiệu rồi gửi beacon về backend của site.
+- `@phanthanhtungg/bot-server`: chạy trong backend Node của site, nhận beacon, chấm điểm session, trả nhãn bot (`human`, `suspicious`, `declared-bot`, `good-bot`, `bot`) kèm lý do.
 
 Chủ website dùng nhãn này để biết bao nhiêu phần trăm traffic là bot, vì sao bị coi là bot, đơn hàng / form nào do bot gửi; từ MVP2 thì chặn được ở API của chính họ.
 

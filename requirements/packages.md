@@ -8,8 +8,8 @@ Hai package npm cho **mọi website**:
 
 | Package | Chạy ở | Làm gì |
 |---|---|---|
-| `@tung/bot-client` | Trình duyệt | Thu tín hiệu client, sinh ID, gửi beacon về backend của site, chèn link bẫy |
-| `@tung/bot-server` | Backend Node của site | Nhận beacon, chạy tín hiệu server, chấm điểm session, trả nhãn bot |
+| `@phanthanhtungg/bot-client` | Trình duyệt | Thu tín hiệu client, sinh ID, gửi beacon về backend của site, chèn link bẫy |
+| `@phanthanhtungg/bot-server` | Backend Node của site | Nhận beacon, chạy tín hiệu server, chấm điểm session, trả nhãn bot |
 
 Mọi nền tảng (Shopify, WooCommerce…) chỉ là **bên dùng** hai package này; logic phát hiện không nằm trong lớp tích hợp.
 
@@ -32,8 +32,8 @@ Trình duyệt ─ bot-client ─ POST <endpoint> (cùng domain hoặc CORS) ─
 - Publish lên **registry private** (GitHub Packages hoặc npm org private). `package.json`: `"license": "UNLICENSED"`, `publishConfig.registry` trỏ về registry private.
 - Bên dùng cần token đọc, khai trong `.npmrc`:
   ```
-  @tung:registry=https://<registry>
-  //<registry>/:_authToken=${NPM_TOKEN}
+  @phanthanhtungg:registry=https://npm.pkg.github.com
+  //npm.pkg.github.com/:_authToken=${NPM_TOKEN}
   ```
   Cấp token theo từng bên dùng để thu hồi được.
 - **Private chỉ giấu được mã server**: luật, trọng số, ngưỡng, hồ sơ header, mô hình ML. Mã client sau khi build chạy trong trình duyệt nên ai cũng tải về đọc được. Vì vậy:
@@ -41,14 +41,14 @@ Trình duyệt ─ bot-client ─ POST <endpoint> (cùng domain hoặc CORS) ─
   - Bản build client vẫn minify; tên biến automation được mã hoá lúc build ([mvp2/02](mvp2/02-anti-forgery.md)). Không đưa source map của client lên production.
 - License phụ thuộc đều cho phép đóng gói thương mại ([overview §6](overview.md#6-thư-viện--dịch-vụ-tham-khảo)).
 
-## 4. `@tung/bot-client`
+## 4. `@phanthanhtungg/bot-client`
 
 ### Nạp
 
 Qua bundler:
 
 ```js
-import { init } from '@tung/bot-client'
+import { init } from '@phanthanhtungg/bot-client'
 
 const bot = init({ endpoint: '/bd/e', siteId: 'site_123', trapPath: '/bd/t' })
 ```
@@ -84,12 +84,12 @@ Qua thẻ script (bản IIFE, site tự host file trong `dist/`):
 - Hai bản: ESM (`import`) và IIFE (thẻ script). Không phụ thuộc runtime.
 - ≤ 10 KB gzip. Hành vi, hiệu năng, test case: [mvp1/01](mvp1/01-storefront-script.md), [mvp1/02](mvp1/02-client-signals.md).
 
-## 5. `@tung/bot-server`
+## 5. `@phanthanhtungg/bot-server`
 
 ### Lõi (không phụ thuộc framework)
 
 ```js
-import { createBotServer, memoryStore } from '@tung/bot-server'
+import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
 
 const bot = createBotServer({
   store: memoryStore(),
@@ -109,7 +109,7 @@ await bot.checkRequest({ siteId, ip, ua, headers, signals })  // không trạng 
 ### Adapter Express
 
 ```js
-import { expressHandlers } from '@tung/bot-server/express'
+import { expressHandlers } from '@phanthanhtungg/bot-server/express'
 
 const h = expressHandlers(bot)                       // dùng req.ip → bên dùng tự cấu hình `trust proxy`
 app.post('/bd/e', h.collect)                         // tự đọc body text ≤ 8 KB, trả 204, CORS theo resolveSite

@@ -1,6 +1,6 @@
 # 01 — `bot-client`: nạp, định danh, gửi beacon
 
-> Package: `@tung/bot-client`. API: [../packages.md §4](../packages.md#4-tungbot-client).
+> Package: `@phanthanhtungg/bot-client`. API: [../packages.md §4](../packages.md#4-tungbot-client).
 
 ## Mục đích
 
@@ -10,7 +10,7 @@
 
 | Cách | Dùng khi | Cấu hình |
 |---|---|---|
-| `import { init } from '@tung/bot-client'` (bản ESM) | Site có bundler | Truyền vào `init({ endpoint, siteId, trapPath, consent, requireConsent })` |
+| `import { init } from '@phanthanhtungg/bot-client'` (bản ESM) | Site có bundler | Truyền vào `init({ endpoint, siteId, trapPath, consent, requireConsent })` |
 | `<script src=".../bot-client.js" data-endpoint data-site data-trap defer>` (bản IIFE) | Site không có bundler, hoặc nền tảng chỉ cho chèn thẻ script | Đọc từ thuộc tính `data-*` của chính thẻ (`document.currentScript`), tự gọi `init` |
 
 - Bản IIFE do site **tự host** (copy từ `dist/`), không tải từ CDN bên ngoài.

@@ -1,0 +1,14 @@
+{
+  "name": "shop-crawler",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node crawler2.js"
+  },
+  "dependencies": {
+    "puppeteer": "^25.17.0"
+  }
+}

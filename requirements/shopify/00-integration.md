@@ -53,7 +53,7 @@
 
 ## 3. Nạp `bot-client` qua app embed block
 
-- App embed block khai báo **bản IIFE** của `bot-client` trong `assets/` qua thuộc tính `javascript` của schema. Shopify chèn trước `</body>` và phục vụ file từ CDN của Shopify. Bản build copy từ `@tung/bot-client/dist` lúc build extension.
+- App embed block khai báo **bản IIFE** của `bot-client` trong `assets/` qua thuộc tính `javascript` của schema. Shopify chèn trước `</body>` và phục vụ file từ CDN của Shopify. Bản build copy từ `@phanthanhtungg/bot-client/dist` lúc build extension.
 - Liquid của block in cấu hình vào thẻ: `data-site` = myshopify domain, `data-endpoint` = URL ingest của app, `data-trap` = đường dẫn app proxy hiện hành của shop.
 - App embed **mặc định tắt**; trang admin hiện trạng thái và deep link bật ([mvp1-merchant-output.md](mvp1-merchant-output.md)).
 - Không chạy ở checkout; checkout chỉ có web pixel.

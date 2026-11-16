@@ -1,4 +1,4 @@
-# @tung/bot-server
+# @phanthanhtungg/bot-server
 
 ## Chấm điểm
 

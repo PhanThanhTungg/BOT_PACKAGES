@@ -1,5 +1,5 @@
 {
-  "name": "@tung/bot-server",
+  "name": "@phanthanhtungg/bot-server",
   "version": "0.1.0",
   "license": "UNLICENSED",
   "type": "module",
@@ -35,5 +35,13 @@
   },
   "scripts": {
     "prepublishOnly": "node scripts/ai-robots.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/PhanThanhTungg/BOT_PACKAGES.git",
+    "directory": "packages/bot-server"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
   }
 }
