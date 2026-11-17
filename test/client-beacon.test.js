@@ -99,6 +99,11 @@ test('bot.headers() → X-Bot-Session; cookie _bds chỉ khi init({ cookie: true
   const bot = init({ ...opts, cookie: true })
   assert.deepEqual(bot.headers(), { 'X-Bot-Session': bot.sessionId })
   assert.deepEqual(cookies, [`_bds=${bot.sessionId}; Path=/; SameSite=Lax; Secure`])
+  // Tab khác ghi đè cookie → tab này ghi lại khi được focus và trước khi submit form
+  fire(win, 'focus')
+  fire(doc, 'submit')
+  assert.equal(cookies.length, 3)
+  assert.ok(cookies.every((c) => c.startsWith(`_bds=${bot.sessionId};`)))
 })
 
 test('cookie: mặc định tắt; consent từ chối → không ghi', () => {

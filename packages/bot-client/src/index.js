@@ -27,7 +27,13 @@ export function init(opts = {}) {
     bot.headers = () => ({ 'X-Bot-Session': bot.sessionId, ...(clearance && { 'X-Bot-Clearance': clearance }) })
     // mvp2/03 §2: Promise<boolean>; token giữ trong bộ nhớ, headers() gắn kèm (server cũng đặt cookie _bdk)
     bot.challenge = async () => { const t = await solveChallenge(opts.challengePath, opts.siteId, bot.sessionId); if (t) clearance = t; return !!t }
-    if (opts.cookie && ok) document.cookie = `_bds=${bot.sessionId}; Path=/; SameSite=Lax; Secure`
+    // Cookie chung mọi tab, sessionId theo tab → ghi lại khi tab được focus và ngay trước submit (form POST mang đúng session của tab gửi)
+    if (opts.cookie && ok) {
+      const ck = () => { document.cookie = `_bds=${bot.sessionId}; Path=/; SameSite=Lax; Secure` }
+      ck()
+      addEventListener('focus', ck)
+      document.addEventListener('submit', ck, true)
+    }
     const b = behavior()
     const env = cheap()
     // Page view hiện tại. Chưa có pageviewId = trang chưa từng hiện (prerender / tab nền) → không beacon nào

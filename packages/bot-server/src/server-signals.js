@@ -64,14 +64,17 @@ function chMismatch(ua, major, h) {
   return mobile != null && (mobile === '?1') !== /Mobile/.test(ua)
 }
 
+const originOf = (u) => { try { return new URL(u).origin } catch {} }
+
 /** §2, chỉ cho UA loại browser. `beacon = false` (checkRequest): request trang / API hợp lệ có Sec-Fetch khác beacon. */
 export function headerSignals(ua, h, beacon = true) {
   const out = []
   const add = (id, cond) => cond && out.push(id)
   const chrome = Number(ua.match(/Chrome\/(\d+)/)?.[1] ?? 0)
   const firefox = Number(ua.match(/Firefox\/(\d+)/)?.[1] ?? 0)
-  // Trình duyệt chỉ gửi Sec-Fetch-* / Client Hints qua HTTPS hoặc localhost → trang HTTP thì bỏ hai luật "thiếu"
-  const secure = !/^http:\/\/(?!(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$)/.test(h.origin ?? '')
+  // Trình duyệt chỉ gửi Sec-Fetch-* / Client Hints qua HTTPS hoặc localhost → trang HTTP thì bỏ hai luật "thiếu".
+  // GET cùng origin (fetch API, middleware) không có Origin → xét Referer. Không dùng req.secure: sai `trust proxy` sẽ tắt luật trên HTTPS.
+  const secure = !/^http:\/\/(?!(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$)/.test(h.origin ?? originOf(h.referer) ?? '')
   const hints = secure && !NO_HINTS.test(ua)
   const ch = h['sec-ch-ua']
   const dest = h['sec-fetch-dest'], mode = h['sec-fetch-mode']

@@ -73,6 +73,18 @@ test('trang HTTP (không phải localhost): Chrome không gửi Sec-Fetch / Clie
   assert.deepEqual(headerSignals(UA.chrome, { ...h, origin: 'http://localhost:3000' }).sort(), ['header.no-client-hints', 'header.no-sec-fetch'])
   assert.deepEqual(headerSignals(UA.chrome, { ...h, origin: 'http://localhost.evil.com' }).length, 0)
   assert.deepEqual(headerSignals(UA.chrome, { ...h, origin: 'https://shop.example' }).sort(), ['header.no-client-hints', 'header.no-sec-fetch'])
+  // GET cùng origin không có Origin → xét Referer (fetch tới API từ trang HTTP)
+  assert.deepEqual(headerSignals(UA.chrome, { ...h, referer: 'http://192.168.1.5:3000/login.html' }, false), [])
+  assert.deepEqual(headerSignals(UA.chrome, { ...h, referer: 'https://shop.example/login' }, false).sort(), ['header.no-client-hints', 'header.no-sec-fetch'])
+})
+
+test('middleware: Chrome thật gọi API từ trang HTTP (không Origin, có Referer) → không bị gắn bot', async () => {
+  const bot = createBotServer({ store: memoryStore(), resolveSite: async () => ({ origins: [] }), lists: false })
+  const req = { method: 'GET', url: '/api/search', path: '/search', baseUrl: '/api', ip: '14.161.0.1',
+    headers: { 'user-agent': UA.chrome, accept: '*/*', 'accept-language': 'vi', 'accept-encoding': 'gzip', referer: 'http://192.168.1.10/login.html' } }
+  await new Promise((r) => bot.middleware({ siteId: 'demo' })(req, {}, r))
+  assert.equal(req.bot.type, 'unknown')
+  assert.deepEqual(req.bot.reasons, ['api.no-session'])
 })
 
 test('header mâu thuẫn: ch-mismatch, ch-on-non-chromium, sec-fetch-invalid, thiếu accept-encoding', () => {
