@@ -147,6 +147,8 @@ export function serverSignals({ ranges, agentKeys } = {}) {
     if (!u.bot) return { ids: headers ? headerSignals(ua, headers, beacon) : [] }
     const r = verifyIp && ip ? await verify(ip, u.bot, waitDns) : 'unknown'
     if (r === 'verified') return { ids: [], verifiedBot: u.bot }
-    return { ids: [r === 'failed' ? 'ua.fake-good-bot' : 'verify.unknown'] }
+    if (r === 'failed') return { ids: ['ua.fake-good-bot'] }
+    // AI crawler (không có reverse DNS) chưa xác thực vẫn mang ua.ai-crawler để dashboard tách nhóm AI (04, mvp2/01 §5)
+    return { ids: SUFFIXES[u.bot] ? ['verify.unknown'] : ['ua.ai-crawler', 'verify.unknown'] }
   }
 }

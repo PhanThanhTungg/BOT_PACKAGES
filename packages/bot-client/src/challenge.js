@@ -19,10 +19,14 @@ export async function solveChallenge(path, siteId, sessionId) {
     if (c?.retryAfter != null) { sid = undefined; c = await get('') }
     if (!c?.challenge) return null
     const url = URL.createObjectURL(new Blob([W], { type: 'text/javascript' }))
-    const w = new Worker(url)
-    const number = await new Promise((res, rej) => { w.onmessage = (e) => res(e.data); w.onerror = rej; w.postMessage([c.salt, c.challenge, c.maxNumber]) })
-    w.terminate()
-    URL.revokeObjectURL(url)
+    let w, number
+    try {
+      w = new Worker(url)
+      number = await new Promise((res, rej) => { w.onmessage = (e) => res(e.data); w.onerror = rej; w.postMessage([c.salt, c.challenge, c.maxNumber]) })
+    } finally {
+      w?.terminate()
+      URL.revokeObjectURL(url)
+    }
     if (number < 0) return null
     const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ siteId, sessionId: sid, salt: c.salt, number, signature: c.signature, exp: c.exp }) })
     return r.ok ? (await r.json()).token : null

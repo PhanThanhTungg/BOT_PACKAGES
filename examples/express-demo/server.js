@@ -4,7 +4,7 @@ import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
 import { expressHandlers } from '@phanthanhtungg/bot-server/express'
-import { featuresJob, jsonl, memorySessions } from './features.js'
+import { featuresJob, jsonl, memorySessions, rescoreWith } from './features.js'
 import { autoLabel, labelStore, qaVisitors } from './labels.js'
 import { describe } from './reasons.js'
 
@@ -34,7 +34,7 @@ const h = expressHandlers(bot)
 const labels = labelStore(fileURLToPath(new URL('labels.jsonl', DATA)))
 const qa = qaVisitors(fileURLToPath(new URL('qa-visitors.json', DATA)))
 const logFeatures = featuresJob({
-  sessions, write: jsonl(fileURLToPath(new URL('features.jsonl', DATA))), keep: autoLabel({ labels, qa }),
+  sessions, write: jsonl(fileURLToPath(new URL('features.jsonl', DATA))), keep: autoLabel({ labels, qa }), rescore: rescoreWith(bot, store),
   ...(process.env.IDLE_MIN && { idleMs: Number(process.env.IDLE_MIN) * 60_000 }),
 })
 setInterval(() => logFeatures().catch((e) => console.error('features', e)), 60_000).unref()

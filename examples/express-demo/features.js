@@ -31,17 +31,27 @@ export function memorySessions(store) {
 }
 
 /**
+ * MVP1 06 §Tổng hợp điểm: `behavior.no-leave` phụ thuộc thời gian, bot đóng context thì không còn beacon nào để xét lại →
+ * chấm lại bằng getVerdict() (có thể nâng nhãn, gọi onSessionChange) rồi đọc lại session trước khi ghi features.
+ */
+export const rescoreWith = (bot, store) => async (s) => {
+  await bot.getVerdict({ siteId: s.siteId, sessionId: s.sessionId })
+  return (await store.getSession(s.siteId, s.sessionId)) ?? s
+}
+
+/**
  * Trả hàm chạy một lượt (gọi mỗi phút). keep(s) chạy cho mọi session nghỉ (chỗ ghi nhãn tự động), trả true nếu có đơn / có nhãn.
  * Lấy mẫu 06 §3: type ≠ human hoặc keep → 100%, human còn lại → humanRate. Session không được chọn vẫn đánh dấu featuresLoggedAt.
  */
-export function featuresJob({ sessions, write, humanRate = 0.1, keep = async () => false, random = Math.random, idleMs = IDLE_MS }) {
+export function featuresJob({ sessions, write, humanRate = 0.1, keep = async () => false, rescore = async (s) => s, random = Math.random, idleMs = IDLE_MS }) {
   let running = false
   return async (now = Date.now()) => {
     if (running) return 0
     running = true
     let n = 0
     try {
-      for (const s of await sessions.idle(now - idleMs)) {
+      for (let s of await sessions.idle(now - idleMs)) {
+        s = await rescore(s)
         const sampleRate = (await keep(s)) || s.type !== 'human' ? 1 : humanRate
         if (random() < sampleRate) { await write({ ...toFeatures(s), sampleRate }); n++ }
         await sessions.markLogged(s, now)

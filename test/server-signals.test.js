@@ -173,11 +173,12 @@ test('checkRequest: luật UA + header, signals bên dùng cộng thêm', async 
   assert.deepEqual(r.reasons.sort(), ['header.no-accept-encoding', 'header.no-accept-language', 'header.no-client-hints', 'header.no-sec-fetch', 'x.custom'])
 })
 
-test('beacon giả: curl → ua.http-library; GPTBot chưa có dải IP → verify.unknown; Sec-Fetch navigate → sec-fetch-invalid', async () => {
+test('beacon giả: curl → ua.http-library; GPTBot chưa có dải IP → ua.ai-crawler + verify.unknown; Sec-Fetch navigate → sec-fetch-invalid', async () => {
   const bot = make()
   const cases = [
     [{ 'user-agent': 'curl/8.5.0' }, ['ua.http-library']],
-    [{ ...chromeHeaders, 'user-agent': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2; +https://openai.com/gptbot' }, ['verify.unknown']],
+    // 04 §Test case + mvp2/01 §5: dashboard tách nhóm AI theo ua.ai-crawler kể cả khi chưa xác thực được
+    [{ ...chromeHeaders, 'user-agent': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2; +https://openai.com/gptbot' }, ['ua.ai-crawler', 'verify.unknown']],
     [{ ...chromeHeaders, 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }, ['header.sec-fetch-invalid']],
   ]
   const sids = cases.map(() => randomUUID())

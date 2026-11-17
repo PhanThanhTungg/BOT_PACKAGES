@@ -157,6 +157,18 @@ test('bot.challenge(): retryAfter 2 lần → xin bài không session, giải tr
   assert.deepEqual(bot.headers(), { 'X-Bot-Session': bot.sessionId, 'X-Bot-Clearance': 'tok.sig' })
 })
 
+test('bot.challenge(): Worker lỗi → false, Worker vẫn bị terminate và blob URL bị revoke', async (t) => {
+  const realFetch = g.fetch, realRevoke = URL.revokeObjectURL
+  let terminated = 0, revoked = 0
+  g.Worker = class { postMessage() { setTimeout(() => this.onerror(new Event('error'))) } terminate() { terminated++ } }
+  URL.revokeObjectURL = (u) => { revoked++; realRevoke(u) }
+  g.fetch = async () => new Response(JSON.stringify({ algorithm: 'SHA-256', challenge: 'x', salt: 's', maxNumber: 10, signature: 'sig', exp: 1 }))
+  t.after(() => { g.fetch = realFetch; URL.revokeObjectURL = realRevoke; delete g.Worker })
+  const bot = init({ ...opts, challengePath: '/bd/c' })
+  assert.equal(await bot.challenge(), false)
+  assert.deepEqual([terminated, revoked], [1, 1])
+})
+
 test('bot.challenge(): không có Worker / crypto.subtle (trang HTTP, CSP) → false, không lỗi', async () => {
   const bot = init({ ...opts, challengePath: '/bd/c' })
   assert.equal(await bot.challenge(), false)

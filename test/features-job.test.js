@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setImmediate as tick } from 'node:timers/promises'
 import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
-import { featuresJob, memorySessions, IDLE_MS } from '../examples/express-demo/features.js'
+import { featuresJob, memorySessions, rescoreWith, IDLE_MS } from '../examples/express-demo/features.js'
 
 // mvp2/06 §Test case — job mẫu của express-demo
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
@@ -38,6 +38,28 @@ test('session nghỉ 30 phút → đúng 1 bản ghi features, chạy lại khô
   assert.equal(rows[0].sessionId, s.sessionId)
   assert.equal(rows[0].sampleRate, 1)
   assert.ok(!JSON.stringify(rows[0]).includes('203.0.113.7') && !('visitorId' in rows[0]))
+})
+
+test('rescore: bot đóng context sau 3 trang (không leave) → features ghi nhãn sau khi xét no-leave, onSessionChange được gọi', async (t) => {
+  const store = memoryStore()
+  const sessions = memorySessions(store)
+  const changes = []
+  const bot = createBotServer({ store, lists: false, resolveSite: async () => ({ origins: [] }), onSessionChange: (s, p) => { sessions.track(s); changes.push(`${p}→${s.type}`) } })
+  const rows = []
+  const job = featuresJob({ sessions, write: async (r) => { rows.push(r) }, rescore: rescoreWith(bot, store) })
+  const sid = randomUUID(), vid = randomUUID()
+  for (let i = 0; i < 3; i++) await bot.collect({ body: JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: vid, sessionId: sid, pageviewId: randomUUID(), signals: { tampered: ['plugins'] } }), headers: HDR, ip: '203.0.113.7' })
+  await flush()
+  assert.equal((await store.getSession('demo', sid)).type, 'suspicious') // tampered-api 60: một họ trực tiếp
+  const now = Date.now() + IDLE_MS + 1000
+  const real = Date.now
+  Date.now = () => now
+  t.after(() => { Date.now = real })
+  await job(now)
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].type, 'bot')
+  assert.ok(rows[0].signals['behavior.no-leave'])
+  assert.deepEqual(changes, ['null→suspicious', 'suspicious→bot'])
 })
 
 test('human không đơn / nhãn: ~10% được ghi, sampleRate = 0.1; có nhãn → 100%', async () => {

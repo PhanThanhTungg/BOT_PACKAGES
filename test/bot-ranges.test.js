@@ -55,11 +55,11 @@ test('Googlebot trong dải Google → verified không DNS; ngoài dải → v�
   assert.equal(net.dns.reverse, 1)
 })
 
-test('mất mạng, không cacheDir → như MVP1: GPTBot verify.unknown, Googlebot qua DNS; không lỗi', async (t) => {
+test('mất mạng, không cacheDir → như MVP1: GPTBot ua.ai-crawler + verify.unknown, Googlebot qua DNS; không lỗi', async (t) => {
   const net = fakeNet(t, { offline: true })
   const errors = []
   const check = await verifier({ report: (e) => errors.push(e.message) })
-  assert.deepEqual(await check({ ip: '132.196.86.7', ua: GPTBOT }), { ids: ['verify.unknown'] })
+  assert.deepEqual(await check({ ip: '132.196.86.7', ua: GPTBOT }), { ids: ['ua.ai-crawler', 'verify.unknown'] })
   await check({ ip: '66.249.64.5', ua: GOOGLEBOT })
   assert.equal(net.dns.reverse, 1)
   assert.ok(errors.some((m) => /bot-ranges-gptbot.*chưa có/.test(m)))
