@@ -45,7 +45,7 @@ export function formTraps(send) {
           for (const a of ['data-1p-ignore', 'data-lpignore', 'data-bwignore']) i.setAttribute(a, 'true')
           i.setAttribute('data-form-type', 'other')
           f.appendChild(d)
-          forms.set(f, { trap: i, mode, type: (f.dataset.botForm || f.getAttribute('name') || f.id || '').slice(0, 64), first: null, trusted: 0 })
+          forms.set(f, { trap: i, mode, type: (f.dataset.botForm || f.getAttribute('name') || f.id || '').slice(0, 32), first: null, trusted: 0 })
         }
       } catch {}
     })

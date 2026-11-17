@@ -136,6 +136,7 @@ test('express trap: 404 rỗng no-store; prefetch / preview / cross-site không 
   for (const headers of [
     {}, { 'sec-purpose': 'prefetch;prerender' }, { purpose: 'prefetch' }, { 'x-purpose': 'preview' },
     { 'x-moz': 'prefetch' }, { 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'none' }, { 'sec-fetch-site': 'same-origin' },
+    { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'image' }, { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'iframe' }, { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document' }, { 'sec-fetch-dest': 'empty' },
   ]) {
     const r = await fetch(url, { headers })
     assert.equal(r.status, 404)
@@ -143,7 +144,7 @@ test('express trap: 404 rỗng no-store; prefetch / preview / cross-site không 
     assert.equal(r.headers.get('cache-control'), 'no-store')
     assert.equal(r.headers.get('set-cookie'), null)
   }
-  assert.equal(hits.length, 3)
+  assert.equal(hits.length, 5) // <img> / <iframe> cùng site (review của khách) không tính
 })
 
 test('trapHit không UA → cờ chỉ theo IP áp cho mọi UA cùng IP', async () => {
@@ -179,4 +180,12 @@ test('một IP dồn dập vào bẫy site thật → onTrapHit bị giới hạ
   const { bot } = make({ rateLimitPerIp: 5, onTrapHit: () => n++ })
   for (let i = 0; i < 20; i++) await bot.trapHit({ siteId: 'demo', ip: IP, ua: UA, token: 's' })
   assert.equal(n, 5)
+})
+
+test('vào bẫy dồn dập không ăn vào hạn mức beacon của cùng IP', async () => {
+  const { bot, send, signals } = make({ rateLimitPerIp: 3 })
+  for (let i = 0; i < 5; i++) await bot.trapHit({ siteId: 'demo', ip: IP, ua: 'curl/8', token: 's' })
+  await send()
+  assert.equal(bot.stats.dropped, 0)
+  assert.equal((await signals())['rate.ip-flood'], undefined)
 })

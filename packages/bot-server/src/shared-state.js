@@ -9,6 +9,9 @@ const PREFIX = 'bd:'
 // ≥ 3 lệnh lỗi / quá 50 ms trong 1 giây → bỏ qua Redis 5 giây: beacon gọi vài lệnh nối tiếp, mỗi lệnh chờ 50 ms là response chậm 150 ms.
 // Một lệnh chậm lẻ (GC, CPU bận) không ngắt.
 const DOWN_MS = 5000, TRIP = 3
+// SADD, đặt TTL chỉ khi khoá chưa có (cửa sổ cố định tính từ lần thêm đầu), SCARD — nguyên tử.
+// Không dùng EXPIRE … NX: lệnh đó chỉ có từ Redis 7, Redis 6 báo lỗi trong pipeline → khoá không bao giờ hết hạn.
+const SADD_TTL = "redis.call('SADD', KEYS[1], ARGV[1]) if redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], ARGV[2]) end return redis.call('SCARD', KEYS[1])"
 
 const within = (p) => {
   let timer
@@ -46,7 +49,7 @@ export function sharedState({ redis, report }) {
 
     /**
      * Đếm phần tử khác nhau trong cửa sổ cố định ttl (ms) tính từ lần thêm đầu: async add(key, member) → số phần tử; size(key).
-     * Redis: SADD + EXPIRE NX + SCARD một pipeline. Luôn đếm cả trong RAM: Redis lỗi → dùng số của instance này.
+     * Redis: SADD + EXPIRE (khi chưa có TTL) + SCARD trong một script Lua. Luôn đếm cả trong RAM: Redis lỗi → dùng số của instance này.
      */
     sets(name, { max, ttl, cap = 1000 }) {
       const c = new LRUCache({ max, ttl })
@@ -62,9 +65,8 @@ export function sharedState({ redis, report }) {
       return {
         add: async (k, m) => {
           const n = add(k, m)
-          const r = await safe(name, () => redis.pipeline().sadd(key(k), m).expire(key(k), Math.ceil(ttl / 1000), 'NX').scard(key(k)).exec(), null)
-          const [err, v] = r?.[2] ?? [true]
-          return err ? n : Math.max(n, v)
+          const v = await safe(name, () => redis.eval(SADD_TTL, 1, key(k), m, Math.ceil(ttl / 1000)), null)
+          return v == null ? n : Math.max(n, v)
         },
         size: async (k) => Math.max(size(k), (await safe(name, () => redis.scard(key(k)), 0)) ?? 0),
       }
@@ -86,6 +88,7 @@ export function sharedState({ redis, report }) {
         set: async (k, v, t = ttl) => { await safe(name, () => redis.set(key(k), String(v), 'PX', t)) },
         delete: async (k) => { await safe(name, () => redis.del(key(k))) },
         claim: async (k) => {
+          if (c.has(k)) return false // đã claim lúc Redis lỗi: Redis chưa thấy khoá này, SET NX sẽ trả OK lần hai
           const r = await safe(name, () => redis.set(key(k), '1', 'PX', ttl, 'NX'), undefined)
           if (r === undefined) return local(k)
           if (r === 'OK') c.set(k, 1) // nhớ cả trong RAM: Redis mất sau đó vẫn chặn được dùng lại ở instance này

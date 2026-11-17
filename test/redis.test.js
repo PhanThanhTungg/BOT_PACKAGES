@@ -44,6 +44,17 @@ test('Redis treo: trapHit không treo, cờ đọc lỗi = không có cờ', asy
   assert.ok(Date.now() - t0 < 1000)
 })
 
+test('lời giải đã claim lúc Redis lỗi → Redis lên lại vẫn không claim được lần hai', async () => {
+  const { sharedState } = await import('../packages/bot-server/src/shared-state.js')
+  let up = false
+  const seen = new Set()
+  const redis = { set: async (k) => { if (!up) throw new Error('down'); if (seen.has(k)) return null; seen.add(k); return 'OK' } }
+  const used = sharedState({ redis, report: () => {} }).flags('ch', { max: 10, ttl: 60_000 })
+  assert.equal(await used.claim('salt'), true)
+  up = true
+  assert.equal(await used.claim('salt'), false)
+})
+
 test('Redis thật: hạn mức và cờ dùng chung giữa 2 instance; tắt Redis giữa chừng vẫn chạy', { skip: !REDIS_URL && 'cần REDIS_URL' }, async (t) => {
   const { default: Redis } = await import('ioredis')
   const redis = new Redis(REDIS_URL, { commandTimeout: 50, enableOfflineQueue: false, maxRetriesPerRequest: 0, lazyConnect: true })

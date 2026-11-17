@@ -37,7 +37,7 @@ export function init(opts = {}) {
     const b = behavior()
     const env = cheap()
     // Page view hiện tại. Chưa có pageviewId = trang chưa từng hiện (prerender / tab nền) → không beacon nào
-    let pageviewId, path, loaded, left
+    let pageviewId, path, loaded, left, ready
 
     const send = (type, signals) => {
       const body = JSON.stringify({
@@ -58,8 +58,9 @@ export function init(opts = {}) {
       else { loaded = true; send('load-leave', { ...env, ...b.snapshot() }) }
     }
     const begin = () => { pageviewId = uuid(); path = location.pathname; loaded = left = false; b.reset() }
-    // 01 §3 bfcache / SPA: page view mới chỉ gửi tín hiệu rẻ, không chạy lại phần nặng
-    const next = () => { leave(); begin(); load(env) }
+    // 01 §3 bfcache / SPA: page view mới không chạy lại phần nặng. Phần nặng chưa xong → load của page view mới chờ nó
+    // (đổi route ngay sau khi tải trang không làm mất tín hiệu nặng)
+    const next = () => { leave(); begin(); if (ready) load(env) }
     const nav = () => { try { if (pageviewId && location.pathname !== path) next() } catch {} }
 
     const first = () => {
@@ -67,8 +68,8 @@ export function init(opts = {}) {
       begin()
       ;(self.requestIdleCallback || setTimeout)(async () => {
         if (opts.trapPath) try { doc.body.insertAdjacentHTML('beforeend', trapHtml(`${opts.trapPath}/${encodeURIComponent(opts.siteId)}/${bot.sessionId}`)) } catch {}
-        // Gộp vào env: SPA đổi route trước lúc rảnh thì các beacon load sau vẫn mang kết quả nặng
         try { Object.assign(env, await heavy()) } catch {}
+        ready = true
         load(env)
       })
     }

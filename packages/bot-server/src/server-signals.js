@@ -74,7 +74,8 @@ export function headerSignals(ua, h, beacon = true) {
   const firefox = Number(ua.match(/Firefox\/(\d+)/)?.[1] ?? 0)
   // Trình duyệt chỉ gửi Sec-Fetch-* / Client Hints qua HTTPS hoặc localhost → trang HTTP thì bỏ hai luật "thiếu".
   // GET cùng origin (fetch API, middleware) không có Origin → xét Referer. Không dùng req.secure: sai `trust proxy` sẽ tắt luật trên HTTPS.
-  const secure = !/^http:\/\/(?!(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$)/.test(h.origin ?? originOf(h.referer) ?? '')
+  // Beacon là POST — trình duyệt luôn gửi Origin — nên không xét Referer: beacon giả không né luật bằng `Referer: http://…`.
+  const secure = !/^http:\/\/(?!(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$)/.test(h.origin ?? (beacon ? '' : originOf(h.referer)) ?? '')
   const hints = secure && !NO_HINTS.test(ua)
   const ch = h['sec-ch-ua']
   const dest = h['sec-fetch-dest'], mode = h['sec-fetch-mode']

@@ -228,3 +228,11 @@ test('load: 1000 beacon, p95 collect < 20 ms', async () => {
   times.sort((a, b) => a - b)
   assert.ok(times[949] < 20, `p95 = ${times[949]} ms`)
 })
+
+test('path dài hơn 2048 → vẫn nhận beacon (cắt path), không tính là beacon hỏng', async () => {
+  const spy = spyStore()
+  const bot = make({ store: spy.store })
+  await bot.collect({ body: beacon({ path: '/' + 'a'.repeat(3000) }), headers: { 'user-agent': 'UA', origin: ORIGIN }, ip: '9.9.9.9' })
+  await flush()
+  assert.equal(spy.calls, 1)
+})

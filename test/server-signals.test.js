@@ -78,6 +78,11 @@ test('trang HTTP (không phải localhost): Chrome không gửi Sec-Fetch / Clie
   assert.deepEqual(headerSignals(UA.chrome, { ...h, referer: 'https://shop.example/login' }, false).sort(), ['header.no-client-hints', 'header.no-sec-fetch'])
 })
 
+test('beacon: Referer http:// không miễn luật thiếu Sec-Fetch / Client Hints (trình duyệt luôn gửi Origin khi POST)', () => {
+  const h = { accept: '*/*', 'accept-encoding': 'gzip', 'accept-language': 'vi', referer: 'http://192.168.1.5:3000/' }
+  assert.deepEqual(headerSignals(UA.chrome, h).sort(), ['header.no-client-hints', 'header.no-sec-fetch'])
+})
+
 test('middleware: Chrome thật gọi API từ trang HTTP (không Origin, có Referer) → không bị gắn bot', async () => {
   const bot = createBotServer({ store: memoryStore(), resolveSite: async () => ({ origins: [] }), lists: false })
   const req = { method: 'GET', url: '/api/search', path: '/search', baseUrl: '/api', ip: '14.161.0.1',

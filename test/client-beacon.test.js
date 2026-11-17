@@ -93,6 +93,15 @@ test('SPA đổi route trước lúc rảnh → tín hiệu nặng vẫn đi the
   assert.ok('cdp' in sent.at(-1).signals)
 })
 
+test('SPA đổi route một lần trước lúc rảnh rồi đứng yên → load của trang mới vẫn mang tín hiệu nặng', async () => {
+  init(opts)
+  g.location.pathname = '/b'; fire(g.navigation, 'currententrychange')
+  await runIdle()
+  assert.deepEqual(types(), ['load-leave', 'load'])
+  assert.equal(sent[1].path, '/b')
+  assert.ok('cdp' in sent[1].signals)
+})
+
 test('bot.headers() → X-Bot-Session; cookie _bds chỉ khi init({ cookie: true }) và có consent', () => {
   const cookies = []
   Object.defineProperty(doc, 'cookie', { configurable: true, set: (v) => cookies.push(v), get: () => '' })

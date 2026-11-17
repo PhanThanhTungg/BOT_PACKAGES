@@ -93,6 +93,7 @@ export function createBotServer(opts = {}) {
   // mvp2/07 §1: bộ đếm và cờ qua một chỗ — RAM, hoặc Redis khi bên dùng truyền `redis`
   const shared = sharedState({ redis, report })
   const limiter = shared.limiter('rl', rateLimitPerIp, 60) // bước 5, khoá ip + siteId
+  const trapLimit = shared.limiter('rl-trap', rateLimitPerIp, 60) // bẫy riêng: crawler đập bẫy không làm rơi beacon của người cùng IP
   const bad = shared.limiter('bad', BAD_PER_MIN, 60) // beacon trượt bước 3–4, khoá ip
   const flooded = shared.flags('flood', { max: 100_000, ttl: 3_600_000 }) // ip + hash(ua) từng bị giới hạn → rate.ip-flood
   const notified = new LRUCache({ max: 100_000, ttl: 60_000 }) // onRateLimit tối đa 1 lần / IP / phút (mỗi instance)
@@ -350,6 +351,7 @@ export function createBotServer(opts = {}) {
         if (byIp && (await bad.get(ip))?.consumedPoints >= BAD_PER_MIN) return
 
         const beacon = parse(body)
+        if (typeof beacon?.path == 'string') beacon.path = beacon.path.slice(0, 2048) // URL dài không biến khách thành "IP gửi beacon hỏng"
         const site = beacon && validate(beacon) && okVersion(beacon.v) && (await sites.fetch(beacon.siteId))
         if (!site) {
           if (byIp) await bad.consume(ip).catch(() => {})
@@ -398,8 +400,8 @@ export function createBotServer(opts = {}) {
           if (!ipOff) await bad.consume(ip).catch(() => {})
           return
         }
-        // Chung hạn mức với collect: vòng lặp curl vào bẫy không biến thành vô số lần ghi DB qua onTrapHit
-        if (!ipOff && (await limiter.consume(ip + '\n' + siteId).then(() => false, () => true))) return
+        // Có hạn mức: vòng lặp curl vào bẫy không biến thành vô số lần ghi DB qua onTrapHit
+        if (!ipOff && (await trapLimit.consume(ip + '\n' + siteId).then(() => false, () => true))) return
         const source = UUID.test(token) ? 'js' : token === 'r' ? 'robots' : 'static'
         const { verifiedBot } = await signalsOf({ ip, ua, verifyIp: !ipOff })
         if (verifiedBot) {
