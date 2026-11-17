@@ -31,6 +31,8 @@ Xét theo thứ tự, dừng ở dòng đầu tiên khớp; mỗi beacon có t�
 
 Beacon `sendBeacon` / `fetch` từ trình duyệt thật luôn mang các header dưới đây, qua HTTPS.
 
+Trang HTTP (không phải localhost) không có `Sec-Fetch-*` / Client Hints → bỏ `no-sec-fetch` và `no-client-hints` khi `Origin` (request API không có `Origin` thì `Referer`) là origin `http://` **có trong `origins` của site**. Hai header này do client tự gửi: không đòi khai báo thì `python-requests` chỉ cần thêm `Referer: http://x/` là né được.
+
 | id | Điều kiện | Trọng số |
 |---|---|---|
 | `header.no-accept-language` | Thiếu `Accept-Language` | 30 |
@@ -85,6 +87,8 @@ Cách làm:
 Xác thực chạy trong bước "xử lý sau" của ingest ([03](03-ingest-api.md)) nên không làm chậm response.
 
 ## 4. Tần suất
+
+Mọi bộ đếm, cờ và ràng buộc theo IP (ở đây, [03](03-ingest-api.md) bước 5, [05](05-honeypot.md), MVP2) gom IPv6 về **/64**: một VPS được cấp cả /64 nên bot đổi địa chỉ mỗi request. IP đầy đủ vẫn dùng cho DNS và tra dải IP.
 
 | id | Điều kiện | Trọng số |
 |---|---|---|

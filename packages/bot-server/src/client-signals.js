@@ -92,8 +92,10 @@ export function formSignals(s) {
   if (s.hp === true) out.push('form.honeypot')
   if (s.formType === 'login') return out
   const filled = count(s.filled)
-  if (filled >= 2 && typeof s.fillMs == 'number' && s.fillMs >= 0 && s.fillMs < 1500) out.push('form.fast-submit')
-  if (filled >= 2 && s.trusted === 0) out.push('form.untrusted-fill')
+  const untrusted = filled >= 2 && s.trusted === 0
+  // §4: fast-submit chỉ góp khi đã có bằng chứng trực tiếp khác — Chrome autofill / 1Password rồi bấm gửi dễ < 1,5 s
+  if ((s.hp === true || untrusted) && filled >= 2 && typeof s.fillMs == 'number' && s.fillMs >= 0 && s.fillMs < 1500) out.push('form.fast-submit')
+  if (untrusted) out.push('form.untrusted-fill')
   return out
 }
 

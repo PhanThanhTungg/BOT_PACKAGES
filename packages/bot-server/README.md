@@ -1,5 +1,12 @@
 # @phanthanhtungg/bot-server
 
+## `resolveSite(siteId)` → `{ origins }`
+
+- `origins`: các origin trang của site gắn script, ví dụ `['https://shop.example', 'https://www.shop.example']`. Beacon có `Origin` ngoài danh sách bị gắn `server.origin-mismatch` (40, trực tiếp) và không góp vào bộ đếm theo IP.
+- `https://<Host>` của chính request luôn được nhận, nên endpoint cùng domain với trang không cần khai gì thêm.
+- Trang **HTTP** (staging, `http://192.168.x.x`) phải khai rõ origin `http://…`. Không khai thì mọi beacon bị coi là lệch Origin, và request API từ trang đó bị xét như HTTPS: thiếu Sec-Fetch / Client Hints → `bot`.
+- Bộ đếm theo IP gom IPv6 về /64.
+
 ## Chấm điểm
 
 Mỗi session có một nhãn, chỉ nâng không hạ: `human` < `suspicious` < `declared-bot` < `bot` < `good-bot` (xác thực DNS luôn thắng). Đọc qua `getVerdict()` hoặc `onSessionChange(session, prevType)`; lần phân loại đầu có `prevType = null`. Beacon xử lý song song nên `onSessionChange` của cùng session có thể đến sai thứ tự: chỉ ghi đè nhãn đã lưu khi `session.typeRank` mới lớn hơn.

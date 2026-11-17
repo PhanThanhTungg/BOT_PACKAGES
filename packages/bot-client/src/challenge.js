@@ -4,6 +4,23 @@ const W = `onmessage=async e=>{let[s,t,m]=e.data,x=new TextEncoder,h=t.match(/..
 
 const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000))
 
+// Giải một bài và nộp. Trả token; null = không giải được; false = server từ chối lời giải.
+async function solve(path, siteId, sid, c) {
+  if (!c?.challenge) return null
+  const url = URL.createObjectURL(new Blob([W], { type: 'text/javascript' }))
+  let w, number
+  try {
+    w = new Worker(url)
+    number = await new Promise((res, rej) => { w.onmessage = (e) => res(e.data); w.onerror = rej; w.postMessage([c.salt, c.challenge, c.maxNumber]) })
+  } finally {
+    w?.terminate()
+    URL.revokeObjectURL(url)
+  }
+  if (number < 0) return null
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ siteId, sessionId: sid, salt: c.salt, number, signature: c.signature, exp: c.exp }) })
+  return r.ok ? (await r.json()).token : false
+}
+
 /** Trả token clearance, hoặc null (không hỗ trợ / bị từ chối). Không bao giờ throw, không hiện UI. */
 export async function solveChallenge(path, siteId, sessionId) {
   try {
@@ -17,19 +34,10 @@ export async function solveChallenge(path, siteId, sessionId) {
       if (i < 2) await sleep(c.retryAfter)
     }
     if (c?.retryAfter != null) { sid = undefined; c = await get('') }
-    if (!c?.challenge) return null
-    const url = URL.createObjectURL(new Blob([W], { type: 'text/javascript' }))
-    let w, number
-    try {
-      w = new Worker(url)
-      number = await new Promise((res, rej) => { w.onmessage = (e) => res(e.data); w.onerror = rej; w.postMessage([c.salt, c.challenge, c.maxNumber]) })
-    } finally {
-      w?.terminate()
-      URL.revokeObjectURL(url)
-    }
-    if (number < 0) return null
-    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ siteId, sessionId: sid, salt: c.salt, number, signature: c.signature, exp: c.exp }) })
-    return r.ok ? (await r.json()).token : null
+    let t = await solve(path, siteId, sid, c)
+    // Session lệch ASN / UA (đổi Wi-Fi ↔ 4G, "trang cho máy tính"): không được cấp theo session → bài không session (mvp2/02 §1)
+    if (t === false && sid) t = await solve(path, siteId, undefined, await get(''))
+    return t || null
   } catch {
     return null
   }

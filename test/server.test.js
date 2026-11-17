@@ -236,3 +236,13 @@ test('path dài hơn 2048 → vẫn nhận beacon (cắt path), không tính là
   await flush()
   assert.equal(spy.calls, 1)
 })
+
+test('IPv6: hạn mức theo /64 — bot đổi địa chỉ trong cùng /64 vẫn bị giới hạn', async () => {
+  const bot = make({ rateLimitPerIp: 1 })
+  const h = { 'user-agent': 'UA', origin: ORIGIN }
+  await bot.collect({ body: beacon(), headers: h, ip: '2001:db8:1:2::1' })
+  await bot.collect({ body: beacon(), headers: h, ip: '2001:0db8:0001:0002:ffff::9' })
+  await bot.collect({ body: beacon(), headers: h, ip: '2001:db8:1:3::1' }) // /64 khác
+  await flush()
+  assert.equal(bot.stats.dropped, 1)
+})

@@ -157,6 +157,25 @@ test('bot.challenge(): retryAfter 2 lần → xin bài không session, giải tr
   assert.deepEqual(bot.headers(), { 'X-Bot-Session': bot.sessionId, 'X-Bot-Clearance': 'tok.sig' })
 })
 
+test('bot.challenge(): session đổi mạng / UA → POST theo session bị 403 → giải lại bài không session (02 §1)', async (t) => {
+  const salt = 'abc123', number = 777
+  const challenge = createHash('sha256').update(salt + number).digest('hex')
+  const calls = []
+  const realFetch = g.fetch
+  g.Worker = FakeWorker
+  g.fetch = async (url, o = {}) => {
+    const body = o.body && JSON.parse(o.body)
+    calls.push((o.method ?? 'GET') + ' ' + String(url) + (body?.sessionId ? ' sid' : ''))
+    if (o.method === 'POST') return body.sessionId ? new Response('', { status: 403 }) : new Response(JSON.stringify({ token: 'anon.sig' }))
+    return new Response(JSON.stringify({ algorithm: 'SHA-256', challenge, salt, maxNumber: 2000, signature: 'sig', exp: 1 }))
+  }
+  t.after(() => { g.fetch = realFetch; delete g.Worker })
+  const bot = init({ ...opts, challengePath: '/bd/c' })
+  assert.equal(await bot.challenge(), true)
+  assert.deepEqual(calls, [`GET /bd/c?site=demo&s=${bot.sessionId}`, 'POST /bd/c sid', 'GET /bd/c?site=demo', 'POST /bd/c'])
+  assert.equal(bot.headers()['X-Bot-Clearance'], 'anon.sig')
+})
+
 test('bot.challenge(): Worker lỗi → false, Worker vẫn bị terminate và blob URL bị revoke', async (t) => {
   const realFetch = g.fetch, realRevoke = URL.revokeObjectURL
   let terminated = 0, revoked = 0
@@ -173,4 +192,15 @@ test('bot.challenge(): không có Worker / crypto.subtle (trang HTTP, CSP) → f
   const bot = init({ ...opts, challengePath: '/bd/c' })
   assert.equal(await bot.challenge(), false)
   assert.equal(await init(opts).challenge(), false) // chưa cấu hình challengePath
+})
+
+test('trang HTTP / trình duyệt cũ (không có crypto.randomUUID) vẫn gửi beacon với UUID v4', async (t) => {
+  const real = Object.getOwnPropertyDescriptor(g, 'crypto')
+  const c = g.crypto
+  Object.defineProperty(g, 'crypto', { configurable: true, value: { getRandomValues: c.getRandomValues.bind(c) } })
+  t.after(() => Object.defineProperty(g, 'crypto', real))
+  init(opts)
+  await runIdle()
+  assert.deepEqual(types(), ['load'])
+  for (const k of ['visitorId', 'sessionId', 'pageviewId']) assert.match(sent[0][k], /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
 })

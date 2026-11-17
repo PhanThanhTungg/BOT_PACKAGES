@@ -198,3 +198,13 @@ test('adapter Express: GET bài, POST lời giải → cookie _bdk HttpOnly + to
   assert.equal(again.status, 403)
   assert.equal(await again.text(), '')
 })
+
+test('một lời giải không đổi được nhiều token bằng cách dời chữ số từ number sang salt', async () => {
+  const { bot } = make({ challengeDifficulty: { human: 2000, suspicious: 1_000_000 } })
+  let c, n
+  // cần number ≥ 2 chữ số, chữ số thứ hai khác 0 để dời được
+  do { c = await bot.issueChallenge({ siteId: 'demo', ua: CHROME, ip: '1.1.1.1' }); n = String(solve(c)) } while (n.length < 2 || n[1] === '0')
+  const base = { siteId: 'demo', signature: c.signature, exp: c.exp, ua: CHROME, ip: '1.1.1.1' }
+  assert.ok(await bot.redeemChallenge({ ...base, salt: c.salt, number: Number(n) }))
+  assert.equal(await bot.redeemChallenge({ ...base, salt: c.salt + n[0], number: Number(n.slice(1)) }), false)
+})

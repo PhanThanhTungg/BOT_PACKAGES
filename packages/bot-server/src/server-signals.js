@@ -66,8 +66,11 @@ function chMismatch(ua, major, h) {
 
 const originOf = (u) => { try { return new URL(u).origin } catch {} }
 
-/** §2, chỉ cho UA loại browser. `beacon = false` (checkRequest): request trang / API hợp lệ có Sec-Fetch khác beacon. */
-export function headerSignals(ua, h, beacon = true) {
+/**
+ * §2, chỉ cho UA loại browser. `beacon = false` (checkRequest): request trang / API hợp lệ có Sec-Fetch khác beacon.
+ * `origins`: origin site khai báo. Không phải beacon thì Origin / Referer http:// chỉ được tin khi nằm trong đây.
+ */
+export function headerSignals(ua, h, beacon = true, origins) {
   const out = []
   const add = (id, cond) => cond && out.push(id)
   const chrome = Number(ua.match(/Chrome\/(\d+)/)?.[1] ?? 0)
@@ -75,7 +78,10 @@ export function headerSignals(ua, h, beacon = true) {
   // Trình duyệt chỉ gửi Sec-Fetch-* / Client Hints qua HTTPS hoặc localhost → trang HTTP thì bỏ hai luật "thiếu".
   // GET cùng origin (fetch API, middleware) không có Origin → xét Referer. Không dùng req.secure: sai `trust proxy` sẽ tắt luật trên HTTPS.
   // Beacon là POST — trình duyệt luôn gửi Origin — nên không xét Referer: beacon giả không né luật bằng `Referer: http://…`.
-  const secure = !/^http:\/\/(?!(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$)/.test(h.origin ?? (beacon ? '' : originOf(h.referer)) ?? '')
+  // Request API: Origin / Referer do client tự gửi → `Referer: http://x/` chỉ miễn luật khi là origin HTTP site khai báo.
+  // (Beacon lệch Origin đã bị bỏ Origin ở index.js trước khi tới đây.)
+  const src = h.origin ?? (beacon ? '' : originOf(h.referer)) ?? ''
+  const secure = !(/^http:\/\/(?!(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$)/.test(src) && (beacon || !!origins?.includes(src)))
   const hints = secure && !NO_HINTS.test(ua)
   const ch = h['sec-ch-ua']
   const dest = h['sec-fetch-dest'], mode = h['sec-fetch-mode']
@@ -137,14 +143,14 @@ export function serverSignals({ ranges, agentKeys } = {}) {
     return v ?? 'unknown'
   }
 
-  return async ({ ip, ua, headers, beacon = true, verifyIp = true, method, url, waitDns = true }) => {
+  return async ({ ip, ua, headers, beacon = true, verifyIp = true, method, url, waitDns = true, origins }) => {
     // mvp2/01 §6: chữ ký → dải IP → DNS. Agent trình duyệt dùng UA Chrome bình thường nên xét trước luật UA.
     const w = headers && agentKeys ? webBotAuth(headers, agentKeys, { method, url }) : null
     if (w === 'invalid') return { ids: ['ua.fake-good-bot'] }
     if (w) return { ids: [], verifiedBot: w }
     const u = uaInfo(ua)
     if (u.signal) return { ids: [u.signal] }
-    if (!u.bot) return { ids: headers ? headerSignals(ua, headers, beacon) : [] }
+    if (!u.bot) return { ids: headers ? headerSignals(ua, headers, beacon, origins) : [] }
     const r = verifyIp && ip ? await verify(ip, u.bot, waitDns) : 'unknown'
     if (r === 'verified') return { ids: [], verifiedBot: u.bot }
     if (r === 'failed') return { ids: ['ua.fake-good-bot'] }

@@ -22,7 +22,7 @@ Cùng kiểu với ALTCHA (MIT) để site muốn dùng widget có sẵn của A
    - Có `s`: `store.getSession`. Không thấy (beacon `load` chưa xử lý xong, [MVP1 00 §7](../mvp1/00-scope.md#7-yêu-cầu-phi-chức-năng)) → `{ retryAfter: 1 }`. Session khác UA hoặc `type = bot` → vẫn trả bài bình thường nhưng **không bao giờ cấp clearance** ở bước 4 (không lộ lý do).
    - Sinh `salt` ngẫu nhiên, `number` ngẫu nhiên trong `[0, maxNumber]`, `challenge = sha256(salt + number)`, `signature = HMAC(secret, challenge + sid + exp)` (`sid` rỗng khi không session), `exp` = 5 phút. Trả `{ algorithm: 'SHA-256', challenge, salt, maxNumber, signature, exp }`.
 3. Client duyệt `n = 0…maxNumber` tới khi `sha256(salt + n) === challenge`, chạy trong Web Worker bằng `crypto.subtle` (cần HTTPS). Gửi `POST <challengePath>` với `{ sessionId, salt, number, signature, exp }`.
-4. Server kiểm chữ ký, hạn, và `salt` chưa dùng (`lru-cache`; có `redis` thì `SET ch:<salt> 1 NX EX 300`) → cấp clearance:
+4. Server kiểm `salt` đúng dạng server sinh (24 ký tự hex), chữ ký, hạn, và **bài** (`challenge = sha256(salt + number)`) chưa dùng (`lru-cache`; có `redis` thì `SET ch:<challenge> 1 NX EX 300`) → cấp clearance. Không khoá theo `salt`: `salt + number` là ghép chuỗi nên dời chữ số từ `number` sang `salt` ra cùng hash với `salt` "mới" — một lời giải đổi được nhiều token:
    - Token `base64url({ sid, uaHash, asn, exp })` + `.` + HMAC. Hạn `clearanceTtl`: 30 phút khi có session, 10 phút khi `sid = null`.
    - Đặt cookie `_bdk` (`HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`) và trả token trong body để client gắn header `X-Bot-Clearance` cho API khác origin.
    - Sai / hết hạn / đã dùng → `403`, body rỗng.
@@ -40,7 +40,7 @@ Ghi đè bằng option `challengeDifficulty: { human, suspicious }`. Số trên 
 
 ## 2. `bot-client`: `bot.challenge()`
 
-- Trả `Promise<boolean>`. Chạy bước 1–4 với `sessionId` hiện tại; nhận `retryAfter` thì thử lại tối đa 2 lần, sau đó xin bài **không session** (người dùng có ad-blocker chặn `<endpoint>` sẽ không bao giờ có session). Không hiện UI.
+- Trả `Promise<boolean>`. Chạy bước 1–4 với `sessionId` hiện tại; nhận `retryAfter` thì thử lại tối đa 2 lần, sau đó xin bài **không session** (người dùng có ad-blocker chặn `<endpoint>` sẽ không bao giờ có session). Lời giải theo session bị `403` (session lệch ASN / UA sau khi đổi Wi-Fi ↔ 4G, [02 §1](02-anti-forgery.md)) → giải lại một lần bằng bài không session; middleware chỉ nhận token không session khi request không có session dùng được, nên session `bot` không lợi dụng được. Không hiện UI.
 - Giữ token trong bộ nhớ; `bot.headers()` trả thêm `X-Bot-Clearance` khi có token.
 - Solver (~1 KB) đo cùng ngân sách [00 §6](00-scope.md#6-yêu-cầu-phi-chức-năng-bổ-sung-mvp1-7); vượt thì tách file `bot-client-challenge.js`, nạp khi gọi `challenge()` lần đầu.
 - Không có `crypto.subtle` / Worker (trang HTTP, CSP chặn) → trả `false`; site dùng CAPTCHA của mình nếu có.
@@ -81,6 +81,8 @@ if (res.status === 401 && (await res.clone().json()).challenge && (await bot.cha
 | Android tầm trung, session `suspicious` | Giải ≤ 2 giây |
 | Ad-blocker chặn `<endpoint>` (không có session) | `challenge()` thử lại rồi lấy bài không session; `req.bot.type = unknown`, `cleared = true` |
 | Gửi lại cùng lời giải lần 2 | `403` |
+| Gửi lại lời giải với chữ số đầu của `number` dời sang cuối `salt` | `403` |
+| Session đổi mạng (ASN mới chưa ghi) gọi `challenge()` | Bài theo session `403` → bài không session → `cleared = true` |
 | Clearance dùng từ UA khác / ASN khác | `cleared = false`, `challenge.invalid` |
 | Clearance `sid = null` gửi kèm một session hợp lệ khác | `cleared = false` |
 | Session `bot` xin challenge | Nhận bài, giải đúng vẫn `403` |

@@ -6,7 +6,8 @@ import { formTraps } from './form.js'
 
 const V = '0.1.1'
 
-const uuid = () => crypto.randomUUID()
+// randomUUID chỉ có trên HTTPS (secure context) và Safari ≥ 15.4 / Chrome ≥ 92 → tự ghép v4 từ getRandomValues
+const uuid = () => crypto.randomUUID?.() ?? '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16))
 // Storage bị chặn (Safari riêng tư…) → ID tạm trong trang
 const id = (store, k) => { try { return (self[store]['_bd_' + k] ||= uuid()) } catch { return uuid() } }
 
