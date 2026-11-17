@@ -258,3 +258,14 @@ test('middleware không chờ DNS (00 §6): Googlebot lạ lần đầu verify.u
   assert.ok((await run()).includes('ua.fake-good-bot'))
   assert.equal(calls.reverse, 1)
 })
+
+test('DNS chậm: bot UA Googlebot gửi dồn không chặn worker — beacon người thật vẫn có nhãn < 500 ms', async (t) => {
+  t.mock.method(Resolver.prototype, 'reverse', () => new Promise((_, rej) => setTimeout(() => rej(dnsErr('ETIMEOUT')), 1000)))
+  let humanAt
+  const bot = make({ onSessionChange: (s) => { if (s.ua === UA.chrome) humanAt = performance.now() } })
+  for (let i = 0; i < 64; i++) await bot.collect({ body: beacon(), headers: { ...chromeHeaders, 'user-agent': UA.googlebot }, ip: `2001:db8::${i.toString(16)}` })
+  const t0 = performance.now()
+  await bot.collect({ body: beacon(), headers: chromeHeaders, ip: '8.8.4.4' })
+  await bot.close()
+  assert.ok(humanAt - t0 < 500, `${(humanAt - t0).toFixed(0)} ms`)
+})

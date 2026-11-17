@@ -208,3 +208,15 @@ test('một lời giải không đổi được nhiều token bằng cách dời
   assert.ok(await bot.redeemChallenge({ ...base, salt: c.salt, number: Number(n) }))
   assert.equal(await bot.redeemChallenge({ ...base, salt: c.salt + n[0], number: Number(n.slice(1)) }), false)
 })
+
+test('/bd/c có hạn mức theo IP: vượt rateLimitPerIp → false (403), không đọc store', async () => {
+  let reads = 0
+  const store = memoryStore()
+  const { bot } = make({ rateLimitPerIp: 3, store: { ...store, getSession: (...a) => (reads++, store.getSession(...a)) } })
+  const sid = randomUUID()
+  for (let i = 0; i < 3; i++) await bot.issueChallenge({ siteId: 'demo', sessionId: sid, ua: CHROME, ip: '14.0.0.9' })
+  assert.equal(await bot.issueChallenge({ siteId: 'demo', sessionId: sid, ua: CHROME, ip: '14.0.0.9' }), false)
+  assert.equal(await bot.redeemChallenge({ siteId: 'demo', salt: 'a'.repeat(24), number: 1, signature: 'x', exp: Date.now() + 1000, ua: CHROME, ip: '14.0.0.9' }), false)
+  assert.equal(reads, 3)
+  assert.ok(await bot.issueChallenge({ siteId: 'demo', ua: CHROME, ip: '14.0.0.10' }))
+})

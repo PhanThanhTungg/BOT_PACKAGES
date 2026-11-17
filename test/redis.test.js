@@ -60,7 +60,8 @@ test('Redis thật: hạn mức và cờ dùng chung giữa 2 instance; tắt Re
   const redis = new Redis(REDIS_URL, { commandTimeout: 50, enableOfflineQueue: false, maxRetriesPerRequest: 0, lazyConnect: true })
   t.after(() => redis.disconnect())
   await redis.connect()
-  await redis.flushdb()
+  const old = await redis.keys('bd:*') // chỉ khoá của bot-server — không flushdb: REDIS_URL có thể là Redis dùng chung
+  if (old.length) await redis.del(old)
   const store = memoryStore()
   const a = make({ store, redis, rateLimitPerIp: 3 })
   const b = make({ store, redis, rateLimitPerIp: 3 })
@@ -114,4 +115,39 @@ test('Redis thật: hạn mức và cờ dùng chung giữa 2 instance; tắt Re
   await a.collect({ body: beacon(sid2), headers: { 'user-agent': UA }, ip: '10.0.0.1' })
   assert.ok(Date.now() - t0 < 1000)
   assert.equal((await waitSession(store, sid2))?.pageviews, 1)
+})
+
+// Lệnh trả lỗi sau 80 ms (quá 50 ms): wrapper đã đếm vào RAM, lỗi tới muộn không được đếm thêm lần nữa
+const late = () => new Promise((_, rej) => setTimeout(() => rej(new Error('Command timed out')), 80))
+class SlowRedis {
+  status = 'ready'
+  defineCommand(name) { this[name] = late }
+  multi() { const m = new Proxy({}, { get: (_, k) => (k === 'exec' ? late : () => m) }); return m }
+  set = late; get = late; del = late; eval = late
+}
+const fast = () => Promise.reject(new Error('ECONNREFUSED'))
+class DeadRedis {
+  status = 'ready'
+  defineCommand(name) { this[name] = fast }
+  multi() { const m = new Proxy({}, { get: (_, k) => (k === 'exec' ? fast : () => m) }); return m }
+  set = fast; get = fast; del = fast; eval = fast
+}
+
+test('Redis chậm: mỗi penalty đếm 1 lần trong RAM, không đếm đôi', async () => {
+  const { sharedState } = await import('../packages/bot-server/src/shared-state.js')
+  const pv = sharedState({ redis: new SlowRedis(), report: () => {} }).limiter('pv', 1, 60)
+  await pv.penalty('k')
+  await pv.penalty('k')
+  await new Promise((r) => setTimeout(r, 150))
+  assert.equal((await pv.get('k')).consumedPoints, 2)
+})
+
+test('Redis lỗi ngay: bộ đếm báo onError và ngắt (không bị insurance nuốt lỗi)', async () => {
+  const { sharedState } = await import('../packages/bot-server/src/shared-state.js')
+  const errors = []
+  const s = sharedState({ redis: new DeadRedis(), report: (e) => errors.push(e) })
+  const c = s.limiter('c', 1, 60)
+  for (let i = 0; i < 3; i++) await c.penalty('k')
+  assert.equal(errors.length, 1)
+  assert.equal((await c.get('k')).consumedPoints, 3)
 })

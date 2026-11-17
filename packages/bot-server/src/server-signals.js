@@ -132,12 +132,20 @@ export function serverSignals({ ranges, agentKeys } = {}) {
   // không có thì failed. Chưa có dải: như MVP1 (DNS, hoặc unknown nếu bot không có reverse DNS).
   // waitDns = false (middleware, mvp2/00 §6 không gọi mạng trong đường nóng): chỉ dùng kết quả đã cache, chưa có thì
   // 'unknown' và tra DNS chạy nền — request kế tiếp từ IP đó có kết quả.
+  // Tối đa DNS_WAIT lượt chờ DNS cùng lúc: bot UA Googlebot từ nhiều IP với PTR chậm không giữ hết worker của hàng đợi beacon.
+  // Vượt mức → như waitDns = false (verify.unknown, tra nền). ponytail: beacon vượt mức không được chấm lại khi DNS xong —
+  // bot tốt thật hiếm khi gửi dồn; chấm lại qua addSessionSignals nếu cần
+  const DNS_WAIT = 4
+  let waiting = 0
   async function verify(ip, bot, waitDns) {
     const list = ranges?.(bot)
     if (list?.check(ip, ip.includes(':') ? 'ipv6' : 'ipv4')) return 'verified'
     if (!SUFFIXES[bot]) return list ? 'failed' : 'unknown'
     const k = ip + '\n' + bot
-    if (waitDns) return dns.fetch(k)
+    if (waitDns && (dns.has(k) || waiting < DNS_WAIT)) {
+      waiting++
+      try { return await dns.fetch(k) } finally { waiting-- }
+    }
     const v = dns.get(k)
     if (v === undefined) dns.fetch(k).catch(() => {})
     return v ?? 'unknown'

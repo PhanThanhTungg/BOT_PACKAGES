@@ -201,7 +201,7 @@ export function ipReputation({ geoip, cacheDir, lists, report, openBuffer = Read
   if (!geoip) setInterval(refreshDbip, DAY).unref()
 
   return {
-    ready, refreshGeo: refreshGeoAll, refreshTor: tor.refresh,
+    ready, refreshGeo: refreshGeoAll,
 
     /** §6: `{ keys, verifiedBot }` của agent trong danh sách (keys null khi chưa tải được), hoặc undefined. */
     agentKeys(url) {

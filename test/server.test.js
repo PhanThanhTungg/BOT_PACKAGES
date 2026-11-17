@@ -246,3 +246,43 @@ test('IPv6: hạn mức theo /64 — bot đổi địa chỉ trong cùng /64 v�
   await flush()
   assert.equal(bot.stats.dropped, 1)
 })
+
+test('Origin: null (sendBeacon no-cors trên trang Referrer-Policy: no-referrer) → không server.origin-mismatch, không ghi cờ ip-flood', async () => {
+  const spy = spyStore()
+  const bot = make({ store: spy.store, rateLimitPerIp: 1 })
+  const send = () => bot.collect({ body: beacon(), headers: { 'user-agent': 'UA', origin: 'null', host: 'shop.example' }, ip: '9.9.9.9' })
+  await send()
+  await send()
+  await flush()
+  assert.equal(spy.last.signals['server.origin-mismatch'], undefined)
+  await bot.collect({ body: beacon(), headers: { 'user-agent': 'UA', origin: ORIGIN }, ip: '9.9.9.10' })
+  await flush()
+  assert.equal(spy.last.signals['rate.ip-flood'], undefined) // site khác cũng tạo được Origin: null → không tin để ghi cờ
+})
+
+test('UA dài bị cắt 1024 ký tự ở mọi chỗ: session lưu UA cắt, getVerdict với UA gốc vẫn khớp', async () => {
+  const store = memoryStore()
+  const bot = make({ store })
+  const ua = 'Mozilla/5.0 ' + 'x'.repeat(10_000)
+  await bot.collect({ body: beacon(), headers: { 'user-agent': ua }, ip: '1.2.3.4' })
+  await flush()
+  assert.equal((await store.getSession('demo', SID)).ua.length, 1024)
+  assert.ok(await bot.getVerdict({ siteId: 'demo', sessionId: SID, ua }))
+})
+
+test('IP chuẩn hoá: bỏ port, chữ thường', async () => {
+  const store = memoryStore()
+  const bot = make({ store })
+  await bot.collect({ body: beacon(), headers: { 'user-agent': 'UA' }, ip: '1.2.3.4:5678' })
+  await bot.collect({ body: beacon({ sessionId: VID }), headers: { 'user-agent': 'UA' }, ip: '2001:DB8::1' })
+  await flush()
+  assert.equal((await store.getSession('demo', SID)).ip, '1.2.3.4')
+  assert.equal((await store.getSession('demo', VID)).ip, '2001:db8::1')
+})
+
+test('trapHit: siteId dài > 128 → không gọi resolveSite', async () => {
+  let calls = 0
+  const bot = make({ resolveSite: async () => (calls++, null) })
+  await bot.trapHit({ siteId: 'x'.repeat(129), ip: '1.2.3.4', ua: 'UA', token: 's' })
+  assert.equal(calls, 0)
+})

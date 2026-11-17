@@ -72,3 +72,14 @@ test('checkRequest: chữ ký hợp lệ → good-bot', async (t) => {
   const r = await bot.checkRequest({ ip: '3.0.0.1', headers: { ...E21, 'user-agent': CHROME } })
   assert.equal(r.type, 'good-bot')
 })
+
+test('header chữ ký dài / dạng xấu → không ReDoS (< 20 ms)', async () => {
+  const { webBotAuth } = await import('../packages/bot-server/src/web-bot-auth.js')
+  const big = 'a'.repeat(15_000), commas = 'a=(,'.repeat(4000)
+  for (const h of [{ 'signature-input': big, signature: 'x' }, { 'signature-input': 'x', signature: big }, { 'signature-input': commas, signature: commas }]) {
+    const t0 = performance.now()
+    webBotAuth({ 'signature-agent': `sig1="${AGENT}"`, ...h }, () => undefined)
+    const ms = performance.now() - t0
+    assert.ok(ms < 20, `${Object.values(h)[0].slice(0, 8)}…: ${ms.toFixed(1)} ms`)
+  }
+})

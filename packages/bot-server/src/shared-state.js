@@ -1,5 +1,6 @@
 // mvp2/07 §1 — bộ đếm tần suất và cờ: RAM như MVP1, hoặc Redis (instance ioredis bên dùng truyền) dùng chung giữa các instance.
-// Redis lỗi / treo → bộ đếm chuyển sang bản memory (insuranceLimiter), cờ đọc lỗi = không có cờ. Mọi lệnh Redis tối đa 50 ms
+// Redis lỗi / treo → bộ đếm chuyển sang bản memory (fallback trong limiter(), không dùng insuranceLimiter: lỗi tới muộn sau
+// timeout 50 ms sẽ bị insurance đếm thêm lần nữa, và lỗi nhanh bị insurance nuốt nên không bao giờ ngắt), cờ đọc lỗi = không có cờ. Mọi lệnh Redis tối đa 50 ms
 // kể cả khi bên dùng quên commandTimeout / để enableOfflineQueue: không bao giờ làm chậm response 204.
 import { LRUCache } from 'lru-cache'
 import { RateLimiterMemory, RateLimiterRedis } from 'rate-limiter-flexible'
@@ -34,7 +35,7 @@ export function sharedState({ redis, report }) {
     limiter(name, points, duration) {
       const memory = new RateLimiterMemory({ points, duration })
       if (!redis) return memory
-      const store = new RateLimiterRedis({ storeClient: redis, keyPrefix: PREFIX + name, points, duration, insuranceLimiter: memory })
+      const store = new RateLimiterRedis({ storeClient: redis, keyPrefix: PREFIX + name, points, duration })
       // consume() từ chối bằng RateLimiterRes khi vượt hạn mức (không phải lỗi); Error = Redis lỗi / quá 50 ms → bản memory
       const call = (m) => async (...a) => {
         if (down()) return memory[m](...a)

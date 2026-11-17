@@ -12,7 +12,8 @@ test('3 cách ẩn khác nhau, không cách nào dùng opacity', () => {
   }
   const has = (s) => variants.filter((v) => v.includes(s)).length
   assert.equal(has('clip-path:inset(50%)'), 1)
-  assert.equal(has('left:-9999px'), 1)
+  assert.equal(has('top:-9999px'), 1)
+  assert.equal(has('left:-'), 0) // trang RTL: phần tràn sang trái cuộn được → thanh cuộn ngang
   assert.equal(variants.filter((v) => v.includes('width:0;height:0;overflow:hidden')).length, 1)
 })
 

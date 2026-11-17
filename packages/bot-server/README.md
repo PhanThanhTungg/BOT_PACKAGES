@@ -1,8 +1,10 @@
 # @phanthanhtungg/bot-server
 
+> **`trust proxy`**: mọi thứ theo IP (hạn mức, cờ bẫy, uy tín IP, ràng buộc clearance) dùng `req.ip`. Đặt đúng **số hop** proxy của bạn (`app.set('trust proxy', 1)` sau một load balancer / CDN), **không** dùng `true`: khi đó `req.ip` lấy từ `X-Forwarded-For` do client tự gửi → né mọi hạn mức theo IP, gắn cờ bẫy cho IP người khác. Endpoint beacon nên đặt tên trung tính (vd. `/e`, không chứa `bot` / `track`) để ad-blocker không chặn.
+
 ## `resolveSite(siteId)` → `{ origins }`
 
-- `origins`: các origin trang của site gắn script, ví dụ `['https://shop.example', 'https://www.shop.example']`. Beacon có `Origin` ngoài danh sách bị gắn `server.origin-mismatch` (40, trực tiếp) và không góp vào bộ đếm theo IP.
+- `origins`: các origin trang của site gắn script, ví dụ `['https://shop.example', 'https://www.shop.example']`. Beacon có `Origin` ngoài danh sách bị gắn `server.origin-mismatch` (40, trực tiếp) và không góp vào bộ đếm theo IP. `Origin: null` (sendBeacon trên trang `Referrer-Policy: no-referrer`, mặc định của helmet) không bị gắn tín hiệu nhưng cũng không góp vào bộ đếm theo IP.
 - `https://<Host>` của chính request luôn được nhận, nên endpoint cùng domain với trang không cần khai gì thêm.
 - Trang **HTTP** (staging, `http://192.168.x.x`) phải khai rõ origin `http://…`. Không khai thì mọi beacon bị coi là lệch Origin, và request API từ trang đó bị xét như HTTPS: thiếu Sec-Fetch / Client Hints → `bot`.
 - Bộ đếm theo IP gom IPv6 về /64.
@@ -14,7 +16,7 @@ Mỗi session có một nhãn, chỉ nâng không hạ: `human` < `suspicious` <
 - `bot` cần `score ≥ 70`, tín hiệu **trực tiếp** ≥ 40 và đến từ ≥ 2 họ khác nhau, hoặc một tín hiệu trực tiếp ≥ 70. Tín hiệu môi trường (DevTools, máy ảo, IP dùng chung…) chỉ góp điểm, một mình không bao giờ ra `bot`.
 - `weights: { [id]: số }` ghi đè trọng số (0 = tắt, vẫn nằm trong `reasons`). `thresholds` mặc định `{ bot: 70, suspicious: 40, direct: 40, directFamilies: 2 }`, ghi đè từng khoá.
 - Bảng trọng số, nhóm, họ: [requirements/mvp1/06-scoring.md](../../requirements/mvp1/06-scoring.md) + [requirements/mvp2/08-scoring.md](../../requirements/mvp2/08-scoring.md) §1. Tín hiệu mạng (`ip.*`, `client.tz-*`) và mọi bộ đếm theo IP là môi trường: người dùng VPN / Tor / VDI tối đa `suspicious`.
-- Session gắn với trình duyệt tạo ra nó: beacon mang `sessionId` đã có nhưng UA khác bị bỏ (`stats.sessionMismatch`). Khi hỏi nhãn cho một request, truyền `getVerdict({ siteId, sessionId, ua, ip })`: UA khác, hoặc ASN (khi có GeoIP) chưa từng gặp trong session → `null`, như không có session.
+- Session gắn với trình duyệt tạo ra nó: beacon mang `sessionId` đã có nhưng UA khác bị bỏ (`stats.sessionMismatch`). Khi hỏi nhãn cho một request, truyền `getVerdict({ siteId, sessionId, ua, ip })`: UA khác, hoặc ASN (khi có GeoIP) khác ASN lúc tạo session → `null`, như không có session (người đổi Wi-Fi ↔ 4G giữa chừng chỉ bị challenge).
 
 ### Tín hiệu của bạn: `extraSignals` + `addSignals()`
 
@@ -49,7 +51,9 @@ app.use('/api', bot.middleware({
 app.post('/api/login', (req, res) => {
   const { type, cleared } = req.bot
   if (type === 'bot') return res.sendStatus(403)
-  if ((type === 'unknown' || type === 'suspicious') && !cleared) return res.status(401).json({ challenge: true })
+  // Route nhạy cảm (login / signup / checkout): đòi clearance cả với human — session human tạo được bằng beacon giả
+  // (giá trị client do client tự khai), không đòi PoW thì bot vào thẳng. Bài human giải ngầm < 0,3 s, 30 phút một lần.
+  if (!cleared) return res.status(401).json({ challenge: true })
   // … đăng nhập
 })
 ```
@@ -57,7 +61,7 @@ app.post('/api/login', (req, res) => {
 - **Chỉ mount lên route do trình duyệt của site gọi.** Webhook (Stripe, PayPal…) và app mobile không có session, UA là thư viện HTTP (`okhttp`…) → `unknown` / `bot`. Ngoại lệ nằm trong route đã mount thì đưa vào `skip`.
 - **`apiRateLimit`** sinh `api.burst-session` (40, trực tiếp) khi một session vượt ngưỡng trên một route, `api.burst-ip` (40, môi trường) khi một IP vượt. Đặt ngưỡng chặt cho login; route autocomplete / polling để mặc định hoặc `null`.
 - Luôn gắn `req.bot = { type, score, reasons, cleared }`, không bao giờ `null`, không tự chặn. `type` ∈ `human` · `suspicious` · `declared-bot` · `bot` · `good-bot` · `unknown` (không có session hợp lệ, reason `api.no-session`) · `skipped`.
-- Mỗi request: luật UA + header + uy tín IP (như `checkRequest()`), tần suất theo route, rồi session từ header `X-Bot-Session` hoặc cookie `_bds` — chỉ dùng khi cùng UA (và ASN đã gặp nếu có GeoIP), lệch → `api.session-mismatch`. Tín hiệu của request chỉ nằm trong `req.bot`, không ghi vào session.
+- Mỗi request: luật UA + header + uy tín IP (như `checkRequest()`), tần suất theo route, rồi session từ header `X-Bot-Session` hoặc cookie `_bds` — chỉ dùng khi cùng UA (và cùng ASN lúc tạo nếu có GeoIP), lệch → `api.session-mismatch`. Tín hiệu của request chỉ nằm trong `req.bot`, không ghi vào session.
 - Phía trình duyệt: `fetch('/api/…', { headers: bot.headers() })` (API khác origin phải cho phép `Access-Control-Allow-Headers: X-Bot-Session`); form POST thường thì bật cookie: `init({ cookie: true })` (script tag: `data-cookie`) ghi `_bds` (cookie phiên, `Path=/`, `SameSite=Lax`, `Secure`, theo consent như `localStorage`). Không có cookie thì login dạng form POST luôn ra `unknown`.
 - Người thật gọi API trong ~1–2 giây đầu sau khi tải trang (beacon chưa xử lý xong) cũng là `unknown` → chỉ challenge, đừng chặn.
 
@@ -169,7 +173,7 @@ app.get('/bd/t/:siteId/:token', expressHandlers(bot).trap) // luôn trả 404 r�
 
 ```html
 <a href="/bd/t/site_123/s" rel="nofollow" aria-hidden="true" tabindex="-1"
-   style="position:absolute;left:-9999px;top:auto">&#8203;</a>
+   style="position:absolute;top:-9999px;left:0">&#8203;</a>
 ```
 
 **3. `robots.txt`** (không bắt buộc):

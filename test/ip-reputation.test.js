@@ -180,13 +180,13 @@ test('chấm điểm (01 §Test case): ip.* là nhóm môi trường', () => {
   assert.equal(score({ signals: { 'ip.datacenter': 1 }, verifiedBot: 'googlebot' }).type, 'good-bot')
 })
 
-test('getVerdict({ ua, ip }): session chỉ dùng được khi cùng UA và ASN đã đi qua (02 §1)', async () => {
+test('getVerdict({ ua, ip }): session chỉ dùng được khi cùng UA và cùng ASN lúc tạo (02 §1)', async () => {
   const { bot, send } = await server()
   await send('14.0.0.1') // VNPT
   await send('14.0.0.2') // cùng session chuyển sang 4G Viettel
   const q = (o) => bot.getVerdict({ siteId: 'demo', sessionId: SID, ...o })
   assert.ok(await q({ ua: 'UA', ip: '14.0.0.1' }))
-  assert.ok(await q({ ua: 'UA', ip: '14.0.0.2' }))
+  assert.equal(await q({ ua: 'UA', ip: '14.0.0.2' }), null) // đổi nhà mạng giữa chừng → không session → bị challenge (02 §1)
   assert.equal(await q({ ua: 'curl/8.0', ip: '14.0.0.1' }), null) // X-Bot-Session của trình duyệt thật gửi từ UA khác
   assert.equal(await q({ ua: 'UA', ip: '3.0.0.1' }), null) // cùng UA, khác ASN
   assert.ok(await q({ ua: 'UA', ip: '9.9.9.9' })) // IP không có trong DB → chỉ xét UA
@@ -200,4 +200,18 @@ test('getVerdict({ ua, ip }) không có GeoIP → chỉ xét UA', async () => {
   await flush()
   assert.ok(await bot.getVerdict({ siteId: 'demo', sessionId: SID, ua: 'UA', ip: '3.0.0.1' }))
   assert.equal(await bot.getVerdict({ siteId: 'demo', sessionId: SID, ua: 'Other', ip: '14.0.0.1' }), null)
+})
+
+test('beacon từ ASN mới không mở được session cho ASN đó (02 §1, T2.8)', async () => {
+  const { bot, send } = await server()
+  await send('14.0.0.1') // trình duyệt thật, VNPT
+  await send('3.0.0.1') // kẻ giữ sessionId + UA gửi một beacon từ AWS
+  assert.equal(await bot.getVerdict({ siteId: 'demo', sessionId: SID, ua: 'UA', ip: '3.0.0.1' }), null)
+})
+
+test('ip.asn-hopping chỉ khi 3 ASN trong 30 phút đầu của session — tab mở nhiều giờ đi nhà → văn phòng → quán không dính', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const a = await server()
+  for (const ip of ['14.0.0.1', '14.0.0.2', '14.0.0.3']) { await a.send(ip); t.mock.timers.tick(3_600_000) }
+  assert.ok(!(await a.store.getSession('demo', SID)).signals['ip.asn-hopping'])
 })
