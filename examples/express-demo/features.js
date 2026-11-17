@@ -1,7 +1,7 @@
 // mvp2/06 §3 — job mẫu của bên dùng: session không hoạt động 30 phút → đúng 1 bản ghi features (có lấy mẫu), đánh dấu featuresLoggedAt.
 import { appendFile, mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { toFeatures } from '@tung/bot-server'
+import { toFeatures } from '@phanthanhtungg/bot-server'
 
 export const IDLE_MS = 30 * 60_000
 const DAY = 864e5

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { createBotServer, memoryStore } from '@tung/bot-server'
+import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
 
 // mvp2/07 §4 — bot.close(): ngừng nhận beacon, xử lý hết hàng đợi trong RAM rồi mới resolve
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
@@ -24,4 +24,18 @@ test('close() chờ hàng đợi xử lý xong; beacon sau close bị bỏ', asy
   await bot.close()
   await new Promise((r) => setTimeout(r, 50))
   assert.equal(await mem.getSession('demo', late), null)
+})
+
+test('beacon đang chờ resolveSite lúc close() → không vào hàng đợi sau khi close resolve', async () => {
+  const mem = memoryStore()
+  let release
+  const gate = new Promise((r) => { release = r })
+  const bot = createBotServer({ store: mem, lists: false, resolveSite: async () => { await gate; return { origins: [] } } })
+  const sid = randomUUID()
+  const pending = bot.collect({ body: beacon(sid), headers: { 'user-agent': UA }, ip: '203.0.113.1' })
+  await bot.close()
+  release()
+  await pending
+  await new Promise((r) => setTimeout(r, 50))
+  assert.equal(await mem.getSession('demo', sid), null)
 })

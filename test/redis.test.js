@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setImmediate as tick } from 'node:timers/promises'
-import { createBotServer, memoryStore } from '@tung/bot-server'
+import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
 
 // mvp2/07 §1. Test với Redis thật chạy khi có REDIS_URL (vd. docker run -p 6390:6379 redis:7-alpine; REDIS_URL=redis://127.0.0.1:6390)
 const REDIS_URL = process.env.REDIS_URL

@@ -159,8 +159,14 @@ export function createBotServer(opts = {}) {
     const a = Buffer.from(mac(k, s)), b = Buffer.from(sig)
     return a.length === b.length && timingSafeEqual(a, b)
   })
+  // Clearance không session: gắn IP (không chỉ ASN) và tối đa ANON_USES request — một lời giải không mở cổng cho
+  // cả mạng / cả 10 phút. ponytail: hằng số; người dùng ad-blocker vượt mức thì giải lại (~1–2 s, không UI).
+  const ANON_USES = 20
+  const ipTag = (ip) => sha256('ip\n' + ip).slice(0, 22)
+
   // 03 §3: chữ ký, hạn, site, UA, ASN (nếu có GeoIP); sid = session đang dùng, hoặc null khi request không có session hợp lệ
-  function clearanceOk(token, { site, ua, ip, session }) {
+  // (khi đó thêm IP + số lần dùng). Trả true / false.
+  async function clearanceOk(token, { site, ua, ip, session, countUse }) {
     const [p, sig] = String(token).split('.')
     if (!p || !macOk(p, sig)) return false
     let c
@@ -168,12 +174,15 @@ export function createBotServer(opts = {}) {
     if (!(c.exp > Date.now()) || c.site !== site || c.ua !== uaHash(ua)) return false
     const asn = ipInfo(ip, !ipOff).asn
     if (c.asn != null && asn != null && c.asn !== asn) return false
-    return c.sid === null ? !session : c.sid === session?.sessionId
+    if (c.sid !== null) return c.sid === session?.sessionId
+    if (session || c.ip !== ipTag(ip)) return false
+    return !countUse || (await count(anonUses, sig)) <= ANON_USES
   }
 
-  // packages §5, 00 §4 bước 1: luật UA + header + uy tín IP trên một request — dùng chung cho checkRequest() và middleware()
-  async function requestSignals({ ip, ua, headers, method, url }) {
-    const s = await signalsOf({ ip, ua, headers, beacon: false, verifyIp: !ipOff, method, url })
+  // packages §5, 00 §4 bước 1: luật UA + header + uy tín IP trên một request — dùng chung cho checkRequest() và middleware().
+  // waitDns = false: middleware không chờ DNS xác thực bot tốt (chỉ dùng kết quả đã cache).
+  async function requestSignals({ ip, ua, headers, method, url, waitDns = true }) {
+    const s = await signalsOf({ ip, ua, headers, beacon: false, verifyIp: !ipOff, method, url, waitDns })
     return { ids: [...s.ids, ...ipInfo(ip, !ipOff).ids], verifiedBot: s.verifiedBot }
   }
 
@@ -183,6 +192,7 @@ export function createBotServer(opts = {}) {
   const count = async (rl, key) => (await rl.penalty(key)).consumedPoints
   // 00 §4 bước 2: tần suất theo route, chỉ đếm (ngưỡng theo route nên so ở ngoài)
   const apiPerSession = counter('api-s', 60), apiPerIp = counter('api-ip', 60)
+  const anonUses = counter('clr-anon', Math.ceil(clearanceTtl.anonymous / 1000)) // lượt dùng clearance không session, khoá = chữ ký
 
   // mvp2/05: bộ đếm kết quả login do site báo. Chỉ giữ sha256(siteId + key viết thường), TTL ≤ 15 phút, không ghi vào store.
   const AUTH = { multiKeySession: 5, multiKeyIp: 20, keyTargeted: 5, routeAttempts: 100, routeFailRatio: 0.6, ...opts.authThresholds }
@@ -201,7 +211,8 @@ export function createBotServer(opts = {}) {
   const noScriptNotified = shared.flags('noscript', { max: 100_000, ttl: 600_000 })
   async function htmlCheck(req, res, withCookie) {
     const c = reqCtx.get(req)
-    if (!c || c.sid || !c.ip) return // skip / lỗi / có _bds hợp lệ (khách đã có beacon) / IP không đáng tin
+    // skip / lỗi / có _bds hợp lệ (khách đã có beacon) / IP không đáng tin / bot tốt đã xác thực (Googlebot… không phải scraper ẩn)
+    if (!c || c.sid || !c.ip || c.verified) return
     const ua = typeof req.headers['user-agent'] == 'string' ? req.headers['user-agent'] : ''
     const hasCookie = cookieOf(req.headers, '_bdc') !== undefined
     if (withCookie && !hasCookie) addCookie(res, `_bdc=${randomBytes(12).toString('base64url')}; Path=/; HttpOnly; SameSite=Lax`)
@@ -365,7 +376,9 @@ export function createBotServer(opts = {}) {
         const extra = []
         if (mismatch) extra.push('server.origin-mismatch')
         if (byIp && (await flooded.get(ipUa)) !== undefined) extra.push('rate.ip-flood')
-        // Kiểm và đẩy vào hàng đợi liền nhau, không await ở giữa: beacon đồng thời không vượt maxQueue
+        // Kiểm và đẩy vào hàng đợi liền nhau, không await ở giữa: beacon đồng thời không vượt maxQueue.
+        // closing kiểm lại: close() có thể đã resolve trong lúc các await ở trên đang chờ
+        if (closing) return
         if (queue.length >= maxQueue) { stats.dropped++; return }
         queue.push({ beacon, headers, rawHeaders: Array.isArray(rawHeaders) ? rawHeaders : undefined, ip, ipUa, byIp, mismatch, extra, url })
         if (workers < WORKERS) { workers++; setImmediate(drain) }
@@ -460,7 +473,7 @@ export function createBotServer(opts = {}) {
         if (!s || !usable(s, ua, ip) || s.type === 'bot') return false
       }
       const maxAge = sid ? clearanceTtl.session : clearanceTtl.anonymous
-      const p = Buffer.from(JSON.stringify({ site: siteId, sid: sid || null, ua: uaHash(ua), asn: ipInfo(ip, !ipOff).asn ?? null, exp: Date.now() + maxAge })).toString('base64url')
+      const p = Buffer.from(JSON.stringify({ site: siteId, sid: sid || null, ua: uaHash(ua), asn: ipInfo(ip, !ipOff).asn ?? null, ...(!sid && { ip: ipTag(ip) }), exp: Date.now() + maxAge })).toString('base64url')
       return { token: p + '.' + mac(secrets[0], p), maxAge }
     },
 
@@ -527,7 +540,7 @@ export function createBotServer(opts = {}) {
         const ua = typeof headers['user-agent'] == 'string' ? headers['user-agent'] : ''
         const ip = normIp(req.ip ?? req.socket?.remoteAddress)
         const url = req.originalUrl ?? req.url ?? ''
-        const r = await requestSignals({ ip, ua, headers, method: req.method, url })
+        const r = await requestSignals({ ip, ua, headers, method: req.method, url, waitDns: false })
         const ids = [...r.ids]
 
         // Bước 3: X-Bot-Session, không có thì cookie _bds. Chỉ dùng khi cùng UA (và ASN đã gặp nếu có GeoIP).
@@ -545,7 +558,7 @@ export function createBotServer(opts = {}) {
         }
 
         // mvp2/05: từ kết quả login đã báo → có hiệu lực từ request kế tiếp. multi-key-session nằm sẵn trong session.
-        reqCtx.set(req, { site, sid: s?.sessionId, ip: ipOff ? null : ip, route })
+        reqCtx.set(req, { site, sid: s?.sessionId, ip: ipOff ? null : ip, route, verified: !!r.verifiedBot })
         if (!ipOff && (await afIp.size(`${site}\n${ip}`)) >= AUTH.multiKeyIp) ids.push('auth.multi-key-ip')
         const key = authKey?.(req)
         if (key != null && key !== '' && (await afKey.size(`${site}\n${keyHash(site, key)}`)) >= AUTH.keyTargeted) ids.push('auth.key-targeted')
@@ -554,7 +567,7 @@ export function createBotServer(opts = {}) {
 
         // Bước 5 (03 §3): X-Bot-Clearance, không có thì cookie _bdk. Không đổi type / score (trọng số 0).
         const token = headers['x-bot-clearance'] ?? cookieOf(headers, '_bdk')
-        const cleared = !!secrets.length && !!token && clearanceOk(token, { site, ua, ip, session: s })
+        const cleared = !!secrets.length && !!token && (await clearanceOk(token, { site, ua, ip, session: s, countUse: !html }))
         if (secrets.length && token) ids.push(cleared ? 'challenge.passed' : 'challenge.invalid')
 
         // Bước 4: tín hiệu session + request, mỗi id một lần. Chỉ tính trong bộ nhớ, không ghi gì vào session.

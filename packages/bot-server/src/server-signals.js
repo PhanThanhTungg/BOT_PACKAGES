@@ -120,14 +120,20 @@ export function serverSignals({ ranges, agentKeys } = {}) {
 
   // mvp2/01 §5: thuộc dải → verified, không DNS. Có dải mà không thuộc: bot có reverse DNS thử DNS (dải có thể chậm cập nhật),
   // không có thì failed. Chưa có dải: như MVP1 (DNS, hoặc unknown nếu bot không có reverse DNS).
-  async function verify(ip, bot) {
+  // waitDns = false (middleware, mvp2/00 §6 không gọi mạng trong đường nóng): chỉ dùng kết quả đã cache, chưa có thì
+  // 'unknown' và tra DNS chạy nền — request kế tiếp từ IP đó có kết quả.
+  async function verify(ip, bot, waitDns) {
     const list = ranges?.(bot)
     if (list?.check(ip, ip.includes(':') ? 'ipv6' : 'ipv4')) return 'verified'
     if (!SUFFIXES[bot]) return list ? 'failed' : 'unknown'
-    return dns.fetch(ip + '\n' + bot)
+    const k = ip + '\n' + bot
+    if (waitDns) return dns.fetch(k)
+    const v = dns.get(k)
+    if (v === undefined) dns.fetch(k).catch(() => {})
+    return v ?? 'unknown'
   }
 
-  return async ({ ip, ua, headers, beacon = true, verifyIp = true, method, url }) => {
+  return async ({ ip, ua, headers, beacon = true, verifyIp = true, method, url, waitDns = true }) => {
     // mvp2/01 §6: chữ ký → dải IP → DNS. Agent trình duyệt dùng UA Chrome bình thường nên xét trước luật UA.
     const w = headers && agentKeys ? webBotAuth(headers, agentKeys, { method, url }) : null
     if (w === 'invalid') return { ids: ['ua.fake-good-bot'] }
@@ -135,7 +141,7 @@ export function serverSignals({ ranges, agentKeys } = {}) {
     const u = uaInfo(ua)
     if (u.signal) return { ids: [u.signal] }
     if (!u.bot) return { ids: headers ? headerSignals(ua, headers, beacon) : [] }
-    const r = verifyIp && ip ? await verify(ip, u.bot) : 'unknown'
+    const r = verifyIp && ip ? await verify(ip, u.bot, waitDns) : 'unknown'
     if (r === 'verified') return { ids: [], verifiedBot: u.bot }
     return { ids: [r === 'failed' ? 'ua.fake-good-bot' : 'verify.unknown'] }
   }

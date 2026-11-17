@@ -2,8 +2,8 @@ import express from 'express'
 import { hash, randomBytes } from 'node:crypto'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createBotServer, memoryStore } from '@tung/bot-server'
-import { expressHandlers } from '@tung/bot-server/express'
+import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
+import { expressHandlers } from '@phanthanhtungg/bot-server/express'
 import { featuresJob, jsonl, memorySessions } from './features.js'
 import { autoLabel, labelStore, qaVisitors } from './labels.js'
 import { describe } from './reasons.js'
@@ -55,14 +55,14 @@ app.use('/api', express.urlencoded({ extended: false }), bot.middleware({
   // Siết login (10 lượt / phút / session); autocomplete để mặc định 120 / 600
   apiRateLimit: (req) => (req.path === '/login' ? { session: 10, ip: 100 } : undefined),
 }))
-// Gợi ý bảng 00 §4: bot → 403; unknown / suspicious chưa cleared → 401 { challenge: true }; còn lại cho qua.
-// Route / tài khoản đang bị dò (mvp2/05) → đòi cleared cả với human.
+// Login chặt hơn bảng gợi ý 00 §4: bot → 403; mọi loại khác chưa cleared → 401 { challenge: true }, kể cả human.
+// Lý do: beacon giả (giá trị client do client tự khai) tạo được session human → không đòi PoW thì bot vào thẳng.
+// Người thật: bài human 50.000 giải ngầm < 0,3 s, 30 phút một lần (login.html giải sẵn lúc tải trang).
 const guard = (req, res, next) => {
   const { type, cleared, reasons } = req.bot
   console.log('api', req.method, req.originalUrl, type, reasons.join(' '))
   if (type === 'bot') return res.status(403).json({ error: 'forbidden' })
-  const targeted = reasons.includes('auth.key-targeted') || reasons.includes('auth.route-attack')
-  if ((targeted || type === 'unknown' || type === 'suspicious') && !cleared) return res.status(401).json({ challenge: true })
+  if (!cleared) return res.status(401).json({ challenge: true })
   next()
 }
 // Mật khẩu đúng của demo: "demo". Báo kết quả để đếm dò mật khẩu (auth.multi-key-*, auth.route-attack)
@@ -103,7 +103,7 @@ app.post('/internal/qa', internal, express.json({ limit: 1024 }), async (req, re
   await qa.add(req.body.visitorId)
   res.sendStatus(204)
 })
-app.use('/assets', express.static(dirname(fileURLToPath(import.meta.resolve('@tung/bot-client/iife')))))
+app.use('/assets', express.static(dirname(fileURLToPath(import.meta.resolve('@phanthanhtungg/bot-client/iife')))))
 // mvp2/00 §4 route HTML: đếm trang không có beacon (scraper không chạy JS) → onNoScriptTraffic. Chỉ báo cáo, không chặn.
 // cookie: true đặt _bdc — không bật trên route có cache công khai ở CDN.
 app.use(bot.middleware({ siteId: SITE, html: { cookie: true } }))

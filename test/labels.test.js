@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate as tick } from 'node:timers/promises'
-import { createBotServer, memoryStore } from '@tung/bot-server'
+import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
 import { featuresJob, memorySessions, IDLE_MS } from '../examples/express-demo/features.js'
 import { autoLabel, labelStore, qaVisitors } from '../examples/express-demo/labels.js'
 

@@ -4,7 +4,7 @@ import { trapHtml } from './trap.js'
 import { solveChallenge } from './challenge.js'
 import { formTraps } from './form.js'
 
-const V = '0.1.0'
+const V = '0.1.1'
 
 const uuid = () => crypto.randomUUID()
 // Storage bị chặn (Safari riêng tư…) → ID tạm trong trang

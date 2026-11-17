@@ -18,6 +18,8 @@
   <p id="out"></p>
   <p><label>Tìm kiếm <input id="q" autocomplete="off"></label> <span id="r"></span></p>
   <script>
+    // Giải PoW sẵn (ngầm, Web Worker): cookie _bdk có ngay cho cả form POST thường, fetch không phải chờ lúc bấm
+    addEventListener('DOMContentLoaded', () => self.__bd?.challenge())
     login.onsubmit = async (e) => {
       const bot = self.__bd
       if (!bot) return // script chưa chạy / bị chặn → để form POST thường

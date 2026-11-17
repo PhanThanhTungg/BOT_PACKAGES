@@ -1,7 +1,7 @@
 import test, { mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { Resolver } from 'node:dns/promises'
-import { createBotServer, memoryStore } from '@tung/bot-server'
+import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
 import { ipReputation } from '../packages/bot-server/src/ip-reputation.js'
 import { serverSignals } from '../packages/bot-server/src/server-signals.js'
 

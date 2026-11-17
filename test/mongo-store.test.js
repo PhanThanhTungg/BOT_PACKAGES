@@ -1,7 +1,7 @@
 import { describe, test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { createBotServer, toFeatures } from '@tung/bot-server'
+import { createBotServer, toFeatures } from '@phanthanhtungg/bot-server'
 
 // mvp2/07 §Test case — examples/mongo-store với Mongo thật, 2 "instance" bot-server (mỗi instance một store, chung DB).
 // Chạy khi có MONGO_URL (vd. docker run -p 27017:27017 mongo:7; MONGO_URL=mongodb://127.0.0.1:27017)

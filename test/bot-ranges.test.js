@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Resolver } from 'node:dns/promises'
 import { setImmediate as tick } from 'node:timers/promises'
-import { createBotServer, memoryStore } from '@tung/bot-server'
+import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
 import { ipReputation } from '../packages/bot-server/src/ip-reputation.js'
 import { serverSignals } from '../packages/bot-server/src/server-signals.js'
 

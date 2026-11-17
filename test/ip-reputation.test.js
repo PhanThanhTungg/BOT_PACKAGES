@@ -4,7 +4,7 @@ import { mkdtemp, readFile, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate as tick } from 'node:timers/promises'
-import { createBotServer, memoryStore } from '@tung/bot-server'
+import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
 import { ipReputation } from '../packages/bot-server/src/ip-reputation.js'
 import { score } from '../packages/bot-server/src/scoring.js'
 

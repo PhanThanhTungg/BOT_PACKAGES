@@ -72,15 +72,24 @@ describe('express-demo e2e', () => {
     assert.doesNotMatch(again.body, /challenge/)
   })
 
-  test('curl_cffi tạo session giả bằng beacon rồi gọi /api/login → phải giải PoW', {
-    todo: 'CHƯA ĐẠT: beacon giả đủ header Chrome, không giá trị client → session human → /api/login cho qua không cần PoW (00 §4 bảng gợi ý: human được qua)',
-  }, async () => {
+  test('curl_cffi tạo session giả bằng beacon rồi gọi /api/login → phải giải PoW mỗi session', async () => {
     const sid = randomUUID()
     await beacon(sid, 'load', {}, CHROME)
     await sleep(300)
     const r = await req('POST', '/api/login', { headers: { ...CHROME, ...FORM, 'x-bot-session': sid }, body: LOGIN })
     assert.equal(r.status, 401)
     assert.match(r.body, /challenge/)
+    // Giải bài của session (độ khó human) → qua cổng; ghi lại chi phí bot phải trả mỗi session
+    const ch = JSON.parse((await req('GET', `/bd/c?site=demo&s=${sid}`, { headers: CHROME })).body)
+    const t0 = performance.now()
+    let n = 0
+    while (createHash('sha256').update(ch.salt + n).digest('hex') !== ch.challenge) n++
+    console.log(`# session giả: ${n} / ${ch.maxNumber} lần băm, ${(performance.now() - t0).toFixed(0)} ms`)
+    const red = await req('POST', '/bd/c', { headers: { ...CHROME, 'content-type': 'application/json' }, body: JSON.stringify({ siteId: 'demo', sessionId: sid, salt: ch.salt, number: n, signature: ch.signature, exp: ch.exp }) })
+    const { token } = JSON.parse(red.body)
+    const again = await req('POST', '/api/login', { headers: { ...CHROME, ...FORM, 'x-bot-session': sid, 'x-bot-clearance': token }, body: LOGIN })
+    assert.equal(again.status, 401)
+    assert.doesNotMatch(again.body, /challenge/) // qua cổng, chỉ sai mật khẩu
   })
 
   test('beacon giả bằng curl (đúng schema, UA Chrome) → session bot', async () => {

@@ -213,3 +213,21 @@ test('site khác bắn 30 beacon lệch Origin từ trình duyệt người th�
   await flush()
   assert.deepEqual(await reasons(bot, sid), [])
 })
+
+test('middleware không chờ DNS (00 §6): Googlebot lạ lần đầu verify.unknown, tra nền; lần sau dùng cache → ua.fake-good-bot', async (t) => {
+  let release
+  const calls = fakeDns(t, { ptr: () => new Promise((r) => { release = () => r(['x.example.com']) }), forward: () => [] })
+  const bot = make()
+  const mw = bot.middleware({ siteId: SITE })
+  const run = async () => {
+    const req = { headers: { 'user-agent': UA.googlebot }, ip: '5.6.7.9', method: 'POST', path: '/login', originalUrl: '/login' }
+    await mw(req, {}, () => {})
+    return req.bot.reasons
+  }
+  assert.ok((await run()).includes('verify.unknown')) // DNS còn treo mà middleware đã trả
+  assert.equal(calls.reverse, 1)
+  release()
+  await flush()
+  assert.ok((await run()).includes('ua.fake-good-bot'))
+  assert.equal(calls.reverse, 1)
+})

@@ -2,8 +2,8 @@
 import express from 'express'
 import Redis from 'ioredis'
 import { MongoClient } from 'mongodb'
-import { createBotServer } from '@tung/bot-server'
-import { expressHandlers } from '@tung/bot-server/express'
+import { createBotServer } from '@phanthanhtungg/bot-server'
+import { expressHandlers } from '@phanthanhtungg/bot-server/express'
 import { dailyStats, mongoStore } from './index.js'
 
 const { PORT, MONGO_URL, DB = 'bd_load', REDIS_URL } = process.env

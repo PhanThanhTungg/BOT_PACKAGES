@@ -237,7 +237,7 @@ process.on('SIGTERM', async () => {
 ## Dữ liệu đặc trưng: `toFeatures()`
 
 ```js
-import { toFeatures } from '@tung/bot-server'  // hoặc bot.toFeatures
+import { toFeatures } from '@phanthanhtungg/bot-server'  // hoặc bot.toFeatures
 // Job của bạn, mỗi phút: session có lastSeen < now − 30 phút và chưa có featuresLoggedAt
 await db.features.insertOne({ ...toFeatures(session), sampleRate, ...myCounters })
 await db.sessions.updateOne({ _id }, { $set: { featuresLoggedAt: new Date() } })

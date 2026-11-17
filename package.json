@@ -13,9 +13,9 @@
     "build": "npm run build -w @phanthanhtungg/bot-client",
     "test": "node --test",
     "demo": "npm run build && npm start -w express-demo",
-    "publish:client": "npm publish -w @phanthanhtungg/bot-client",
-    "publish:server": "npm publish -w @phanthanhtungg/bot-server",
-    "publish:all": "npm run publish:client && npm run publish:server"
+    "publish:client": "npm test && npm publish -w @phanthanhtungg/bot-client",
+    "publish:server": "npm test && npm publish -w @phanthanhtungg/bot-server",
+    "publish:all": "npm test && npm publish -w @phanthanhtungg/bot-client && npm publish -w @phanthanhtungg/bot-server"
   },
   "devDependencies": {
     "ioredis": "^5.11.1"

@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate as tick } from 'node:timers/promises'
 import express from 'express'
-import { createBotServer, memoryStore } from '@tung/bot-server'
-import { expressHandlers } from '@tung/bot-server/express'
+import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
+import { expressHandlers } from '@phanthanhtungg/bot-server/express'
 
 // mvp2/03
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
@@ -114,13 +114,26 @@ test('clearance dùng từ ASN khác (có GeoIP) → cleared = false', async () 
   await writeFile(p, 'x')
   const ASN = { '14.0.0.1': 45899, '14.0.0.2': 45899, '27.0.0.1': 7552 }
   const reader = { asn: (ip) => ({ autonomousSystemNumber: ASN[ip] }), country: () => ({ country: { isoCode: 'VN' } }) }
-  const { bot, clear, run } = make({ geoip: { asnPath: p, countryPath: p, open: async () => reader } })
+  const { bot, session, clear, run } = make({ geoip: { asnPath: p, countryPath: p, open: async () => reader } })
   await bot.ready
-  const { r } = await clear({})
-  assert.equal((await run({ headers: { ...BROWSER, 'x-bot-clearance': r.token }, ip: '14.0.0.2' })).cleared, true)
-  const other = await run({ headers: { ...BROWSER, 'x-bot-clearance': r.token }, ip: '27.0.0.1' })
+  const sid = await session() // beacon từ 14.0.0.1 → asns [45899]
+  const { r } = await clear({ sid })
+  const at = (ip) => run({ headers: { ...BROWSER, 'x-bot-session': sid, 'x-bot-clearance': r.token }, ip })
+  assert.equal((await at('14.0.0.2')).cleared, true) // cùng ASN, IP khác: vẫn được (đổi IP trong cùng nhà mạng)
+  const other = await at('27.0.0.1')
   assert.equal(other.cleared, false)
   assert.ok(other.reasons.includes('challenge.invalid'))
+})
+
+test('clearance không session: gắn IP (cùng ASN khác IP → false) và tối đa 20 request', async () => {
+  const { clear, run } = make()
+  const { r } = await clear({}) // ip 14.0.0.1
+  const use = (ip = '14.0.0.1') => run({ headers: { ...BROWSER, 'x-bot-clearance': r.token }, ip })
+  assert.equal((await use('14.0.0.2')).cleared, false)
+  for (let i = 0; i < 20; i++) assert.equal((await use()).cleared, true, `lượt ${i + 1}`)
+  const over = await use()
+  assert.equal(over.cleared, false)
+  assert.ok(over.reasons.includes('challenge.invalid'))
 })
 
 test('session bot xin challenge → nhận bài, giải đúng vẫn bị từ chối; session thành bot sau khi có clearance → type bot', async () => {
