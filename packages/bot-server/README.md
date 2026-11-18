@@ -1,6 +1,6 @@
 # @phanthanhtungg/bot-server
 
-> **`trust proxy`**: mọi thứ theo IP (hạn mức, cờ bẫy, uy tín IP, ràng buộc clearance) dùng `req.ip`. Đặt đúng **số hop** proxy của bạn (`app.set('trust proxy', 1)` sau một load balancer / CDN), **không** dùng `true`: khi đó `req.ip` lấy từ `X-Forwarded-For` do client tự gửi → né mọi hạn mức theo IP, gắn cờ bẫy cho IP người khác. Endpoint beacon nên đặt tên trung tính (vd. `/e`, không chứa `bot` / `track`) để ad-blocker không chặn.
+> **`trust proxy`**: mọi thứ theo IP (hạn mức, cờ bẫy, uy tín IP, ràng buộc clearance) dùng `req.ip`. Đặt đúng **số hop** proxy của bạn (`app.set('trust proxy', 1)` sau một load balancer / CDN), **không** dùng `true`: khi đó `req.ip` lấy từ `X-Forwarded-For` do client tự gửi → né mọi hạn mức theo IP, gắn cờ bẫy cho IP người khác. Package tự kiểm trên 1.000 beacon hợp lệ đầu: > 50% IP private (`10.`, `172.16–31.`, `192.168.`, `127.`, `100.64/10`, `169.254/16`, `fc00::/7`…) → `onError` + tắt mọi thứ theo IP; > 50% IP datacenter → `onError` (thường là CDN đứng trước mà thiếu `trust proxy`). Endpoint beacon nên đặt tên trung tính (vd. `/e`, không chứa `bot` / `track`) để ad-blocker không chặn.
 
 ## `resolveSite(siteId)` → `{ origins }`
 
@@ -49,8 +49,10 @@ app.use('/api', bot.middleware({
   apiRateLimit: (req) => (req.path === '/login' ? { session: 10, ip: 100 } : req.path === '/poll' ? null : undefined),
 }))
 app.post('/api/login', (req, res) => {
-  const { type, cleared } = req.bot
+  const { type, cleared, reasons } = req.bot
   if (type === 'bot') return res.sendStatus(403)
+  // api.burst-session (40) một mình chỉ là suspicious → phải tự chặn, không thì một clearance gọi không giới hạn tốc độ
+  if (reasons.includes('api.burst-session')) return res.sendStatus(429)
   // Route nhạy cảm (login / signup / checkout): đòi clearance cả với human — session human tạo được bằng beacon giả
   // (giá trị client do client tự khai), không đòi PoW thì bot vào thẳng. Bài human giải ngầm < 0,3 s, 30 phút một lần.
   if (!cleared) return res.status(401).json({ challenge: true })
@@ -59,7 +61,7 @@ app.post('/api/login', (req, res) => {
 ```
 
 - **Chỉ mount lên route do trình duyệt của site gọi.** Webhook (Stripe, PayPal…) và app mobile không có session, UA là thư viện HTTP (`okhttp`…) → `unknown` / `bot`. Ngoại lệ nằm trong route đã mount thì đưa vào `skip`.
-- **`apiRateLimit`** sinh `api.burst-session` (40, trực tiếp) khi một session vượt ngưỡng trên một route, `api.burst-ip` (40, môi trường) khi một IP vượt. Đặt ngưỡng chặt cho login; route autocomplete / polling để mặc định hoặc `null`.
+- **`apiRateLimit`** sinh `api.burst-session` (40, trực tiếp) khi một session vượt ngưỡng trên một route, `api.burst-ip` (40, môi trường) khi một IP vượt. Đặt ngưỡng chặt cho login; route autocomplete / polling để mặc định hoặc `null`. Một mình chúng không ra `bot` → route nhạy cảm trả `429` khi có `api.burst-session` (ví dụ trên).
 - Luôn gắn `req.bot = { type, score, reasons, cleared }`, không bao giờ `null`, không tự chặn. `type` ∈ `human` · `suspicious` · `declared-bot` · `bot` · `good-bot` · `unknown` (không có session hợp lệ, reason `api.no-session`) · `skipped`.
 - Mỗi request: luật UA + header + uy tín IP (như `checkRequest()`), tần suất theo route, rồi session từ header `X-Bot-Session` hoặc cookie `_bds` — chỉ dùng khi cùng UA (và cùng ASN lúc tạo nếu có GeoIP), lệch → `api.session-mismatch`. Tín hiệu của request chỉ nằm trong `req.bot`, không ghi vào session.
 - Phía trình duyệt: `fetch('/api/…', { headers: bot.headers() })` (API khác origin phải cho phép `Access-Control-Allow-Headers: X-Bot-Session`); form POST thường thì bật cookie: `init({ cookie: true })` (script tag: `data-cookie`) ghi `_bds` (cookie phiên, `Path=/`, `SameSite=Lax`, `Secure`, theo consent như `localStorage`). Không có cookie thì login dạng form POST luôn ra `unknown`.
@@ -111,9 +113,10 @@ if (res.status === 401 && (await res.clone().json()).challenge && (await bot.cha
   res = await fetch('/api/login', { method: 'POST', headers: bot.headers(), body })
 ```
 
-- Không UI. `bot.challenge()` xin bài (kèm session; session chưa được ghi thì thử lại 2 lần rồi xin bài không session), giải trong Web Worker bằng `crypto.subtle`, nộp lời giải. Server cấp clearance gắn site + session (hoặc không session) + UA + ASN: cookie `_bdk` (`HttpOnly`, `Secure`, `SameSite=Lax`) và token trong body, `bot.headers()` gắn thêm `X-Bot-Clearance`. Trả `false` khi không có `crypto.subtle` / Worker (trang HTTP, CSP chặn `blob:` worker) — dùng CAPTCHA riêng nếu có.
+- Không UI. `bot.challenge()` xin bài (kèm session; session chưa được ghi thì thử lại 2 lần rồi xin bài không session), giải trong Web Worker bằng `crypto.subtle`, nộp lời giải. Server cấp clearance gắn site + session (hoặc không session) + UA + ASN, thêm IP khi không session hoặc khi giải từ IP datacenter (ASN cloud quá rộng): cookie `_bdk` (`HttpOnly`, `Secure`, `SameSite=Lax`) và token trong body, `bot.headers()` gắn thêm `X-Bot-Clearance`. Trả `false` khi không có `crypto.subtle` / Worker (trang HTTP, CSP chặn `blob:` worker) — dùng CAPTCHA riêng nếu có.
 - `middleware()` gắn `req.bot.cleared` và reason `challenge.passed` / `challenge.invalid` (trọng số 0). Clearance **không đổi `type` / `score`**: chỉ là cổng cho `unknown` / `suspicious`. Session bị nâng thành `bot` thì vẫn `bot`. Session `bot` / khác UA vẫn nhận bài nhưng không bao giờ được cấp.
-- Độ khó `challengeDifficulty: { human: 50_000, suspicious: 500_000 }` (suspicious dùng cả cho không session); hạn `clearanceTtl: { session: 30 phút, anonymous: 10 phút }`. Bài hết hạn sau 5 phút; mỗi lời giải dùng một lần.
+- Độ khó `challengeDifficulty: { human: 50_000, suspicious: 500_000 }`. Bài `human` chỉ cho session `human` đã mở ≥ 10 giây (giờ server — một beacon giả là có session `human`); còn lại, kể cả không session, là `suspicious`. Mỗi 10 lời giải đúng từ cùng IP trong 10 phút → độ khó ×2 (trần 5.000.000). Hạn `clearanceTtl: { session: 30 phút, anonymous: 10 phút }`. Bài hết hạn sau 5 phút; mỗi lời giải dùng một lần.
+- `/bd/c` có hạn mức riêng `challengeRateLimitPerIp` (mặc định 120 request / IP / 10 phút; một `bot.challenge()` tốn 2–6). NAT doanh nghiệp / CGNAT đông người login cùng lúc thì nâng.
 - **Nhiều instance:** dùng chung `clearanceSecret`. Có `redis` thì lời giải đã dùng được ghi chung (`SET … NX`); không có `redis` thì lời giải gửi lại ở instance khác vẫn dùng được trong 5 phút.
 - Không có `clearanceSecret` → route challenge `404`, `cleared` luôn `false`.
 - Thời gian giải đo trên Chrome 156 desktop (i5-14600KF), bài 500.000: trung bình 0,57 giây, chậm nhất 1,2 giây (8 lần). **Chưa đo trên Android tầm trung** (throttling CPU của DevTools không áp lên Worker); JS trên Android tầm trung thường chậm hơn 4–6 lần → 500.000 có thể vượt mục tiêu 2 giây: đo trên máy thật (`POW_HUMAN=500000 npm run demo`) rồi chỉnh `challengeDifficulty`.
@@ -143,7 +146,11 @@ bot.protectForms('form', { mode: 'detect' })  // 'block': chặn gửi khi ô b�
 <form data-bot-form="login">…</form>  <!-- formType: data-bot-form, không có thì name / id -->
 ```
 
-- Lúc rảnh, mỗi form được chèn một ô `<input name="bd_xxxxxx">` ẩn ngoài màn hình (`aria-hidden`, `tabindex="-1"`, `autocomplete="off"`, bỏ qua bởi 1Password / Bitwarden / LastPass). **Backend của bạn nhận thêm field `bd_*` khi form gửi đi — bỏ qua nó.**
+- Lúc rảnh, mỗi form được chèn một ô `<input name="bd_xxxxxx">` ẩn ngoài màn hình (`aria-hidden`, `tabindex="-1"`, `autocomplete="off"`, bỏ qua bởi 1Password / Bitwarden / LastPass). **Backend của bạn nhận thêm field `bd_*` khi form gửi đi: rỗng → bỏ qua; có giá trị → bot, trả như đã nhận nhưng đừng xử lý** — bắt được cả bot gửi bằng `form.submit()` (không có beacon):
+
+```js
+if (Object.entries(req.body ?? {}).some(([k, v]) => k.startsWith('bd_') && v)) return res.sendStatus(204)
+```
 - Khi gửi: beacon `form` với `{ formType, hp, fillMs, trusted, filled }`, không gửi nội dung form. Server ghi vào session:
 
 | reason | Khi | Trọng số |
@@ -154,7 +161,7 @@ bot.protectForms('form', { mode: 'detect' })  // 'block': chặn gửi khi ô b�
 
 - Form `login` chỉ xét `form.honeypot` (trình quản lý mật khẩu điền và gửi ngay).
 - `block`: ô bẫy có giá trị → `preventDefault()` + dừng lan sự kiện (handler AJAX của bạn trên form cũng không chạy); beacon vẫn gửi.
-- Không bắt được: bot POST thẳng không chạy JS (dùng `middleware()`), `form.submit()` (không có sự kiện `submit`), form AJAX không dùng thẻ `<form>`.
+- Không bắt được ở phía client: bot POST thẳng không chạy JS (dùng `middleware()`), `form.submit()` (không có sự kiện `submit` → chỉ backend kiểm `bd_*` như trên mới thấy), form AJAX không dùng thẻ `<form>`.
 - Báo cáo "form bị spam": `session.counters['form:<formType>']` = số lượt gửi có tín hiệu `form.*`, `session.counters.formBlocked` = số lượt đã chặn (qua `onSessionChange` / store).
 
 ## Link bẫy

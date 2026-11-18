@@ -84,6 +84,7 @@ Mối đe doạ chính ở API (dò mật khẩu, tạo tài khoản hàng loạ
 | `req.bot.type` | Gợi ý |
 |---|---|
 | `bot` | `403` |
+| Có reason `api.burst-session` | `429`. Một mình nó (40) chỉ ra `suspicious`, mà `suspicious` + `cleared` thì được qua → không chặn ở đây thì một clearance mở cửa không giới hạn tốc độ |
 | `unknown`, `suspicious` mà `cleared = false` | `401` kèm `{ challenge: true }`; client gọi `bot.challenge()` rồi gửi lại ([03](03-challenge.md)). Site đã có CAPTCHA (Turnstile, hCaptcha…) thì dùng thay cũng được |
 | Còn lại (gồm `cleared = true`, `skipped`) | Cho qua. Có reason `auth.key-targeted` / `auth.route-attack` thì đòi `cleared = true` cả với `human` ([05](05-account-signals.md)) |
 

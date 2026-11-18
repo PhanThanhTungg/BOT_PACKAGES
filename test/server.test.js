@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate as tick } from 'node:timers/promises'
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import express from 'express'
 import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
 import { expressHandlers } from '@phanthanhtungg/bot-server/express'
@@ -189,6 +192,47 @@ test('trust proxy sai: mọi beacon 10.0.0.1 → onError 1 lần, không bỏ v�
   assert.equal(bot.stats.dropped, 0)
   assert.equal(spy.calls, 701)
   assert.equal(spy.last.signals['rate.ip-flood'], undefined)
+})
+
+test('tự kiểm trust proxy: POST rác từ IP private (chưa qua validate) không tắt giới hạn theo IP', async () => {
+  const errors = []
+  const bot = make({ maxQueue: 1e6, onError: (e) => errors.push(e.message) })
+  for (let i = 0; i < 600; i++) await bot.collect({ body: '{oops', ip: `10.0.${i >> 8}.${i & 255}` })
+  for (let i = 0; i < 700; i++) await bot.collect({ body: beacon(), headers: { 'user-agent': 'UA', origin: ORIGIN }, ip: '1.2.3.4' })
+  assert.deepEqual(errors.filter((e) => /trust proxy/.test(e)), [])
+  assert.equal(bot.stats.dropped, 100)
+})
+
+test('tự kiểm trust proxy: 100.64/10 (CGNAT, EKS custom networking) và 169.254/16 cũng là IP nội bộ', async () => {
+  for (const ip of ['100.64.0.1', '100.127.255.1', '169.254.1.1']) {
+    const errors = []
+    const bot = make({ maxQueue: 1e6, onError: (e) => errors.push(e.message) })
+    for (let i = 0; i < 100; i++) await bot.collect({ body: beacon(), headers: { 'user-agent': 'UA', origin: ORIGIN }, ip })
+    assert.match(errors.join('\n'), /trust proxy/, ip)
+  }
+})
+
+test('tự kiểm trust proxy: đủ 1000 beacon mà IP public chiếm đa số → chốt; XFF private giả sau đó không tắt được', async () => {
+  const errors = []
+  const bot = make({ maxQueue: 1e6, onError: (e) => errors.push(e.message) })
+  const send = (ip) => bot.collect({ body: beacon(), headers: { 'user-agent': 'UA', origin: ORIGIN }, ip })
+  for (let i = 0; i < 1000; i++) await send(`1.2.${i >> 8}.${i & 255}`)
+  for (let i = 0; i < 1100; i++) await send(`10.0.${i >> 8}.${i & 255}`)
+  assert.deepEqual(errors.filter((e) => /trust proxy/.test(e)), [])
+})
+
+test('> 50% beacon từ IP datacenter (CDN / LB trước mà thiếu trust proxy) → onError 1 lần, chỉ cảnh báo', async () => {
+  const p = join(await mkdtemp(join(tmpdir(), 'srv-geo-')), 'x.mmdb')
+  await writeFile(p, 'x')
+  const reader = { asn: () => ({ autonomousSystemNumber: 16509 }), country: () => ({ country: { isoCode: 'US' } }) }
+  const spy = spyStore()
+  const errors = []
+  const bot = make({ store: spy.store, maxQueue: 1e6, geoip: { asnPath: p, countryPath: p, open: async () => reader }, onError: (e) => errors.push(e.message) })
+  await bot.ready
+  for (let i = 0; i < 150; i++) await bot.collect({ body: beacon(), headers: { 'user-agent': 'UA', origin: ORIGIN }, ip: `3.0.0.${i}` })
+  await flush()
+  assert.equal(errors.filter((e) => /datacenter/.test(e)).length, 1)
+  assert.ok(spy.last.signals['ip.datacenter']) // không tắt tín hiệu theo IP
 })
 
 test('express: 204, 413, CORS chỉ khi khác domain và origin thuộc site', async (t) => {

@@ -23,7 +23,7 @@ Cùng kiểu với ALTCHA (MIT) để site muốn dùng widget có sẵn của A
    - Sinh `salt` ngẫu nhiên, `number` ngẫu nhiên trong `[0, maxNumber]`, `challenge = sha256(salt + number)`, `signature = HMAC(secret, challenge + sid + exp)` (`sid` rỗng khi không session), `exp` = 5 phút. Trả `{ algorithm: 'SHA-256', challenge, salt, maxNumber, signature, exp }`.
 3. Client duyệt `n = 0…maxNumber` tới khi `sha256(salt + n) === challenge`, chạy trong Web Worker bằng `crypto.subtle` (cần HTTPS). Gửi `POST <challengePath>` với `{ sessionId, salt, number, signature, exp }`.
 4. Server kiểm `salt` đúng dạng server sinh (24 ký tự hex), chữ ký, hạn, và **bài** (`challenge = sha256(salt + number)`) chưa dùng (`lru-cache`; có `redis` thì `SET ch:<challenge> 1 NX EX 300`) → cấp clearance. Không khoá theo `salt`: `salt + number` là ghép chuỗi nên dời chữ số từ `number` sang `salt` ra cùng hash với `salt` "mới" — một lời giải đổi được nhiều token:
-   - Token `base64url({ sid, uaHash, asn, exp })` + `.` + HMAC. Hạn `clearanceTtl`: 30 phút khi có session, 10 phút khi `sid = null`.
+   - Token `base64url({ sid, uaHash, asn, ip?, exp })` + `.` + HMAC. Hạn `clearanceTtl`: 30 phút khi có session, 10 phút khi `sid = null`. `ip` (hash của IP, /64 với IPv6) có khi `sid = null` **hoặc IP lúc giải là `ip.datacenter`**: một ASN cloud là cả AWS / GCP, gắn ASN không giữ được token trong một máy.
    - Đặt cookie `_bdk` (`HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`) và trả token trong body để client gắn header `X-Bot-Clearance` cho API khác origin.
    - Sai / hết hạn / đã dùng → `403`, body rỗng.
 
@@ -33,10 +33,14 @@ Mount: `app.get('/bd/c', h.challenge)` và `app.post('/bd/c', h.challenge)`. Đ�
 
 | Trường hợp | `maxNumber` mặc định | Thời gian giải ước tính (JS, máy tầm trung) |
 |---|---|---|
-| Session `human` | 50.000 | < 0,3 giây |
-| Session `suspicious`, hoặc không có session | 500.000 | ~1–2 giây |
+| Session `human` **đã mở ≥ 10 giây** (`firstSeen`, giờ server) | 50.000 | < 0,3 giây |
+| Session `suspicious`, session `human` < 10 giây, hoặc không có session | 500.000 | ~1–2 giây |
 
 Ghi đè bằng option `challengeDifficulty: { human, suspicious }`. Số trên là điểm xuất phát; **đo trên Android tầm trung** trước khi chốt (mục tiêu người thật ≤ 2 giây).
+
+- **Tuổi session:** một beacon `load` giả là có session `human` ([00 §4](00-scope.md#botmiddleware)); tuổi tính bằng giờ server nên client không giả được. Người thật tới thẳng trang login thì giải bài 500.000 ngầm trong lúc gõ.
+- **Tăng theo IP:** mỗi 10 lời giải đúng từ cùng IP (/64 với IPv6) trong 10 phút → `maxNumber` ×2, trần 5.000.000. Người thật giải 1–2 bài / 30 phút nên không bao giờ chạm; bot giải hàng loạt từ một IP trả giá tăng theo cấp số nhân. Bot xoay proxy dân cư không bị tăng.
+- **Hạn mức `/bd/c`:** `challengeRateLimitPerIp` (mặc định 120 request / IP / 10 phút), tách khỏi hạn mức beacon. NAT doanh nghiệp / CGNAT có nhiều người login cùng lúc → nâng.
 
 ## 2. `bot-client`: `bot.challenge()`
 
@@ -85,6 +89,9 @@ if (res.status === 401 && (await res.clone().json()).challenge && (await bot.cha
 | Session đổi mạng (ASN mới chưa ghi) gọi `challenge()` | Bài theo session `403` → bài không session → `cleared = true` |
 | Clearance dùng từ UA khác / ASN khác | `cleared = false`, `challenge.invalid` |
 | Clearance `sid = null` gửi kèm một session hợp lệ khác | `cleared = false` |
+| Session vừa tạo bằng một beacon giả xin bài | `maxNumber` 500.000, không phải 50.000 |
+| 10 lời giải đúng từ một IP trong 10 phút | Bài kế tiếp từ IP đó ×2; IP khác không đổi |
+| Clearance theo session giải trên IP datacenter, dùng từ IP khác cùng ASN | `cleared = false` |
 | Session `bot` xin challenge | Nhận bài, giải đúng vẫn `403` |
 | Session thành `bot` sau khi có clearance | `type = bot`; site vẫn chặn |
 | Xoay khoá: thêm khoá mới vào đầu mảng | Clearance cũ vẫn hợp lệ tới hạn |

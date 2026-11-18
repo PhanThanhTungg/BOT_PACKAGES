@@ -17,8 +17,8 @@ const DAY = 864e5
 const UUID_RE = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 const UUID = new RegExp(UUID_RE, 'i')
 const [MAJOR, MINOR] = createRequire(import.meta.url)('../package.json').version.split('.').map(Number)
-// 10. · 172.16–31. · 192.168. · 127. · ::1 · fc00::/7
-const PRIVATE = /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|127\.|::1$|f[cd])/i
+// 10. · 172.16–31. · 192.168. · 127. · 100.64/10 (CGNAT, EKS custom networking) · 169.254/16 · ::1 · fc00::/7 · fe80::/10
+const PRIVATE = /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|127\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|169\.254\.|::1$|f[cd]|fe[89ab])/i
 const BAD_PER_MIN = 60
 
 // 03 bước 3 — payload 01 §6. ponytail: `signals` để tự do (client-signals.js chỉ đọc khoá đã biết, tự kiểm kiểu; body ≤ maxBodyBytes); liệt kê khoá nếu có chỗ lưu nguyên signals
@@ -80,7 +80,7 @@ const parse = (body) => {
 
 /** packages.md §5. */
 export function createBotServer(opts = {}) {
-  const { store, resolveSite, onSessionChange, onTrapHit, onRateLimit, onAuthAttack, onNoScriptTraffic, onError, maxQueue = 10_000, maxBodyBytes = 8192, concurrency = 16, rateLimitPerIp = 600, geoip, cacheDir, lists, redis } = opts
+  const { store, resolveSite, onSessionChange, onTrapHit, onRateLimit, onAuthAttack, onNoScriptTraffic, onError, maxQueue = 10_000, maxBodyBytes = 8192, concurrency = 16, rateLimitPerIp = 600, challengeRateLimitPerIp = 120, geoip, cacheDir, lists, redis } = opts
   if (!store || !resolveSite) throw new TypeError('createBotServer: cần `store` và `resolveSite`')
 
   const queue = []
@@ -116,19 +116,28 @@ export function createBotServer(opts = {}) {
   const trapSessions = shared.flags('trap-s', { max: 100_000, ttl: DAY })
   const trapIps = shared.flags('trap', { max: 100_000, ttl: DAY })
 
-  // Tự kiểm tra `trust proxy`: > 50% trong 1000 beacon gần nhất là IP private → tắt mọi thứ theo IP.
-  // ponytail: chờ đủ 100 mẫu để một beacon nội bộ lúc khởi động không tắt nhầm
-  const win = new Uint8Array(1000)
-  let wi = 0, wn = 0, wPriv = 0, ipOff = false
+  // Tự kiểm tra `trust proxy` trên 1000 beacon hợp lệ gần nhất: > 50% IP private → tắt mọi thứ theo IP;
+  // > 50% IP datacenter → CDN / LB đứng trước mà thiếu `trust proxy` (mọi khách thành IP của edge) → chỉ cảnh báo.
+  // Đủ 1000 mẫu mà IP ổn → chốt: với `trust proxy: true`, beacon giả XFF private không tắt được tín hiệu IP của cả site.
+  // ponytail: chờ đủ 100 mẫu để một beacon nội bộ lúc khởi động không tắt nhầm; đổi hạ tầng mà không restart thì không xét lại
+  const win = new Uint8Array(1000) // bit 1: private, bit 2: datacenter
+  let wi = 0, wn = 0, wPriv = 0, wDc = 0, ipOff = false, ipOk = false, dcWarned = false
   function trackIp(ip) {
-    const p = PRIVATE.test(ip) ? 1 : 0
-    wPriv += p - win[wi]
-    win[wi] = p
+    if (ipOk) return
+    const v = PRIVATE.test(ip) ? 1 : ipInfo(ip, true).ids.includes('ip.datacenter') ? 2 : 0
+    wPriv += (v & 1) - (win[wi] & 1)
+    wDc += (v >> 1) - (win[wi] >> 1)
+    win[wi] = v
     wi = (wi + 1) % win.length
     if (wn < win.length) wn++
     const off = wn >= 100 && wPriv * 2 > wn
     if (off && !ipOff) report(new Error('bot-server: > 50% beacon có IP private / loopback — kiểm tra `trust proxy`; tạm tắt tín hiệu và giới hạn theo IP'))
     ipOff = off
+    if (wn >= 100 && wDc * 2 > wn && !dcWarned) {
+      dcWarned = true
+      report(new Error('bot-server: > 50% beacon từ IP datacenter — có CDN / load balancer đứng trước mà thiếu `trust proxy`? Mọi khách sẽ dính ip.datacenter và hạn mức chung'))
+    }
+    if (wn === win.length && !off) ipOk = true
   }
 
   // ponytail: Array.shift O(n), maxQueue 10k thì ổn; đổi sang ring buffer nếu profiler chỉ ra
@@ -178,8 +187,15 @@ export function createBotServer(opts = {}) {
   const difficulty = { human: 50_000, suspicious: 500_000, ...opts.challengeDifficulty }
   const clearanceTtl = { session: 30 * 60_000, anonymous: 10 * 60_000, ...opts.clearanceTtl }
   const usedSalts = shared.flags('ch', { max: 100_000, ttl: 5 * 60_000 })
-  const chLimit = shared.limiter('rl-ch', rateLimitPerIp, 60) // /bd/c: mỗi lượt có thể đọc store
+  // /bd/c: mỗi lượt có thể đọc store. Riêng với beacon: người thật cần 1–2 bài / 30 phút (một bot.challenge() ≤ 6 request),
+  // còn đây là trần số clearance một IP mua được. NAT doanh nghiệp / CGNAT đông người login cùng lúc → nâng option này.
+  const chLimit = shared.limiter('rl-ch', challengeRateLimitPerIp, 600)
   const chOver = (ip) => !ipOff && chLimit.consume(ipBucket(normIp(ip))).then(() => false, () => true)
+  // Lời giải đúng theo IP trong 10 phút: mỗi CH_STEP lời giải → độ khó ×2, trần CH_MAX (~5–15 s JS) — bot giải hàng loạt từ
+  // một IP trả giá tăng theo cấp số nhân. ponytail: chỉ theo ipBucket; bot xoay proxy dân cư không bị tăng (giới hạn đã biết của PoW)
+  const CH_STEP = 10, CH_MAX = 5_000_000
+  const MATURE_MS = 10_000 // session trẻ hơn (giờ server, client không giả được) chưa được bài human
+  const solvedPerIp = shared.limiter('ch-ok', 1, 600)
   const mac = (key, s) => createHmac('sha256', key).update(s).digest('base64url')
   const macOk = (s, sig) => typeof sig == 'string' && secrets.some((k) => {
     const a = Buffer.from(mac(k, s)), b = Buffer.from(sig)
@@ -200,8 +216,9 @@ export function createBotServer(opts = {}) {
     if (!(c.exp > Date.now()) || c.site !== site || c.ua !== uaHash(ua)) return false
     const asn = ipInfo(ip, !ipOff).asn
     if (c.asn != null && asn != null && c.asn !== asn) return false
+    if (c.ip !== undefined && c.ip !== ipTag(ip)) return false // không session, hoặc session cấp trên IP datacenter
     if (c.sid !== null) return c.sid === session?.sessionId
-    if (session || c.ip !== ipTag(ip)) return false
+    if (session) return false
     return !countUse || (await count(anonUses, sig)) <= ANON_USES
   }
 
@@ -372,7 +389,6 @@ export function createBotServer(opts = {}) {
       try {
         if (closing) return
         ip = normIp(ip)
-        trackIp(ip)
         const ipb = ipBucket(ip)
         const byIp = !ipOff
         if (byIp && (await bad.get(ipb))?.consumedPoints >= BAD_PER_MIN) return
@@ -384,6 +400,7 @@ export function createBotServer(opts = {}) {
           if (byIp) await bad.consume(ipb).catch(() => {})
           return
         }
+        trackIp(ip) // chỉ beacon hợp lệ: POST rác không đẩy được tỷ lệ IP private
 
         const origin = headers.origin
         // Cùng host qua https luôn hợp lệ (site quên khai www / apex). http:// phải khai trong origins: không thì Origin
@@ -479,6 +496,7 @@ export function createBotServer(opts = {}) {
      */
     async issueChallenge({ siteId, sessionId, ua, ip } = {}) {
       if (!secrets.length) return null
+      ip = normIp(ip)
       if (await chOver(ip)) return false
       if (typeof siteId != 'string' || !(await sites.fetch(siteId))) return false
       ua = uaOf(ua)
@@ -488,7 +506,12 @@ export function createBotServer(opts = {}) {
         const s = await store.getSession(siteId, sessionId)
         if (!s) return { retryAfter: 1 }
         sid = sessionId
-        if (s.typeRank === 0 && s.ua === ua) max = difficulty.human
+        // Một beacon giả là có session human → bài human chỉ cho session đủ tuổi
+        if (s.typeRank === 0 && s.ua === ua && Date.now() - s.firstSeen >= MATURE_MS) max = difficulty.human
+      }
+      if (!ipOff) {
+        const solved = (await solvedPerIp.get(ipBucket(ip)))?.consumedPoints ?? 0
+        max = Math.min(max * 2 ** Math.floor(solved / CH_STEP), Math.max(max, CH_MAX))
       }
       const salt = randomBytes(12).toString('hex')
       const challenge = sha256(salt + randomInt(0, max + 1))
@@ -513,8 +536,12 @@ export function createBotServer(opts = {}) {
         const s = await store.getSession(siteId, sid)
         if (!s || !usable(s, ua, ip) || s.type === 'bot') return false
       }
+      if (!ipOff) await solvedPerIp.penalty(ipBucket(ip))
       const maxAge = sid ? clearanceTtl.session : clearanceTtl.anonymous
-      const p = Buffer.from(JSON.stringify({ site: siteId, sid: sid || null, ua: uaHash(ua), asn: ipInfo(ip, !ipOff).asn ?? null, ...(!sid && { ip: ipTag(ip) }), exp: Date.now() + maxAge })).toString('base64url')
+      const net = ipInfo(ip, !ipOff)
+      // Không session, hoặc IP datacenter (một ASN cloud = cả AWS / GCP, gắn ASN không giữ được gì) → gắn cả IP
+      const byIpTag = !sid || net.ids.includes('ip.datacenter')
+      const p = Buffer.from(JSON.stringify({ site: siteId, sid: sid || null, ua: uaHash(ua), asn: net.asn ?? null, ...(byIpTag && { ip: ipTag(ip) }), exp: Date.now() + maxAge })).toString('base64url')
       return { token: p + '.' + mac(secrets[0], p), maxAge }
     },
 

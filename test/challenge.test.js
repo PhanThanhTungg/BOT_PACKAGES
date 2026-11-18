@@ -25,11 +25,16 @@ function make(o = {}) {
   const store = o.store ?? memoryStore()
   const bot = createBotServer({ store, lists: false, resolveSite: async (id) => (id === 'demo' ? { origins: [] } : null), clearanceSecret: 'k1', challengeDifficulty: { human: 2000, suspicious: 5000 }, ...o })
   const mw = bot.middleware({ siteId: 'demo' })
-  const session = async ({ ua = CHROME, signals = {} } = {}) => {
+  // age: lùi firstSeen (giờ server) của session — như session đã mở từ `age` ms trước
+  const session = async ({ ua = CHROME, signals = {}, ip = '14.0.0.1', age = 0 } = {}) => {
     const sid = randomUUID()
     const body = JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: sid, sessionId: sid, pageviewId: sid, signals })
-    await bot.collect({ body, headers: { ...BROWSER, 'user-agent': ua }, ip: '14.0.0.1' })
+    await bot.collect({ body, headers: { ...BROWSER, 'user-agent': ua }, ip })
     await flush()
+    if (age) {
+      const s = await store.getSession('demo', sid)
+      await store.mergeSession({ ...s, signals: {}, counters: {}, pageviews: 0, leaves: 0, firstSeen: s.firstSeen - age })
+    }
     return sid
   }
   // Bước 1–4 như bot-client: xin bài, giải, nộp lời giải
@@ -47,7 +52,7 @@ function make(o = {}) {
 
 test('session human: bài dễ, giải xong có clearance; middleware cleared = true, challenge.passed, type không đổi', async () => {
   const { bot, session, clear, run } = make()
-  const sid = await session()
+  const sid = await session({ age: 10_000 })
   const { c, r } = await clear({ sid })
   assert.equal(c.algorithm, 'SHA-256')
   assert.equal(c.maxNumber, 2000)
@@ -63,11 +68,25 @@ test('session human: bài dễ, giải xong có clearance; middleware cleared = 
 
 test('độ khó mặc định: human 50.000, không session / suspicious 500.000; ghi đè được', async () => {
   const { bot, session } = make({ challengeDifficulty: undefined })
-  const sid = await session()
+  const sid = await session({ age: 10_000 })
   assert.equal((await bot.issueChallenge({ siteId: 'demo', sessionId: sid, ua: CHROME, ip: '1.1.1.1' })).maxNumber, 50_000)
   assert.equal((await bot.issueChallenge({ siteId: 'demo', ua: CHROME, ip: '1.1.1.1' })).maxNumber, 500_000)
-  const sus = await session({ signals: { renderer: 'Google SwiftShader' } }) // client.headless-renderer 40 → suspicious
+  const sus = await session({ signals: { renderer: 'Google SwiftShader' }, age: 10_000 }) // client.headless-renderer 40 → suspicious
   assert.equal((await bot.issueChallenge({ siteId: 'demo', sessionId: sus, ua: CHROME, ip: '1.1.1.1' })).maxNumber, 500_000)
+})
+
+test('session human < 10 giây tuổi (giờ server) nhận bài suspicious: một beacon giả không mua được bài dễ', async () => {
+  const { bot, session } = make({ challengeDifficulty: undefined })
+  const fresh = await session()
+  assert.equal((await bot.issueChallenge({ siteId: 'demo', sessionId: fresh, ua: CHROME, ip: '1.1.1.1' })).maxNumber, 500_000)
+})
+
+test('mỗi 10 lời giải đúng từ cùng IP trong 10 phút → độ khó ×2; IP khác không ảnh hưởng', async () => {
+  const { bot, clear } = make()
+  for (let i = 0; i < 10; i++) assert.ok((await clear({ ip: '14.0.0.7' })).r, `lời giải ${i + 1}`)
+  const at = async (ip) => (await bot.issueChallenge({ siteId: 'demo', ua: CHROME, ip })).maxNumber
+  assert.equal(await at('14.0.0.7'), 10_000)
+  assert.equal(await at('14.0.0.8'), 5000)
 })
 
 test('session chưa có (beacon chưa xử lý xong) → retryAfter', async () => {
@@ -108,13 +127,16 @@ test('clearance dùng từ UA khác → cleared = false, challenge.invalid', asy
   assert.ok(x.reasons.includes('challenge.invalid'))
 })
 
-test('clearance dùng từ ASN khác (có GeoIP) → cleared = false', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'ch-geo-'))
-  const p = join(dir, 'x.mmdb')
+// GeoIP giả: ip → ASN
+const geo = async (ASN) => {
+  const p = join(await mkdtemp(join(tmpdir(), 'ch-geo-')), 'x.mmdb')
   await writeFile(p, 'x')
-  const ASN = { '14.0.0.1': 45899, '14.0.0.2': 45899, '27.0.0.1': 7552 }
   const reader = { asn: (ip) => ({ autonomousSystemNumber: ASN[ip] }), country: () => ({ country: { isoCode: 'VN' } }) }
-  const { bot, session, clear, run } = make({ geoip: { asnPath: p, countryPath: p, open: async () => reader } })
+  return { asnPath: p, countryPath: p, open: async () => reader }
+}
+
+test('clearance dùng từ ASN khác (có GeoIP) → cleared = false', async () => {
+  const { bot, session, clear, run } = make({ geoip: await geo({ '14.0.0.1': 45899, '14.0.0.2': 45899, '27.0.0.1': 7552 }) })
   await bot.ready
   const sid = await session() // beacon từ 14.0.0.1 → asns [45899]
   const { r } = await clear({ sid })
@@ -123,6 +145,17 @@ test('clearance dùng từ ASN khác (có GeoIP) → cleared = false', async () 
   const other = await at('27.0.0.1')
   assert.equal(other.cleared, false)
   assert.ok(other.reasons.includes('challenge.invalid'))
+})
+
+test('IP datacenter: clearance theo session gắn cả IP — ASN cloud quá rộng (AWS một ASN)', async () => {
+  const { bot, session, clear, run } = make({ geoip: await geo({ '3.0.0.1': 16509, '3.0.0.2': 16509 }) })
+  await bot.ready
+  const sid = await session({ ip: '3.0.0.1' })
+  const { r } = await clear({ sid, ip: '3.0.0.1' })
+  assert.ok(r)
+  const at = (ip) => run({ headers: { ...BROWSER, 'x-bot-session': sid, 'x-bot-clearance': r.token }, ip })
+  assert.equal((await at('3.0.0.1')).cleared, true)
+  assert.equal((await at('3.0.0.2')).cleared, false)
 })
 
 test('clearance không session: gắn IP (cùng ASN khác IP → false) và tối đa 20 request', async () => {
@@ -209,10 +242,16 @@ test('một lời giải không đổi được nhiều token bằng cách dời
   assert.equal(await bot.redeemChallenge({ ...base, salt: c.salt + n[0], number: Number(n.slice(1)) }), false)
 })
 
-test('/bd/c có hạn mức theo IP: vượt rateLimitPerIp → false (403), không đọc store', async () => {
+test('/bd/c mặc định 120 lượt / IP / 10 phút, tách khỏi rateLimitPerIp của beacon', async () => {
+  const { bot } = make({ rateLimitPerIp: 1 })
+  for (let i = 0; i < 120; i++) assert.ok(await bot.issueChallenge({ siteId: 'demo', ua: CHROME, ip: '14.0.0.11' }), `lượt ${i + 1}`)
+  assert.equal(await bot.issueChallenge({ siteId: 'demo', ua: CHROME, ip: '14.0.0.11' }), false)
+})
+
+test('/bd/c có hạn mức theo IP: vượt challengeRateLimitPerIp → false (403), không đọc store', async () => {
   let reads = 0
   const store = memoryStore()
-  const { bot } = make({ rateLimitPerIp: 3, store: { ...store, getSession: (...a) => (reads++, store.getSession(...a)) } })
+  const { bot } = make({ challengeRateLimitPerIp: 3, store: { ...store, getSession: (...a) => (reads++, store.getSession(...a)) } })
   const sid = randomUUID()
   for (let i = 0; i < 3; i++) await bot.issueChallenge({ siteId: 'demo', sessionId: sid, ua: CHROME, ip: '14.0.0.9' })
   assert.equal(await bot.issueChallenge({ siteId: 'demo', sessionId: sid, ua: CHROME, ip: '14.0.0.9' }), false)

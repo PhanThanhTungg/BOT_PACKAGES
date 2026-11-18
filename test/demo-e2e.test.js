@@ -79,7 +79,7 @@ describe('express-demo e2e', () => {
     const r = await req('POST', '/api/login', { headers: { ...CHROME, ...FORM, 'x-bot-session': sid }, body: LOGIN })
     assert.equal(r.status, 401)
     assert.match(r.body, /challenge/)
-    // Giải bài của session (độ khó human) → qua cổng; ghi lại chi phí bot phải trả mỗi session
+    // Giải bài của session (session < 10 giây → độ khó suspicious) → qua cổng; ghi lại chi phí bot phải trả mỗi session
     const ch = JSON.parse((await req('GET', `/bd/c?site=demo&s=${sid}`, { headers: CHROME })).body)
     const t0 = performance.now()
     let n = 0
@@ -90,6 +90,26 @@ describe('express-demo e2e', () => {
     const again = await req('POST', '/api/login', { headers: { ...CHROME, ...FORM, 'x-bot-session': sid, 'x-bot-clearance': token }, body: LOGIN })
     assert.equal(again.status, 401)
     assert.doesNotMatch(again.body, /challenge/) // qua cổng, chỉ sai mật khẩu
+  })
+
+  test('session + clearance gọi /api/login quá 10 lượt / phút → 429 (api.burst-session một mình chỉ là suspicious)', async () => {
+    const sid = randomUUID()
+    await beacon(sid, 'load', {}, CHROME)
+    await sleep(300)
+    const ch = JSON.parse((await req('GET', `/bd/c?site=demo&s=${sid}`, { headers: CHROME })).body)
+    let n = 0
+    while (createHash('sha256').update(ch.salt + n).digest('hex') !== ch.challenge) n++
+    const red = await req('POST', '/bd/c', { headers: { ...CHROME, 'content-type': 'application/json' }, body: JSON.stringify({ siteId: 'demo', sessionId: sid, salt: ch.salt, number: n, signature: ch.signature, exp: ch.exp }) })
+    const { token } = JSON.parse(red.body)
+    const login = () => req('POST', '/api/login', { headers: { ...CHROME, ...FORM, 'x-bot-session': sid, 'x-bot-clearance': token }, body: LOGIN })
+    for (let i = 0; i < 10; i++) assert.equal((await login()).status, 401, `lượt ${i + 1}`) // sai mật khẩu, qua cổng
+    assert.equal((await login()).status, 429)
+  })
+
+  test('form POST có ô bẫy bd_* mang giá trị (bot gọi form.submit() / điền mọi ô) → 204, không xử lý; ô bẫy rỗng → 200', async () => {
+    const signup = (trap) => req('POST', '/signup', { headers: FORM, body: `name=A&email=a%40b.vn&password=x&bd_a1b2c3=${trap}` })
+    assert.equal((await signup('')).status, 200)
+    assert.equal((await signup('spam')).status, 204)
   })
 
   test('beacon giả bằng curl (đúng schema, UA Chrome) → session bot', async () => {
@@ -121,13 +141,14 @@ describe('express-demo e2e', () => {
 
   test('trình duyệt thật gõ autocomplete 40 request / phút vào /api/search → không api.burst-*', async () => {
     const sid = randomUUID()
+    const from = out.length // chỉ xét log của ca này (ca 429 ở trên cố ý sinh api.burst-session)
     await beacon(sid, 'load', {}, CHROME)
     await sleep(300)
     for (let i = 0; i < 40; i++) {
       const r = JSON.parse((await req('GET', `/api/search?q=${i}`, { headers: { ...CHROME, 'x-bot-session': sid } })).body)
       assert.equal(r.bot, 'human', `request ${i}`)
     }
-    assert.doesNotMatch(out, /api\.burst/)
+    assert.doesNotMatch(out.slice(from), /api\.burst/)
   })
 
   test('wget -r 30 trang HTML → onNoScriptTraffic, không request nào bị chặn', { skip: !existsSync('/usr/bin/wget') && 'không có wget' }, async () => {

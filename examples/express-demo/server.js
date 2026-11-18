@@ -57,11 +57,13 @@ app.use('/api', express.urlencoded({ extended: false }), bot.middleware({
 }))
 // Login chặt hơn bảng gợi ý 00 §4: bot → 403; mọi loại khác chưa cleared → 401 { challenge: true }, kể cả human.
 // Lý do: beacon giả (giá trị client do client tự khai) tạo được session human → không đòi PoW thì bot vào thẳng.
-// Người thật: bài human 50.000 giải ngầm < 0,3 s, 30 phút một lần (login.html giải sẵn lúc tải trang).
+// Người thật: login.html giải sẵn lúc tải trang — session còn < 10 s nên là bài 500.000 (~1–2 s, ngầm trong lúc gõ); 30 phút một lần.
 const guard = (req, res, next) => {
   const { type, cleared, reasons } = req.bot
   console.log('api', req.method, req.originalUrl, type, reasons.join(' '))
   if (type === 'bot') return res.status(403).json({ error: 'forbidden' })
+  // api.burst-session (40) một mình chỉ là suspicious → không chặn ở đây thì một clearance mở cửa không giới hạn tốc độ
+  if (reasons.includes('api.burst-session')) return res.status(429).json({ error: 'slow down' })
   if (!cleared) return res.status(401).json({ challenge: true })
   next()
 }
@@ -72,8 +74,10 @@ app.post('/api/login', guard, (req, res) => {
   bot.reportOutcome(req, { ok, key: email })
   res.status(ok ? 200 : 401).send(`${ok ? 'Xin chào' : 'Sai mật khẩu'} ${email.replace(/[<>&"]/g, '')} — req.bot.type = ${req.bot.type}`)
 })
-// mvp2/04: protectForms() thêm field bd_* vào form → backend bỏ qua. Nhãn session (form.*) xem ở log onSessionChange.
+// mvp2/04: protectForms() thêm field bd_* vào form. Có giá trị → bot (cả khi gửi bằng form.submit(): không có sự kiện submit
+// nên không có beacon `form`, nhưng ô bẫy vẫn đi theo form) → 204 như đã nhận, không xử lý. Nhãn session (form.*) ở log onSessionChange.
 app.post('/signup', express.urlencoded({ extended: false }), (req, res) => {
+  if (Object.entries(req.body ?? {}).some(([k, v]) => k.startsWith('bd_') && v)) return res.sendStatus(204)
   const fields = Object.fromEntries(Object.entries(req.body ?? {}).filter(([k]) => !k.startsWith('bd_')))
   console.log('signup', Object.keys(fields).join(' '))
   res.type('text').send(`Đã nhận đăng ký ${fields.email ?? ''}`)

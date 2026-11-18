@@ -42,7 +42,9 @@ Beacon đến từ trình duyệt của khách bất kỳ, nên không có bí m
 
 - Hàm lõi nhận `ip` từ bên dùng, không tự đọc header.
 - Adapter Express dùng `req.ip`. Bên dùng đứng sau load balancer / CDN thì phải cấu hình `trust proxy` đúng số hop; tài liệu package ghi rõ điều này, vì cấu hình sai thì mọi beacon có chung IP của load balancer.
-- **Tự kiểm tra cấu hình:** nếu > 50% beacon trong cửa sổ gần nhất (1.000 beacon) có IP private / loopback (`10.`, `172.16–31.`, `192.168.`, `127.`, `::1`, `fc00::/7`) thì `trust proxy` gần như chắc chắn sai: báo qua `onError` và **tắt mọi tín hiệu theo IP** (`rate.sessions-per-ip`, `rate.ip-flood`, cờ bẫy theo IP; `ip.*` ở MVP2) **và giới hạn tần suất theo IP** (bước 5 và bộ đếm beacon lỗi) cho tới khi tỷ lệ về bình thường. Không tắt thì mọi người chung một IP: cùng dính các tín hiệu này, và beacon vượt 600 / phút của cả site bị bỏ.
+- **Tự kiểm tra cấu hình:** nếu > 50% beacon **hợp lệ** trong cửa sổ gần nhất (1.000 beacon) có IP private / loopback (`10.`, `172.16–31.`, `192.168.`, `127.`, `100.64/10`, `169.254/16`, `::1`, `fc00::/7`, `fe80::/10`) thì `trust proxy` gần như chắc chắn sai: báo qua `onError` và **tắt mọi tín hiệu theo IP** (`rate.sessions-per-ip`, `rate.ip-flood`, cờ bẫy theo IP; `ip.*` ở MVP2) **và giới hạn tần suất theo IP** (bước 5 và bộ đếm beacon lỗi) cho tới khi tỷ lệ về bình thường. Không tắt thì mọi người chung một IP: cùng dính các tín hiệu này, và beacon vượt 600 / phút của cả site bị bỏ.
+  - Chỉ đếm beacon qua validate (POST rác không đẩy được tỷ lệ). Đủ 1.000 beacon mà IP public chiếm đa số → **chốt**, không xét lại tới khi khởi động lại: với `trust proxy: true`, attacker giả `X-Forwarded-For: 10.x` không tắt được tín hiệu theo IP của cả site.
+  - > 50% beacon từ IP datacenter (MVP2, `ip.datacenter`) → chỉ cảnh báo qua `onError`: thường là CDN / load balancer đứng trước mà thiếu `trust proxy` (IP edge của CloudFront nằm trong dải AWS).
 - Chuẩn hoá `::ffff:1.2.3.4` → `1.2.3.4`.
 - IP nằm trong `Session` (bên dùng lưu, gợi ý TTL 30 ngày) và cờ RAM.
 
