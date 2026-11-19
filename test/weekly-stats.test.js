@@ -23,7 +23,7 @@ test('weekly-stats: tần suất tín hiệu có hiệu chỉnh sampleRate', (t)
     { siteId: 'demo', sessionId: 'h2', orderId: 'o1', label: 'human', source: 'merchant', createdAt: '2026-01-01T00:00:00Z' },
     { siteId: 'demo', sessionId: 'h2', orderId: 'o1', label: 'bot', source: 'merchant', createdAt: '2026-01-02T00:00:00Z' },
   ].map((x) => JSON.stringify(x)).join('\n'))
-  const out = execFileSync(process.execPath, ['examples/express-demo/weekly-stats.js', '--dir', dir], { encoding: 'utf8' })
+  const out = execFileSync(process.execPath, ['examples/express-demo/weekly-stats.js', '--dir', dir], { encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' } }) // terminal thật → test runner bật màu cho process con, console.table chèn mã ANSI
   assert.match(out, /'client\.tz-mismatch'\s*│\s*'90\.9%'\s*│\s*'0\.0%'\s*│\s*'> 1% trên human'/)
   assert.match(out, /'client\.webdriver'\s*│\s*'0\.0%'\s*│\s*'100\.0%'/)
   assert.doesNotMatch(out, /ip\.tor/)
