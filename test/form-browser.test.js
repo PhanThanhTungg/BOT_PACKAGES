@@ -21,7 +21,11 @@ const CONTACT = `<form name="contact" method="post" action="/submit">
   <input type="hidden" name="csrf" value="x"><button>Gửi</button></form>`
 const LOGIN = `<form data-bot-form="login" method="post" action="/submit">
   <input name="email" autocomplete="username"><input name="password" type="password" autocomplete="current-password"><button>Đăng nhập</button></form>`
-const PAGES = { contact: page(CONTACT), block: page(CONTACT, 'block'), login: page(LOGIN), empty: page('<p>Không có form</p>') }
+// Checkout kiểu React: giá trị server điền sẵn, nút gửi ở sticky footer ngoài <form> gọi requestSubmit()
+const OUTSIDE = `<form name="checkout" method="post" action="/submit">
+  <input name="name" value="An"><input name="email" value="an@x.vn"><input name="address" value="1 Lê Lợi"></form>
+  <button id="pay" onclick="document.forms[0].requestSubmit()">Thanh toán</button>`
+const PAGES = { contact: page(CONTACT), block: page(CONTACT, 'block'), login: page(LOGIN), outside: page(OUTSIDE), empty: page('<p>Không có form</p>') }
 
 // Client CDP tối thiểu qua WebSocket có sẵn của Node 22
 async function launch() {
@@ -189,6 +193,16 @@ describe('protectForms() trong Chrome thật', { skip: !CHROME && 'không tìm t
     const f = await waitBeacon()
     assert.equal(f.formType, 'login')
     assert.equal(f.hp, false)
+    assert.ok(f.trusted > 0)
+    await waitPost()
+  })
+
+  test('form điền sẵn, người dùng bấm nút ngoài form (requestSubmit) → trusted > 0, không form.untrusted-fill', async () => {
+    reset()
+    await b.goto(base + '/outside')
+    await b.click('#pay')
+    const f = await waitBeacon()
+    assert.equal(f.filled, 3)
     assert.ok(f.trusted > 0)
     await waitPost()
   })

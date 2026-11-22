@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { score } from '../packages/bot-server/src/scoring.js'
-import { createBotServer, memoryStore } from '@tung/bot-server'
+import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
 
 // mvp2/08 §5 — mọi ví dụ thành test; §2 test bắt buộc (môi trường + 1 trực tiếp 30 → tối đa suspicious)
 const v = (ids, opts) => score({ signals: Object.fromEntries(ids.map((i) => [i, 1])) }, opts)

@@ -58,3 +58,14 @@ test('mergeSession: sessionId đã có với ua khác → null, không ghi (mvp2
   assert.deepEqual(s.signals, { x: 1 })
   assert.equal(s.pageviews, 1)
 })
+
+test('findLatestByVisitor không giữ session đã bị đẩy khỏi LRU (RAM tối đa `max` session)', async () => {
+  const st = memoryStore({ max: 2 })
+  const d = (sid, vid) => ({ siteId: 's', sessionId: sid, visitorId: vid, ua: 'UA', signals: {}, counters: {}, pageviews: 1, leaves: 0, firstSeen: 1, lastSeen: 1 })
+  await st.mergeSession(d('a1', 'A'))
+  await st.mergeSession(d('b1', 'B'))
+  await st.mergeSession(d('b2', 'B')) // đẩy a1 khỏi sessions; latest vẫn còn khoá A
+  assert.equal(await st.getSession('s', 'a1'), null)
+  assert.equal(await st.findLatestByVisitor('s', 'A', 0), null)
+  assert.equal((await st.findLatestByVisitor('s', 'B', 0)).sessionId, 'b2')
+})

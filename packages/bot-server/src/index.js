@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module'
+import { isIP } from 'node:net'
 import { createHmac, hash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { Ajv } from 'ajv'
 import { LRUCache } from 'lru-cache'
@@ -41,10 +42,24 @@ const okVersion = (v) => {
   const [a, b] = v.split('.').map(Number)
   return a === MAJOR && b <= MINOR && b >= MINOR - 2
 }
-const normIp = (ip) => (typeof ip == 'string' ? ip.replace(/^::ffff:(?=\d+\.)/, '') : '')
+// Chữ thường, bỏ port (XFF kiểu Azure `1.2.3.4:5678`, `[::1]:80`), bỏ tiền tố IPv4-mapped. Không phải IP → ''
+const normIp = (ip) => {
+  if (typeof ip != 'string') return ''
+  ip = ip.trim().toLowerCase().replace(/^\[([^\]]+)\](?::\d+)?$/, '$1').replace(/^(\d+\.\d+\.\d+\.\d+):\d+$/, '$1').replace(/^::ffff:(?=\d+\.)/, '')
+  return isIP(ip) ? ip : ''
+}
+// UA thật < 1 KB; cắt ở mọi lối vào để store / so khớp UA dùng cùng một giá trị và header 16 KB không phình RAM
+const uaOf = (v) => (typeof v == 'string' ? v.slice(0, 1024) : '')
+// IPv6: một VPS có cả /64 → mọi bộ đếm / cờ / ràng buộc theo IP gom về /64. IP đầy đủ vẫn dùng cho DNS và dải IP.
+const ipBucket = (ip) => {
+  if (!ip.includes(':')) return ip
+  const [a, b] = ip.split('::'), head = a ? a.split(':') : [], tail = b ? b.split(':') : []
+  const full = b === undefined ? head : [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail]
+  return full.slice(0, 4).map((h) => parseInt(h, 16).toString(16)).join(':') + '::/64'
+}
 const uaHash = (ua) => hash('sha1', ua, 'base64')
 // 05: cờ IP + UA; không có UA thì chỉ theo IP (TTL ngắn hơn)
-const ipKey = (siteId, ip, ua) => siteId + '\n' + ip + (ua ? '\n' + uaHash(ua) : '')
+const ipKey = (siteId, ip, ua) => siteId + '\n' + ipBucket(ip) + (ua ? '\n' + uaHash(ua) : '')
 const cookieOf = (headers, name) => new RegExp(`(?:^|;\\s*)${name}=([^;]*)`).exec(headers?.cookie ?? '')?.[1]
 const sha256 = (s) => hash('sha256', s)
 // Node / Express res: thêm một Set-Cookie, giữ các cookie response đã đặt
@@ -93,6 +108,7 @@ export function createBotServer(opts = {}) {
   // mvp2/07 §1: bộ đếm và cờ qua một chỗ — RAM, hoặc Redis khi bên dùng truyền `redis`
   const shared = sharedState({ redis, report })
   const limiter = shared.limiter('rl', rateLimitPerIp, 60) // bước 5, khoá ip + siteId
+  const trapLimit = shared.limiter('rl-trap', rateLimitPerIp, 60) // bẫy riêng: crawler đập bẫy không làm rơi beacon của người cùng IP
   const bad = shared.limiter('bad', BAD_PER_MIN, 60) // beacon trượt bước 3–4, khoá ip
   const flooded = shared.flags('flood', { max: 100_000, ttl: 3_600_000 }) // ip + hash(ua) từng bị giới hạn → rate.ip-flood
   const notified = new LRUCache({ max: 100_000, ttl: 60_000 }) // onRateLimit tối đa 1 lần / IP / phút (mỗi instance)
@@ -126,13 +142,21 @@ export function createBotServer(opts = {}) {
   const rep = ipReputation({ geoip, cacheDir, lists, report })
   // IP không đáng tin (`trust proxy` sai) → không tra uy tín IP
   const signalsOf = serverSignals({ ranges: rep.ranges, agentKeys: rep.agentKeys })
-  const ipInfo = (ip, byIp) => (byIp ? rep.check(ip) : { ids: [] })
-  // mvp2/02 §1: session chỉ dùng được với đúng UA tạo ra nó và một ASN nó đã đi qua. Thiếu GeoIP / ASN → chỉ xét UA.
-  // So tập asns chứ không chỉ ASN lúc tạo: Wi-Fi ↔ 4G giữa chừng (cả hai đều đã gửi beacon) vẫn dùng được.
+  // Một request tra 2–3 lần (tín hiệu, session, clearance); BlockList quét tuyến tính → nhớ 1 phút (dải IP cập nhật theo ngày)
+  const ipCache = new LRUCache({ max: 10_000, ttl: 60_000 })
+  const ipInfo = (ip, byIp) => {
+    if (!byIp) return { ids: [] }
+    let v = ipCache.get(ip)
+    if (!v) ipCache.set(ip, (v = rep.check(ip)))
+    return v
+  }
+  // mvp2/02 §1: session chỉ dùng được với đúng UA tạo ra nó và đúng ASN lúc tạo. Thiếu GeoIP / ASN → chỉ xét UA.
+  // Không dùng tập asns: asns lớn lên theo beacon, nên ai giữ sessionId gửi một beacon từ mạng mới là mở được session ở đó.
+  // Người đổi Wi-Fi ↔ 4G giữa chừng chỉ bị challenge (spec chấp nhận).
   const usable = (s, ua, ip) => {
-    if (ua !== undefined && s.ua !== ua) return false
+    if (ua !== undefined && s.ua !== uaOf(ua)) return false
     const asn = ip === undefined ? null : ipInfo(normIp(ip), !ipOff).asn
-    return asn == null || !s.asns?.length || s.asns.includes(asn)
+    return asn == null || s.asn == null || s.asn === asn
   }
 
   const toCounts = (ids) => Object.fromEntries(ids.map((id) => [id, 1]))
@@ -154,13 +178,21 @@ export function createBotServer(opts = {}) {
   const difficulty = { human: 50_000, suspicious: 500_000, ...opts.challengeDifficulty }
   const clearanceTtl = { session: 30 * 60_000, anonymous: 10 * 60_000, ...opts.clearanceTtl }
   const usedSalts = shared.flags('ch', { max: 100_000, ttl: 5 * 60_000 })
+  const chLimit = shared.limiter('rl-ch', rateLimitPerIp, 60) // /bd/c: mỗi lượt có thể đọc store
+  const chOver = (ip) => !ipOff && chLimit.consume(ipBucket(normIp(ip))).then(() => false, () => true)
   const mac = (key, s) => createHmac('sha256', key).update(s).digest('base64url')
   const macOk = (s, sig) => typeof sig == 'string' && secrets.some((k) => {
     const a = Buffer.from(mac(k, s)), b = Buffer.from(sig)
     return a.length === b.length && timingSafeEqual(a, b)
   })
+  // Clearance không session: gắn IP (không chỉ ASN) và tối đa ANON_USES request — một lời giải không mở cổng cho
+  // cả mạng / cả 10 phút. ponytail: hằng số; người dùng ad-blocker vượt mức thì giải lại (~1–2 s, không UI).
+  const ANON_USES = 20
+  const ipTag = (ip) => sha256('ip\n' + ipBucket(ip)).slice(0, 22)
+
   // 03 §3: chữ ký, hạn, site, UA, ASN (nếu có GeoIP); sid = session đang dùng, hoặc null khi request không có session hợp lệ
-  function clearanceOk(token, { site, ua, ip, session }) {
+  // (khi đó thêm IP + số lần dùng). Trả true / false.
+  async function clearanceOk(token, { site, ua, ip, session, countUse }) {
     const [p, sig] = String(token).split('.')
     if (!p || !macOk(p, sig)) return false
     let c
@@ -168,12 +200,16 @@ export function createBotServer(opts = {}) {
     if (!(c.exp > Date.now()) || c.site !== site || c.ua !== uaHash(ua)) return false
     const asn = ipInfo(ip, !ipOff).asn
     if (c.asn != null && asn != null && c.asn !== asn) return false
-    return c.sid === null ? !session : c.sid === session?.sessionId
+    if (c.sid !== null) return c.sid === session?.sessionId
+    if (session || c.ip !== ipTag(ip)) return false
+    return !countUse || (await count(anonUses, sig)) <= ANON_USES
   }
 
-  // packages §5, 00 §4 bước 1: luật UA + header + uy tín IP trên một request — dùng chung cho checkRequest() và middleware()
-  async function requestSignals({ ip, ua, headers, method, url }) {
-    const s = await signalsOf({ ip, ua, headers, beacon: false, verifyIp: !ipOff, method, url })
+  // packages §5, 00 §4 bước 1: luật UA + header + uy tín IP trên một request — dùng chung cho checkRequest() và middleware().
+  // waitDns = false: middleware không chờ DNS xác thực bot tốt (chỉ dùng kết quả đã cache).
+  async function requestSignals({ siteId, ip, ua, headers, method, url, waitDns = true }) {
+    const origins = typeof siteId == 'string' ? (await sites.fetch(siteId))?.origins : undefined
+    const s = await signalsOf({ ip, ua, headers, beacon: false, verifyIp: !ipOff, method, url, waitDns, origins: Array.isArray(origins) ? origins : undefined })
     return { ids: [...s.ids, ...ipInfo(ip, !ipOff).ids], verifiedBot: s.verifiedBot }
   }
 
@@ -183,6 +219,7 @@ export function createBotServer(opts = {}) {
   const count = async (rl, key) => (await rl.penalty(key)).consumedPoints
   // 00 §4 bước 2: tần suất theo route, chỉ đếm (ngưỡng theo route nên so ở ngoài)
   const apiPerSession = counter('api-s', 60), apiPerIp = counter('api-ip', 60)
+  const anonUses = counter('clr-anon', Math.ceil(clearanceTtl.anonymous / 1000)) // lượt dùng clearance không session, khoá = chữ ký
 
   // mvp2/05: bộ đếm kết quả login do site báo. Chỉ giữ sha256(siteId + key viết thường), TTL ≤ 15 phút, không ghi vào store.
   const AUTH = { multiKeySession: 5, multiKeyIp: 20, keyTargeted: 5, routeAttempts: 100, routeFailRatio: 0.6, ...opts.authThresholds }
@@ -201,8 +238,9 @@ export function createBotServer(opts = {}) {
   const noScriptNotified = shared.flags('noscript', { max: 100_000, ttl: 600_000 })
   async function htmlCheck(req, res, withCookie) {
     const c = reqCtx.get(req)
-    if (!c || c.sid || !c.ip) return // skip / lỗi / có _bds hợp lệ (khách đã có beacon) / IP không đáng tin
-    const ua = typeof req.headers['user-agent'] == 'string' ? req.headers['user-agent'] : ''
+    // skip / lỗi / có _bds hợp lệ (khách đã có beacon) / IP không đáng tin / bot tốt đã xác thực (Googlebot… không phải scraper ẩn)
+    if (!c || c.sid || !c.ip || c.verified) return
+    const ua = uaOf(req.headers['user-agent'])
     const hasCookie = cookieOf(req.headers, '_bdc') !== undefined
     if (withCookie && !hasCookie) addCookie(res, `_bdc=${randomBytes(12).toString('base64url')}; Path=/; HttpOnly; SameSite=Lax`)
     const k = `${c.site}\n${c.ip}\n${uaHash(ua)}`
@@ -243,7 +281,7 @@ export function createBotServer(opts = {}) {
     const now = Date.now()
     const raw = beacon.signals ?? {}
     const { siteId, sessionId, type } = beacon
-    const ua = typeof headers['user-agent'] == 'string' ? headers['user-agent'] : ''
+    const ua = uaOf(headers['user-agent'])
     // Origin lạ không được dùng để né luật "thiếu Sec-Fetch / Client Hints" của trang HTTP
     const server = await signalsOf({ ip, ua, headers: mismatch ? { ...headers, origin: undefined } : headers, verifyIp: byIp, method: 'POST', url })
     const net = ipInfo(ip, byIp)
@@ -304,7 +342,7 @@ export function createBotServer(opts = {}) {
     // Session mới = beacon tải trang đầu tiên của nó. ponytail: hai cửa sổ cố định (session mới, leave) không thẳng hàng — đủ cho ngưỡng thô
     const more = []
     if (countIp && isLoad && session.pageviews === 1) {
-      if ((await count(newPerIp, siteId + '\n' + ip)) > 50) more.push('rate.sessions-per-ip')
+      if ((await count(newPerIp, siteId + '\n' + ipBucket(ip))) > 50) more.push('rate.sessions-per-ip')
       if ((await count(newPerIpUa, ipUaKey)) > 20 && !(await leavesPerIpUa.get(ipUaKey))?.consumedPoints) more.push('rate.single-page-sessions')
     }
     session = (await addSessionSignals(session, now, more)) ?? session
@@ -335,27 +373,34 @@ export function createBotServer(opts = {}) {
         if (closing) return
         ip = normIp(ip)
         trackIp(ip)
+        const ipb = ipBucket(ip)
         const byIp = !ipOff
-        if (byIp && (await bad.get(ip))?.consumedPoints >= BAD_PER_MIN) return
+        if (byIp && (await bad.get(ipb))?.consumedPoints >= BAD_PER_MIN) return
 
         const beacon = parse(body)
+        if (typeof beacon?.path == 'string') beacon.path = beacon.path.slice(0, 2048) // URL dài không biến khách thành "IP gửi beacon hỏng"
         const site = beacon && validate(beacon) && okVersion(beacon.v) && (await sites.fetch(beacon.siteId))
         if (!site) {
-          if (byIp) await bad.consume(ip).catch(() => {})
+          if (byIp) await bad.consume(ipb).catch(() => {})
           return
         }
 
         const origin = headers.origin
-        const mismatch = typeof origin == 'string' && !(Array.isArray(site.origins) && site.origins.includes(origin))
-        const ua = typeof headers['user-agent'] == 'string' ? headers['user-agent'] : ''
-        const ipUa = ip + '\n' + uaHash(ua)
+        // Cùng host qua https luôn hợp lệ (site quên khai www / apex). http:// phải khai trong origins: không thì Origin
+        // `http://<host>` giả được miễn luật "thiếu Sec-Fetch" của trang HTTP.
+        const mismatch = typeof origin == 'string' && !(Array.isArray(site.origins) && site.origins.includes(origin)) && origin !== 'https://' + headers.host
+        // `Origin: null`: sendBeacon (no-cors) trên trang Referrer-Policy: no-referrer (mặc định của helmet) — khách thật gửi được,
+        // nên không gắn tín hiệu; site khác cũng tạo được nên vẫn không tin để đếm / ghi cờ theo IP (như Origin lệch)
+        const nullOrigin = origin === 'null'
+        const ua = uaOf(headers['user-agent'])
+        const ipUa = ipb + '\n' + uaHash(ua)
         if (byIp) {
-          const over = await limiter.consume(ip + '\n' + beacon.siteId).then(() => false, () => true)
+          const over = await limiter.consume(ipb + '\n' + beacon.siteId).then(() => false, () => true)
           if (over) {
             stats.dropped++
             if (!mismatch) await flooded.set(ipUa, 1) // beacon lệch Origin có thể do site khác bắn hộ → không ghi cờ
-            if (onRateLimit && !notified.has(ip)) {
-              notified.set(ip, true)
+            if (onRateLimit && !notified.has(ipb)) {
+              notified.set(ipb, true)
               ;(async () => onRateLimit({ ip, ua }))().catch(report)
             }
             return
@@ -363,9 +408,11 @@ export function createBotServer(opts = {}) {
         }
 
         const extra = []
-        if (mismatch) extra.push('server.origin-mismatch')
+        if (mismatch && !nullOrigin) extra.push('server.origin-mismatch')
         if (byIp && (await flooded.get(ipUa)) !== undefined) extra.push('rate.ip-flood')
-        // Kiểm và đẩy vào hàng đợi liền nhau, không await ở giữa: beacon đồng thời không vượt maxQueue
+        // Kiểm và đẩy vào hàng đợi liền nhau, không await ở giữa: beacon đồng thời không vượt maxQueue.
+        // closing kiểm lại: close() có thể đã resolve trong lúc các await ở trên đang chờ
+        if (closing) return
         if (queue.length >= maxQueue) { stats.dropped++; return }
         queue.push({ beacon, headers, rawHeaders: Array.isArray(rawHeaders) ? rawHeaders : undefined, ip, ipUa, byIp, mismatch, extra, url })
         if (workers < WORKERS) { workers++; setImmediate(drain) }
@@ -378,15 +425,17 @@ export function createBotServer(opts = {}) {
     async trapHit({ siteId, ip, ua, token } = {}) {
       try {
         ip = normIp(ip)
-        if (typeof ua != 'string') ua = ''
+        const ipb = ipBucket(ip)
+        ua = uaOf(ua)
+        if (typeof siteId != 'string' || !siteId || siteId.length > 128) return // như schema beacon: không làm khoá cache / gọi resolveSite
         // Như collect: IP gửi dồn dập siteId lạ không được đẩy site thật khỏi cache / gọi resolveSite mãi
-        if (!ipOff && (await bad.get(ip))?.consumedPoints >= BAD_PER_MIN) return
+        if (!ipOff && (await bad.get(ipb))?.consumedPoints >= BAD_PER_MIN) return
         if (!(await sites.fetch(siteId))) {
-          if (!ipOff) await bad.consume(ip).catch(() => {})
+          if (!ipOff) await bad.consume(ipb).catch(() => {})
           return
         }
-        // Chung hạn mức với collect: vòng lặp curl vào bẫy không biến thành vô số lần ghi DB qua onTrapHit
-        if (!ipOff && (await limiter.consume(ip + '\n' + siteId).then(() => false, () => true))) return
+        // Có hạn mức: vòng lặp curl vào bẫy không biến thành vô số lần ghi DB qua onTrapHit
+        if (!ipOff && (await trapLimit.consume(ipb + '\n' + siteId).then(() => false, () => true))) return
         const source = UUID.test(token) ? 'js' : token === 'r' ? 'robots' : 'static'
         const { verifiedBot } = await signalsOf({ ip, ua, verifyIp: !ipOff })
         if (verifiedBot) {
@@ -430,7 +479,9 @@ export function createBotServer(opts = {}) {
      */
     async issueChallenge({ siteId, sessionId, ua, ip } = {}) {
       if (!secrets.length) return null
+      if (await chOver(ip)) return false
       if (typeof siteId != 'string' || !(await sites.fetch(siteId))) return false
+      ua = uaOf(ua)
       let max = difficulty.suspicious, sid = ''
       if (sessionId) {
         if (!UUID.test(sessionId)) return false
@@ -449,18 +500,21 @@ export function createBotServer(opts = {}) {
     async redeemChallenge({ siteId, sessionId, salt, number, signature, exp, ua, ip } = {}) {
       if (!secrets.length) return null
       ip = normIp(ip)
-      if (typeof ua != 'string') ua = ''
+      ua = uaOf(ua)
+      if (await chOver(ip)) return false
       const sid = sessionId ?? ''
-      if (typeof siteId != 'string' || typeof salt != 'string' || salt.length > 64 || !Number.isInteger(number) || number < 0) return false
+      // salt đúng dạng issueChallenge sinh ra: không cho dời chữ số từ number sang salt (cùng hash, salt "mới")
+      if (typeof siteId != 'string' || typeof salt != 'string' || !/^[0-9a-f]{24}$/.test(salt) || !Number.isInteger(number) || number < 0) return false
       if (!(typeof exp == 'number' && exp > Date.now()) || (sid && !UUID.test(sid))) return false
-      if (!macOk([sha256(salt + number), siteId, sid, exp].join('\n'), signature)) return false
-      if (!(await usedSalts.claim(salt))) return false // chống dùng lại lời giải (Redis: dùng chung mọi instance)
+      const challenge = sha256(salt + number)
+      if (!macOk([challenge, siteId, sid, exp].join('\n'), signature)) return false
+      if (!(await usedSalts.claim(challenge))) return false // chống dùng lại lời giải theo bài (Redis: dùng chung mọi instance)
       if (sid) {
         const s = await store.getSession(siteId, sid)
         if (!s || !usable(s, ua, ip) || s.type === 'bot') return false
       }
       const maxAge = sid ? clearanceTtl.session : clearanceTtl.anonymous
-      const p = Buffer.from(JSON.stringify({ site: siteId, sid: sid || null, ua: uaHash(ua), asn: ipInfo(ip, !ipOff).asn ?? null, exp: Date.now() + maxAge })).toString('base64url')
+      const p = Buffer.from(JSON.stringify({ site: siteId, sid: sid || null, ua: uaHash(ua), asn: ipInfo(ip, !ipOff).asn ?? null, ...(!sid && { ip: ipTag(ip) }), exp: Date.now() + maxAge })).toString('base64url')
       return { token: p + '.' + mac(secrets[0], p), maxAge }
     },
 
@@ -507,8 +561,8 @@ export function createBotServer(opts = {}) {
 
     /** Không đọc / ghi store. Luật header chỉ chạy khi có `headers`. */
     async checkRequest({ siteId, ip, ua, headers, signals, method, url } = {}) {
-      if (typeof ua != 'string') ua = typeof headers?.['user-agent'] == 'string' ? headers['user-agent'] : ''
-      const r = await requestSignals({ ip: normIp(ip), ua, headers, method, url })
+      ua = uaOf(typeof ua == 'string' ? ua : headers?.['user-agent'])
+      const r = await requestSignals({ siteId, ip: normIp(ip), ua, headers, method, url })
       const sig = { ...toCounts(userIds(signals, 'checkRequest')), ...toCounts(r.ids) }
       const { type, score: sc } = score({ signals: sig, verifiedBot: r.verifiedBot }, opts)
       return { type, score: sc, reasons: Object.keys(sig) }
@@ -524,37 +578,44 @@ export function createBotServer(opts = {}) {
         if (skip?.(req)) return SKIPPED()
         const headers = req.headers ?? {}
         const site = typeof siteId == 'function' ? siteId(req) : siteId
-        const ua = typeof headers['user-agent'] == 'string' ? headers['user-agent'] : ''
+        const ua = uaOf(headers['user-agent'])
         const ip = normIp(req.ip ?? req.socket?.remoteAddress)
         const url = req.originalUrl ?? req.url ?? ''
-        const r = await requestSignals({ ip, ua, headers, method: req.method, url })
-        const ids = [...r.ids]
-
-        // Bước 3: X-Bot-Session, không có thì cookie _bds. Chỉ dùng khi cùng UA (và ASN đã gặp nếu có GeoIP).
+        // Bước 3: X-Bot-Session, không có thì cookie _bds. Chỉ dùng khi cùng UA (và cùng ASN nếu có GeoIP).
         const sid = headers['x-bot-session'] ?? cookieOf(headers, '_bds')
-        let s = UUID.test(sid) ? await store.getSession(site, sid) : null
+        let [r, s] = await Promise.all([
+          requestSignals({ siteId: site, ip, ua, headers, method: req.method, url, waitDns: false }),
+          UUID.test(sid) ? store.getSession(site, sid) : null,
+        ])
+        const ids = [...r.ids]
         if (s && !usable(s, ua, ip)) { s = null; ids.push('api.session-mismatch') }
         if (!s) ids.push('api.no-session')
 
         // Bước 2: theo route (baseUrl + path, không query). shortcut: path có id (/items/123) đếm riêng từng id — gom theo req.route nếu cần
         const route = (req.baseUrl ?? '') + (req.path ?? url.split('?')[0])
         const lim = typeof apiRateLimit == 'function' ? apiRateLimit(req) : apiRateLimit
-        if (lim !== null) {
-          if (s && (await count(apiPerSession, `${site}\n${s.sessionId}\n${route}`)) > (lim?.session ?? 120)) ids.push('api.burst-session')
-          if (!ipOff && (await count(apiPerIp, `${site}\n${ip}\n${route}`)) > (lim?.ip ?? 600)) ids.push('api.burst-ip')
-        }
-
-        // mvp2/05: từ kết quả login đã báo → có hiệu lực từ request kế tiếp. multi-key-session nằm sẵn trong session.
-        reqCtx.set(req, { site, sid: s?.sessionId, ip: ipOff ? null : ip, route })
-        if (!ipOff && (await afIp.size(`${site}\n${ip}`)) >= AUTH.multiKeyIp) ids.push('auth.multi-key-ip')
         const key = authKey?.(req)
-        if (key != null && key !== '' && (await afKey.size(`${site}\n${keyHash(site, key)}`)) >= AUTH.keyTargeted) ids.push('auth.key-targeted')
-        const attempts = (await afRoute.get(`${site}\n${route}`))?.consumedPoints
-        if (attempts && isAttack(attempts, (await afRouteFail.get(`${site}\n${route}`))?.consumedPoints ?? 0)) ids.push('auth.route-attack')
+        const ipb = ipBucket(ip), rk = `${site}\n${route}`, points = (p) => p.then((x) => x?.consumedPoints ?? 0)
+        // Các bộ đếm độc lập → song song: Redis chậm 30 ms là 30 ms, không phải 6 × 30 ms (00 §6)
+        const [perSession, perIp, keysOfIp, ipsOfKey, attempts, fails] = await Promise.all([
+          lim !== null && s ? count(apiPerSession, `${site}\n${s.sessionId}\n${route}`) : 0,
+          lim !== null && !ipOff ? count(apiPerIp, `${site}\n${ipb}\n${route}`) : 0,
+          // mvp2/05: từ kết quả login đã báo → có hiệu lực từ request kế tiếp. multi-key-session nằm sẵn trong session.
+          ipOff ? 0 : afIp.size(`${site}\n${ipb}`),
+          key != null && key !== '' ? afKey.size(`${site}\n${keyHash(site, key)}`) : 0,
+          points(afRoute.get(rk)),
+          points(afRouteFail.get(rk)),
+        ])
+        if (perSession > (lim?.session ?? 120)) ids.push('api.burst-session')
+        if (perIp > (lim?.ip ?? 600)) ids.push('api.burst-ip')
+        reqCtx.set(req, { site, sid: s?.sessionId, ip: ipOff ? null : ipb, route, verified: !!r.verifiedBot })
+        if (keysOfIp >= AUTH.multiKeyIp) ids.push('auth.multi-key-ip')
+        if (ipsOfKey >= AUTH.keyTargeted) ids.push('auth.key-targeted')
+        if (attempts && isAttack(attempts, fails)) ids.push('auth.route-attack')
 
         // Bước 5 (03 §3): X-Bot-Clearance, không có thì cookie _bdk. Không đổi type / score (trọng số 0).
         const token = headers['x-bot-clearance'] ?? cookieOf(headers, '_bdk')
-        const cleared = !!secrets.length && !!token && clearanceOk(token, { site, ua, ip, session: s })
+        const cleared = !!secrets.length && !!token && (await clearanceOk(token, { site, ua, ip, session: s, countUse: !html }))
         if (secrets.length && token) ids.push(cleared ? 'challenge.passed' : 'challenge.invalid')
 
         // Bước 4: tín hiệu session + request, mỗi id một lần. Chỉ tính trong bộ nhớ, không ghi gì vào session.

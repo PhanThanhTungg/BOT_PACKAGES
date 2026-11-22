@@ -64,14 +64,24 @@ function chMismatch(ua, major, h) {
   return mobile != null && (mobile === '?1') !== /Mobile/.test(ua)
 }
 
-/** §2, chỉ cho UA loại browser. `beacon = false` (checkRequest): request trang / API hợp lệ có Sec-Fetch khác beacon. */
-export function headerSignals(ua, h, beacon = true) {
+const originOf = (u) => { try { return new URL(u).origin } catch {} }
+
+/**
+ * §2, chỉ cho UA loại browser. `beacon = false` (checkRequest): request trang / API hợp lệ có Sec-Fetch khác beacon.
+ * `origins`: origin site khai báo. Không phải beacon thì Origin / Referer http:// chỉ được tin khi nằm trong đây.
+ */
+export function headerSignals(ua, h, beacon = true, origins) {
   const out = []
   const add = (id, cond) => cond && out.push(id)
   const chrome = Number(ua.match(/Chrome\/(\d+)/)?.[1] ?? 0)
   const firefox = Number(ua.match(/Firefox\/(\d+)/)?.[1] ?? 0)
-  // Trình duyệt chỉ gửi Sec-Fetch-* / Client Hints qua HTTPS hoặc localhost → trang HTTP thì bỏ hai luật "thiếu"
-  const secure = !/^http:\/\/(?!(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$)/.test(h.origin ?? '')
+  // Trình duyệt chỉ gửi Sec-Fetch-* / Client Hints qua HTTPS hoặc localhost → trang HTTP thì bỏ hai luật "thiếu".
+  // GET cùng origin (fetch API, middleware) không có Origin → xét Referer. Không dùng req.secure: sai `trust proxy` sẽ tắt luật trên HTTPS.
+  // Beacon là POST — trình duyệt luôn gửi Origin — nên không xét Referer: beacon giả không né luật bằng `Referer: http://…`.
+  // Request API: Origin / Referer do client tự gửi → `Referer: http://x/` chỉ miễn luật khi là origin HTTP site khai báo.
+  // (Beacon lệch Origin đã bị bỏ Origin ở index.js trước khi tới đây.)
+  const src = h.origin ?? (beacon ? '' : originOf(h.referer)) ?? ''
+  const secure = !(/^http:\/\/(?!(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$)/.test(src) && (beacon || !!origins?.includes(src)))
   const hints = secure && !NO_HINTS.test(ua)
   const ch = h['sec-ch-ua']
   const dest = h['sec-fetch-dest'], mode = h['sec-fetch-mode']
@@ -120,23 +130,39 @@ export function serverSignals({ ranges, agentKeys } = {}) {
 
   // mvp2/01 §5: thuộc dải → verified, không DNS. Có dải mà không thuộc: bot có reverse DNS thử DNS (dải có thể chậm cập nhật),
   // không có thì failed. Chưa có dải: như MVP1 (DNS, hoặc unknown nếu bot không có reverse DNS).
-  async function verify(ip, bot) {
+  // waitDns = false (middleware, mvp2/00 §6 không gọi mạng trong đường nóng): chỉ dùng kết quả đã cache, chưa có thì
+  // 'unknown' và tra DNS chạy nền — request kế tiếp từ IP đó có kết quả.
+  // Tối đa DNS_WAIT lượt chờ DNS cùng lúc: bot UA Googlebot từ nhiều IP với PTR chậm không giữ hết worker của hàng đợi beacon.
+  // Vượt mức → như waitDns = false (verify.unknown, tra nền). ponytail: beacon vượt mức không được chấm lại khi DNS xong —
+  // bot tốt thật hiếm khi gửi dồn; chấm lại qua addSessionSignals nếu cần
+  const DNS_WAIT = 4
+  let waiting = 0
+  async function verify(ip, bot, waitDns) {
     const list = ranges?.(bot)
     if (list?.check(ip, ip.includes(':') ? 'ipv6' : 'ipv4')) return 'verified'
     if (!SUFFIXES[bot]) return list ? 'failed' : 'unknown'
-    return dns.fetch(ip + '\n' + bot)
+    const k = ip + '\n' + bot
+    if (waitDns && (dns.has(k) || waiting < DNS_WAIT)) {
+      waiting++
+      try { return await dns.fetch(k) } finally { waiting-- }
+    }
+    const v = dns.get(k)
+    if (v === undefined) dns.fetch(k).catch(() => {})
+    return v ?? 'unknown'
   }
 
-  return async ({ ip, ua, headers, beacon = true, verifyIp = true, method, url }) => {
+  return async ({ ip, ua, headers, beacon = true, verifyIp = true, method, url, waitDns = true, origins }) => {
     // mvp2/01 §6: chữ ký → dải IP → DNS. Agent trình duyệt dùng UA Chrome bình thường nên xét trước luật UA.
     const w = headers && agentKeys ? webBotAuth(headers, agentKeys, { method, url }) : null
     if (w === 'invalid') return { ids: ['ua.fake-good-bot'] }
     if (w) return { ids: [], verifiedBot: w }
     const u = uaInfo(ua)
     if (u.signal) return { ids: [u.signal] }
-    if (!u.bot) return { ids: headers ? headerSignals(ua, headers, beacon) : [] }
-    const r = verifyIp && ip ? await verify(ip, u.bot) : 'unknown'
+    if (!u.bot) return { ids: headers ? headerSignals(ua, headers, beacon, origins) : [] }
+    const r = verifyIp && ip ? await verify(ip, u.bot, waitDns) : 'unknown'
     if (r === 'verified') return { ids: [], verifiedBot: u.bot }
-    return { ids: [r === 'failed' ? 'ua.fake-good-bot' : 'verify.unknown'] }
+    if (r === 'failed') return { ids: ['ua.fake-good-bot'] }
+    // AI crawler (không có reverse DNS) chưa xác thực vẫn mang ua.ai-crawler để dashboard tách nhóm AI (04, mvp2/01 §5)
+    return { ids: SUFFIXES[u.bot] ? ['verify.unknown'] : ['ua.ai-crawler', 'verify.unknown'] }
   }
 }

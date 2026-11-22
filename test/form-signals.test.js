@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setImmediate as tick } from 'node:timers/promises'
-import { createBotServer, memoryStore } from '@tung/bot-server'
+import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
 import { formSignals } from '../packages/bot-server/src/client-signals.js'
 
 // mvp2/04 §3–5 — beacon `form` ở server
@@ -18,7 +18,10 @@ const human = { formType: 'contact', hp: false, fillMs: 9000, trusted: 40, fille
 test('formSignals: §4', () => {
   assert.deepEqual(formSignals(human), [])
   assert.deepEqual(formSignals({ ...human, hp: true }), ['form.honeypot'])
-  assert.deepEqual(formSignals({ ...human, fillMs: 300 }), ['form.fast-submit'])
+  // fast-submit chỉ đi kèm bằng chứng trực tiếp khác (§4): autofill / form điền sẵn rồi bấm gửi ngay → không tín hiệu
+  assert.deepEqual(formSignals({ ...human, fillMs: 300 }), [])
+  assert.deepEqual(formSignals({ ...human, fillMs: 300, trusted: 0 }), ['form.fast-submit', 'form.untrusted-fill'])
+  assert.deepEqual(formSignals({ ...human, fillMs: 300, hp: true }), ['form.honeypot', 'form.fast-submit'])
   assert.deepEqual(formSignals({ ...human, trusted: 0 }), ['form.untrusted-fill'])
   assert.deepEqual(formSignals({ ...human, fillMs: 300, trusted: 0, filled: 1 }), [], 'filled < 2 → không xét tốc độ / trusted')
   // Form đăng nhập chỉ xét honeypot
@@ -61,11 +64,12 @@ test('beacon form có ô bẫy → form.honeypot → bot; báo cáo theo formTyp
   assert.equal(s.counters.formBlocked, 1)
 })
 
-test('fast-submit là môi trường: một mình không thành bot; formType lạ gom về other', async () => {
+test('fast-submit một mình (autofill rồi gửi ngay) không ghi tín hiệu, session vẫn human; formType lạ gom về other', async () => {
   const { send } = make()
   await send('load', {})
-  const s = await send('form', { ...human, formType: 'x'.repeat(100), fillMs: 300 })
-  assert.equal(s.signals['form.fast-submit'], 1)
-  assert.notEqual(s.type, 'bot')
-  assert.equal(s.counters['form:other'], 1)
+  const s = await send('form', { ...human, fillMs: 300 })
+  assert.equal(s.signals['form.fast-submit'], undefined)
+  assert.equal(s.type, 'human')
+  const spam = await make().send('form', { ...human, formType: 'x'.repeat(100), hp: true })
+  assert.equal(spam.counters['form:other'], 1)
 })

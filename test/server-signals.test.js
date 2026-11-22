@@ -73,6 +73,32 @@ test('trang HTTP (không phải localhost): Chrome không gửi Sec-Fetch / Clie
   assert.deepEqual(headerSignals(UA.chrome, { ...h, origin: 'http://localhost:3000' }).sort(), ['header.no-client-hints', 'header.no-sec-fetch'])
   assert.deepEqual(headerSignals(UA.chrome, { ...h, origin: 'http://localhost.evil.com' }).length, 0)
   assert.deepEqual(headerSignals(UA.chrome, { ...h, origin: 'https://shop.example' }).sort(), ['header.no-client-hints', 'header.no-sec-fetch'])
+  // GET cùng origin không có Origin → xét Referer (fetch tới API từ trang HTTP) — chỉ khi origin HTTP đó được site khai báo
+  assert.deepEqual(headerSignals(UA.chrome, { ...h, referer: 'http://192.168.1.5:3000/login.html' }, false, ['http://192.168.1.5:3000']), [])
+  assert.deepEqual(headerSignals(UA.chrome, { ...h, referer: 'http://192.168.1.5:3000/login.html' }, false).sort(), ['header.no-client-hints', 'header.no-sec-fetch'])
+  assert.deepEqual(headerSignals(UA.chrome, { ...h, referer: 'https://shop.example/login' }, false).sort(), ['header.no-client-hints', 'header.no-sec-fetch'])
+})
+
+test('beacon: Referer http:// không miễn luật thiếu Sec-Fetch / Client Hints (trình duyệt luôn gửi Origin khi POST)', () => {
+  const h = { accept: '*/*', 'accept-encoding': 'gzip', 'accept-language': 'vi', referer: 'http://192.168.1.5:3000/' }
+  assert.deepEqual(headerSignals(UA.chrome, h).sort(), ['header.no-client-hints', 'header.no-sec-fetch'])
+})
+
+test('middleware: Chrome thật gọi API từ trang HTTP đã khai báo (không Origin, có Referer) → không bị gắn bot', async () => {
+  const bot = createBotServer({ store: memoryStore(), resolveSite: async () => ({ origins: ['http://192.168.1.10'] }), lists: false })
+  const req = { method: 'GET', url: '/api/search', path: '/search', baseUrl: '/api', ip: '14.161.0.1',
+    headers: { 'user-agent': UA.chrome, accept: '*/*', 'accept-language': 'vi', 'accept-encoding': 'gzip', referer: 'http://192.168.1.10/login.html' } }
+  await new Promise((r) => bot.middleware({ siteId: 'demo' })(req, {}, r))
+  assert.equal(req.bot.type, 'unknown')
+  assert.deepEqual(req.bot.reasons, ['api.no-session'])
+})
+
+test('middleware: python-requests UA Chrome thêm Referer http:// lạ + Accept-Language → vẫn bot', async () => {
+  const bot = createBotServer({ store: memoryStore(), resolveSite: async () => ({ origins: ['https://shop.example'] }), lists: false })
+  const req = { method: 'POST', url: '/api/login', path: '/login', baseUrl: '/api', ip: '14.161.0.1',
+    headers: { 'user-agent': UA.chrome, accept: '*/*', 'accept-language': 'en', 'accept-encoding': 'gzip', referer: 'http://x/' } }
+  await new Promise((r) => bot.middleware({ siteId: 'demo' })(req, {}, r))
+  assert.equal(req.bot.type, 'bot')
 })
 
 test('header mâu thuẫn: ch-mismatch, ch-on-non-chromium, sec-fetch-invalid, thiếu accept-encoding', () => {
@@ -156,11 +182,12 @@ test('checkRequest: luật UA + header, signals bên dùng cộng thêm', async 
   assert.deepEqual(r.reasons.sort(), ['header.no-accept-encoding', 'header.no-accept-language', 'header.no-client-hints', 'header.no-sec-fetch', 'x.custom'])
 })
 
-test('beacon giả: curl → ua.http-library; GPTBot chưa có dải IP → verify.unknown; Sec-Fetch navigate → sec-fetch-invalid', async () => {
+test('beacon giả: curl → ua.http-library; GPTBot chưa có dải IP → ua.ai-crawler + verify.unknown; Sec-Fetch navigate → sec-fetch-invalid', async () => {
   const bot = make()
   const cases = [
     [{ 'user-agent': 'curl/8.5.0' }, ['ua.http-library']],
-    [{ ...chromeHeaders, 'user-agent': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2; +https://openai.com/gptbot' }, ['verify.unknown']],
+    // 04 §Test case + mvp2/01 §5: dashboard tách nhóm AI theo ua.ai-crawler kể cả khi chưa xác thực được
+    [{ ...chromeHeaders, 'user-agent': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2; +https://openai.com/gptbot' }, ['ua.ai-crawler', 'verify.unknown']],
     [{ ...chromeHeaders, 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }, ['header.sec-fetch-invalid']],
   ]
   const sids = cases.map(() => randomUUID())
@@ -212,4 +239,33 @@ test('site khác bắn 30 beacon lệch Origin từ trình duyệt người th�
   await bot.collect({ body: beacon({ sessionId: sid }), headers: chromeHeaders, ip: '5.5.5.5' })
   await flush()
   assert.deepEqual(await reasons(bot, sid), [])
+})
+
+test('middleware không chờ DNS (00 §6): Googlebot lạ lần đầu verify.unknown, tra nền; lần sau dùng cache → ua.fake-good-bot', async (t) => {
+  let release
+  const calls = fakeDns(t, { ptr: () => new Promise((r) => { release = () => r(['x.example.com']) }), forward: () => [] })
+  const bot = make()
+  const mw = bot.middleware({ siteId: SITE })
+  const run = async () => {
+    const req = { headers: { 'user-agent': UA.googlebot }, ip: '5.6.7.9', method: 'POST', path: '/login', originalUrl: '/login' }
+    await mw(req, {}, () => {})
+    return req.bot.reasons
+  }
+  assert.ok((await run()).includes('verify.unknown')) // DNS còn treo mà middleware đã trả
+  assert.equal(calls.reverse, 1)
+  release()
+  await flush()
+  assert.ok((await run()).includes('ua.fake-good-bot'))
+  assert.equal(calls.reverse, 1)
+})
+
+test('DNS chậm: bot UA Googlebot gửi dồn không chặn worker — beacon người thật vẫn có nhãn < 500 ms', async (t) => {
+  t.mock.method(Resolver.prototype, 'reverse', () => new Promise((_, rej) => setTimeout(() => rej(dnsErr('ETIMEOUT')), 1000)))
+  let humanAt
+  const bot = make({ onSessionChange: (s) => { if (s.ua === UA.chrome) humanAt = performance.now() } })
+  for (let i = 0; i < 64; i++) await bot.collect({ body: beacon(), headers: { ...chromeHeaders, 'user-agent': UA.googlebot }, ip: `2001:db8::${i.toString(16)}` })
+  const t0 = performance.now()
+  await bot.collect({ body: beacon(), headers: chromeHeaders, ip: '8.8.4.4' })
+  await bot.close()
+  assert.ok(humanAt - t0 < 500, `${(humanAt - t0).toFixed(0)} ms`)
 })

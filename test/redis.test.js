@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setImmediate as tick } from 'node:timers/promises'
-import { createBotServer, memoryStore } from '@tung/bot-server'
+import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
 
 // mvp2/07 §1. Test với Redis thật chạy khi có REDIS_URL (vd. docker run -p 6390:6379 redis:7-alpine; REDIS_URL=redis://127.0.0.1:6390)
 const REDIS_URL = process.env.REDIS_URL
@@ -44,12 +44,24 @@ test('Redis treo: trapHit không treo, cờ đọc lỗi = không có cờ', asy
   assert.ok(Date.now() - t0 < 1000)
 })
 
+test('lời giải đã claim lúc Redis lỗi → Redis lên lại vẫn không claim được lần hai', async () => {
+  const { sharedState } = await import('../packages/bot-server/src/shared-state.js')
+  let up = false
+  const seen = new Set()
+  const redis = { set: async (k) => { if (!up) throw new Error('down'); if (seen.has(k)) return null; seen.add(k); return 'OK' } }
+  const used = sharedState({ redis, report: () => {} }).flags('ch', { max: 10, ttl: 60_000 })
+  assert.equal(await used.claim('salt'), true)
+  up = true
+  assert.equal(await used.claim('salt'), false)
+})
+
 test('Redis thật: hạn mức và cờ dùng chung giữa 2 instance; tắt Redis giữa chừng vẫn chạy', { skip: !REDIS_URL && 'cần REDIS_URL' }, async (t) => {
   const { default: Redis } = await import('ioredis')
   const redis = new Redis(REDIS_URL, { commandTimeout: 50, enableOfflineQueue: false, maxRetriesPerRequest: 0, lazyConnect: true })
   t.after(() => redis.disconnect())
   await redis.connect()
-  await redis.flushdb()
+  const old = await redis.keys('bd:*') // chỉ khoá của bot-server — không flushdb: REDIS_URL có thể là Redis dùng chung
+  if (old.length) await redis.del(old)
   const store = memoryStore()
   const a = make({ store, redis, rateLimitPerIp: 3 })
   const b = make({ store, redis, rateLimitPerIp: 3 })
@@ -103,4 +115,39 @@ test('Redis thật: hạn mức và cờ dùng chung giữa 2 instance; tắt Re
   await a.collect({ body: beacon(sid2), headers: { 'user-agent': UA }, ip: '10.0.0.1' })
   assert.ok(Date.now() - t0 < 1000)
   assert.equal((await waitSession(store, sid2))?.pageviews, 1)
+})
+
+// Lệnh trả lỗi sau 80 ms (quá 50 ms): wrapper đã đếm vào RAM, lỗi tới muộn không được đếm thêm lần nữa
+const late = () => new Promise((_, rej) => setTimeout(() => rej(new Error('Command timed out')), 80))
+class SlowRedis {
+  status = 'ready'
+  defineCommand(name) { this[name] = late }
+  multi() { const m = new Proxy({}, { get: (_, k) => (k === 'exec' ? late : () => m) }); return m }
+  set = late; get = late; del = late; eval = late
+}
+const fast = () => Promise.reject(new Error('ECONNREFUSED'))
+class DeadRedis {
+  status = 'ready'
+  defineCommand(name) { this[name] = fast }
+  multi() { const m = new Proxy({}, { get: (_, k) => (k === 'exec' ? fast : () => m) }); return m }
+  set = fast; get = fast; del = fast; eval = fast
+}
+
+test('Redis chậm: mỗi penalty đếm 1 lần trong RAM, không đếm đôi', async () => {
+  const { sharedState } = await import('../packages/bot-server/src/shared-state.js')
+  const pv = sharedState({ redis: new SlowRedis(), report: () => {} }).limiter('pv', 1, 60)
+  await pv.penalty('k')
+  await pv.penalty('k')
+  await new Promise((r) => setTimeout(r, 150))
+  assert.equal((await pv.get('k')).consumedPoints, 2)
+})
+
+test('Redis lỗi ngay: bộ đếm báo onError và ngắt (không bị insurance nuốt lỗi)', async () => {
+  const { sharedState } = await import('../packages/bot-server/src/shared-state.js')
+  const errors = []
+  const s = sharedState({ redis: new DeadRedis(), report: (e) => errors.push(e) })
+  const c = s.limiter('c', 1, 60)
+  for (let i = 0; i < 3; i++) await c.penalty('k')
+  assert.equal(errors.length, 1)
+  assert.equal((await c.get('k')).consumedPoints, 3)
 })

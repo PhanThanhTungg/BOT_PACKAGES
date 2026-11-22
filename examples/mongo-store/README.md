@@ -5,7 +5,7 @@ Bản tham chiếu của [mvp2/07 §2](../../requirements/mvp2/07-infra-scale.md
 ```js
 import { MongoClient } from 'mongodb'
 import Redis from 'ioredis'
-import { createBotServer } from '@tung/bot-server'
+import { createBotServer } from '@phanthanhtungg/bot-server'
 import { mongoStore, dailyStats } from './mongo-store/index.js'
 
 const db = (await new MongoClient(process.env.MONGO_URL).connect()).db('bot')

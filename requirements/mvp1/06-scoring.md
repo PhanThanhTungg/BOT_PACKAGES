@@ -20,7 +20,7 @@ Gộp mọi tín hiệu của một session (nhiều beacon, nhiều trang) thà
 2. `score = min(100, tổng trọng số sau khi gộp họ)`.
 3. `directScore` = như bước 2 nhưng chỉ tính tín hiệu nhóm **trực tiếp** ([§Nhóm tín hiệu](#nhóm-tín-hiệu)).
 4. Trọng số lấy từ bảng dưới; cho phép ghi đè bằng tuỳ chọn `weights` (không cần phát hành lại client).
-5. `behavior.no-interaction` chỉ được xét khi session đủ điều kiện ([02 §C5](02-client-signals.md#c5--tóm-tắt-hành-vi-beacon-leave)). `behavior.no-leave` phụ thuộc thời gian: xét lại ở mỗi beacon **và** ở `getVerdict()`, chỉ khi beacon `load` cuối đã cũ ≥ 60 giây — `getVerdict()` vì thế có thể nâng nhãn (qua `store.raiseType`) chứ không chỉ đọc.
+5. `behavior.no-interaction` chỉ được xét khi session đủ điều kiện ([02 §C5](02-client-signals.md#c5--tóm-tắt-hành-vi-beacon-leave)). `behavior.no-leave` phụ thuộc thời gian: xét lại ở mỗi beacon **và** ở `getVerdict()`, chỉ khi beacon `load` cuối đã cũ ≥ 60 giây — `getVerdict()` vì thế có thể nâng nhãn (qua `store.raiseType`) chứ không chỉ đọc. Bot đóng context thì không còn beacon nào, nên session không ai gọi `getVerdict()` (không đơn / form) sẽ không bao giờ được nâng: job xử lý session nghỉ của bên dùng ([../mvp2/06 §3](../mvp2/06-labels-and-data.md#3-nhật-ký-đặc-trưng-features)) phải gọi `getVerdict()` trước khi đọc `type` / ghi `features` (`express-demo`: `rescoreWith`).
 
 ## Nhóm tín hiệu
 

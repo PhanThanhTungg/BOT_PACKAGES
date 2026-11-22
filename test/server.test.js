@@ -228,3 +228,61 @@ test('load: 1000 beacon, p95 collect < 20 ms', async () => {
   times.sort((a, b) => a - b)
   assert.ok(times[949] < 20, `p95 = ${times[949]} ms`)
 })
+
+test('path dài hơn 2048 → vẫn nhận beacon (cắt path), không tính là beacon hỏng', async () => {
+  const spy = spyStore()
+  const bot = make({ store: spy.store })
+  await bot.collect({ body: beacon({ path: '/' + 'a'.repeat(3000) }), headers: { 'user-agent': 'UA', origin: ORIGIN }, ip: '9.9.9.9' })
+  await flush()
+  assert.equal(spy.calls, 1)
+})
+
+test('IPv6: hạn mức theo /64 — bot đổi địa chỉ trong cùng /64 vẫn bị giới hạn', async () => {
+  const bot = make({ rateLimitPerIp: 1 })
+  const h = { 'user-agent': 'UA', origin: ORIGIN }
+  await bot.collect({ body: beacon(), headers: h, ip: '2001:db8:1:2::1' })
+  await bot.collect({ body: beacon(), headers: h, ip: '2001:0db8:0001:0002:ffff::9' })
+  await bot.collect({ body: beacon(), headers: h, ip: '2001:db8:1:3::1' }) // /64 khác
+  await flush()
+  assert.equal(bot.stats.dropped, 1)
+})
+
+test('Origin: null (sendBeacon no-cors trên trang Referrer-Policy: no-referrer) → không server.origin-mismatch, không ghi cờ ip-flood', async () => {
+  const spy = spyStore()
+  const bot = make({ store: spy.store, rateLimitPerIp: 1 })
+  const send = () => bot.collect({ body: beacon(), headers: { 'user-agent': 'UA', origin: 'null', host: 'shop.example' }, ip: '9.9.9.9' })
+  await send()
+  await send()
+  await flush()
+  assert.equal(spy.last.signals['server.origin-mismatch'], undefined)
+  await bot.collect({ body: beacon(), headers: { 'user-agent': 'UA', origin: ORIGIN }, ip: '9.9.9.10' })
+  await flush()
+  assert.equal(spy.last.signals['rate.ip-flood'], undefined) // site khác cũng tạo được Origin: null → không tin để ghi cờ
+})
+
+test('UA dài bị cắt 1024 ký tự ở mọi chỗ: session lưu UA cắt, getVerdict với UA gốc vẫn khớp', async () => {
+  const store = memoryStore()
+  const bot = make({ store })
+  const ua = 'Mozilla/5.0 ' + 'x'.repeat(10_000)
+  await bot.collect({ body: beacon(), headers: { 'user-agent': ua }, ip: '1.2.3.4' })
+  await flush()
+  assert.equal((await store.getSession('demo', SID)).ua.length, 1024)
+  assert.ok(await bot.getVerdict({ siteId: 'demo', sessionId: SID, ua }))
+})
+
+test('IP chuẩn hoá: bỏ port, chữ thường', async () => {
+  const store = memoryStore()
+  const bot = make({ store })
+  await bot.collect({ body: beacon(), headers: { 'user-agent': 'UA' }, ip: '1.2.3.4:5678' })
+  await bot.collect({ body: beacon({ sessionId: VID }), headers: { 'user-agent': 'UA' }, ip: '2001:DB8::1' })
+  await flush()
+  assert.equal((await store.getSession('demo', SID)).ip, '1.2.3.4')
+  assert.equal((await store.getSession('demo', VID)).ip, '2001:db8::1')
+})
+
+test('trapHit: siteId dài > 128 → không gọi resolveSite', async () => {
+  let calls = 0
+  const bot = make({ resolveSite: async () => (calls++, null) })
+  await bot.trapHit({ siteId: 'x'.repeat(129), ip: '1.2.3.4', ua: 'UA', token: 's' })
+  assert.equal(calls, 0)
+})

@@ -12,7 +12,8 @@ const add = (into, from = {}) => {
  */
 export function memoryStore({ max = 100_000, ttl = DAY } = {}) {
   const sessions = new LRUCache({ max, ttl })
-  const latest = new LRUCache({ max, ttl }) // siteId+visitorId → session mới nhất
+  // siteId+visitorId → khoá session mới nhất (không giữ object: session bị đẩy khỏi `sessions` phải được giải phóng)
+  const latest = new LRUCache({ max, ttl })
 
   return {
     async getSession(siteId, sessionId) {
@@ -47,8 +48,8 @@ export function memoryStore({ max = 100_000, ttl = DAY } = {}) {
 
       if (s.visitorId) {
         const vk = key(s.siteId, s.visitorId)
-        const cur = latest.get(vk)
-        if (!cur || s.lastSeen >= cur.lastSeen) latest.set(vk, s)
+        const cur = sessions.get(latest.get(vk) ?? '')
+        if (!cur || s.lastSeen >= cur.lastSeen) latest.set(vk, k)
       }
       return structuredClone(s)
     },
@@ -65,7 +66,7 @@ export function memoryStore({ max = 100_000, ttl = DAY } = {}) {
     },
 
     async findLatestByVisitor(siteId, visitorId, sinceMs) {
-      const s = latest.get(key(siteId, visitorId))
+      const s = sessions.get(latest.get(key(siteId, visitorId)) ?? '')
       return s && s.lastSeen >= sinceMs ? structuredClone(s) : null
     },
   }

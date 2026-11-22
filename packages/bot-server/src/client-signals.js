@@ -92,8 +92,10 @@ export function formSignals(s) {
   if (s.hp === true) out.push('form.honeypot')
   if (s.formType === 'login') return out
   const filled = count(s.filled)
-  if (filled >= 2 && typeof s.fillMs == 'number' && s.fillMs >= 0 && s.fillMs < 1500) out.push('form.fast-submit')
-  if (filled >= 2 && s.trusted === 0) out.push('form.untrusted-fill')
+  const untrusted = filled >= 2 && s.trusted === 0
+  // §4: fast-submit chỉ góp khi đã có bằng chứng trực tiếp khác — Chrome autofill / 1Password rồi bấm gửi dễ < 1,5 s
+  if ((s.hp === true || untrusted) && filled >= 2 && typeof s.fillMs == 'number' && s.fillMs >= 0 && s.fillMs < 1500) out.push('form.fast-submit')
+  if (untrusted) out.push('form.untrusted-fill')
   return out
 }
 
@@ -104,6 +106,9 @@ export function sessionSignals(session, now) {
   if ((c.longViews ?? 0) >= 3 && !c.interactions) out.push('behavior.no-interaction')
   // 60 giây: Ctrl+click chép sessionStorage sang tab mới → vài `load` cùng sessionId, chưa có `leave` ngay
   if (session.pageviews >= 3 && !session.leaves && now - session.lastSeen >= 60_000) out.push('behavior.no-leave')
-  if ((session.asns?.length ?? 0) >= 3) out.push('ip.asn-hopping') // mvp2/01 §3: Wi-Fi ↔ 4G chỉ 2 ASN
+  // mvp2/01 §3: Wi-Fi ↔ 4G chỉ 2 ASN. Chỉ xét khi session còn trẻ (≤ 30 phút): proxy xoay theo request đủ 3 ASN trong vài
+  // giây, còn tab mở nhiều giờ / nhiều ngày đi nhà → văn phòng → quán thì không. Tín hiệu đã gắn thì giữ (lọc ở dưới).
+  // ponytail: không lưu thời điểm từng ASN; bot giữ session > 30 phút rồi mới xoay thì lọt
+  if ((session.asns?.length ?? 0) >= 3 && session.lastSeen - session.firstSeen <= 30 * 60_000) out.push('ip.asn-hopping')
   return out.filter((id) => !session.signals?.[id])
 }

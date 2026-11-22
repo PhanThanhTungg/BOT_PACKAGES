@@ -134,15 +134,29 @@ test('đổi nhãn gọi onSessionChange đúng một lần; không đổi thì 
   assert.deepEqual(changes, [['declared-bot', null], ['bot', 'declared-bot']])
 })
 
-test('nhãn không hạ: session bot nhận beacon sạch vẫn là bot', async () => {
-  const { changes, send, verdict } = setup()
-  await send({ 'user-agent': 'curl/8.0' })
-  await send(BROWSER)
-  assert.equal((await verdict()).type, 'bot')
-  assert.equal(changes.length, 1)
+test('nhãn không hạ: session đã bot, lần chấm sau ra human (trọng số đổi) vẫn là bot', async () => {
+  const store = memoryStore()
+  const a = setup({ store })
+  await a.send({ 'user-agent': 'curl/8.0' })
+  assert.equal((await a.verdict()).type, 'bot')
+  // Cùng store, cùng UA (mergeSession nhận), nhưng server mới hạ trọng số về 0 → điểm tính lại là human
+  const b = setup({ store, weights: { 'ua.http-library': 0 } })
+  await b.send({ 'user-agent': 'curl/8.0' })
+  assert.equal((await store.getSession('demo', SID)).pageviews, 2)
+  assert.equal((await b.verdict()).type, 'bot')
+  assert.deepEqual(b.changes, [])
 })
 
 test('checkRequest dùng cùng luật chấm', async () => {
   const r = await setup().bot.checkRequest({ siteId: 'demo', ip: '1.2.3.4', ua: 'curl/8.0' })
   assert.deepEqual([r.type, r.score], ['bot', 100])
+})
+
+test('Origin https:// trùng Host được chấp nhận dù origins không liệt kê; http:// trùng Host thì không', async () => {
+  const { bot, send } = setup()
+  await send({ ...BROWSER, host: 'shop.example', origin: 'https://shop.example' })
+  assert.ok(!(await bot.getVerdict({ siteId: 'demo', sessionId: SID })).reasons.includes('server.origin-mismatch'))
+  const b = setup()
+  await b.send({ ...BROWSER, host: 'shop.example', origin: 'http://shop.example' })
+  assert.ok((await b.verdict()).reasons.includes('server.origin-mismatch'))
 })

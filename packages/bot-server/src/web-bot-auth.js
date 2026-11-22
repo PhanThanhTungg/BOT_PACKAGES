@@ -5,8 +5,10 @@ import { verify } from 'node:crypto'
 const SKEW = 300 // giây lệch đồng hồ cho created / expires
 const KEY = '[a-z*][a-z0-9_.*-]*'
 const PARAM = `;${KEY}(?:=(?:"[^"\\\\]*"|[^;,\\s]*))?`
-const INPUT = new RegExp(`(${KEY})=(\\(([^)]*)\\)((?:${PARAM})*))`, 'g')
-const SIG = new RegExp(`(${KEY})=:([A-Za-z0-9+/=]*):`, 'g')
+// Neo vào đầu member (đầu chuỗi / sau dấu phẩy): không neo thì matchAll thử lại KEY ở mọi vị trí → O(n²) trên header của attacker
+const INPUT = new RegExp(`(?:^|,)\\s*(${KEY})=(\\(([^),]*)\\)((?:${PARAM})*))`, 'g')
+const SIG = new RegExp(`(?:^|,)\\s*(${KEY})=:([A-Za-z0-9+/=]*):`, 'g')
+const MAX_LEN = 2048 // vài chữ ký Ed25519 ~ 300 ký tự mỗi cái; dài hơn → coi như không ký
 const DICT = new RegExp(`(?:^|,)\\s*(${KEY})="([^"\\\\]*)"\\s*(?=,|$)`, 'g')
 const str = (v) => (Array.isArray(v) ? v.join(', ') : typeof v == 'string' ? v : undefined)
 const params = (s) => Object.fromEntries([...s.matchAll(/;([a-z*][a-z0-9_.*-]*)(?:=(?:"([^"]*)"|([^;]*)))?/g)].map((m) => [m[1], m[2] ?? m[3] ?? true]))
@@ -26,6 +28,7 @@ function agentDict(v) {
 export function webBotAuth(headers, agentKeys, req = {}, now = Date.now() / 1000) {
   const input = str(headers['signature-input']), sigHeader = str(headers.signature), agentHeader = str(headers['signature-agent'])
   if (!input || !sigHeader || !agentHeader) return null
+  if (input.length > MAX_LEN || sigHeader.length > MAX_LEN || agentHeader.length > MAX_LEN) return null
   const dict = agentDict(agentHeader)
   const sigs = Object.fromEntries([...sigHeader.matchAll(SIG)].map((m) => [m[1], m[2]]))
   const host = str(headers.host)?.toLowerCase()

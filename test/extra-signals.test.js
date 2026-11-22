@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setImmediate as tick } from 'node:timers/promises'
-import { createBotServer, memoryStore } from '@tung/bot-server'
+import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
 import { score } from '../packages/bot-server/src/scoring.js'
 
 // mvp2/08 §2 "Tín hiệu của bên dùng" — extraSignals + addSignals() + checkRequest({ signals })

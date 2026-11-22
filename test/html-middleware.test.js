@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setImmediate as tick } from 'node:timers/promises'
-import { createBotServer, memoryStore } from '@tung/bot-server'
+import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
 
 // mvp2/00 §4 "middleware() trên route HTML" — T2.19 + T2.23
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
@@ -122,4 +122,17 @@ test('giữ Set-Cookie đã có của response', async () => {
   await mw({ headers: WGET, ip: '14.0.0.1', method: 'GET', path: '/', originalUrl: '/' }, res, () => {})
   assert.equal(h['set-cookie'].length, 2)
   assert.equal(h['set-cookie'][0], 'sid=1; Path=/')
+})
+
+test('Googlebot đã xác thực crawl 25 trang → không onNoScriptTraffic, không html.no-beacon', async (t) => {
+  const { Resolver } = await import('node:dns/promises')
+  t.mock.method(Resolver.prototype, 'reverse', async () => ['crawl-66-249-66-1.googlebot.com'])
+  t.mock.method(Resolver.prototype, 'resolve4', async () => ['66.249.66.1'])
+  const { bot, run, hits } = make()
+  const mw = bot.middleware({ siteId: 'demo', html: true })
+  const GBOT = { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', accept: 'text/html' }
+  let last
+  for (let i = 0; i < 25; i++) { last = await run(mw, { headers: GBOT, ip: '66.249.66.1' }); await flush() }
+  assert.equal(hits.length, 0)
+  assert.ok(!last.bot.reasons.includes('html.no-beacon'))
 })

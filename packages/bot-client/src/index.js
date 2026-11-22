@@ -4,9 +4,10 @@ import { trapHtml } from './trap.js'
 import { solveChallenge } from './challenge.js'
 import { formTraps } from './form.js'
 
-const V = '0.1.0'
+const V = '0.1.1'
 
-const uuid = () => crypto.randomUUID()
+// randomUUID chỉ có trên HTTPS (secure context) và Safari ≥ 15.4 / Chrome ≥ 92 → tự ghép v4 từ getRandomValues
+const uuid = () => crypto.randomUUID?.() ?? '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16))
 // Storage bị chặn (Safari riêng tư…) → ID tạm trong trang
 const id = (store, k) => { try { return (self[store]['_bd_' + k] ||= uuid()) } catch { return uuid() } }
 
@@ -27,11 +28,17 @@ export function init(opts = {}) {
     bot.headers = () => ({ 'X-Bot-Session': bot.sessionId, ...(clearance && { 'X-Bot-Clearance': clearance }) })
     // mvp2/03 §2: Promise<boolean>; token giữ trong bộ nhớ, headers() gắn kèm (server cũng đặt cookie _bdk)
     bot.challenge = async () => { const t = await solveChallenge(opts.challengePath, opts.siteId, bot.sessionId); if (t) clearance = t; return !!t }
-    if (opts.cookie && ok) document.cookie = `_bds=${bot.sessionId}; Path=/; SameSite=Lax; Secure`
+    // Cookie chung mọi tab, sessionId theo tab → ghi lại khi tab được focus và ngay trước submit (form POST mang đúng session của tab gửi)
+    if (opts.cookie && ok) {
+      const ck = () => { document.cookie = `_bds=${bot.sessionId}; Path=/; SameSite=Lax; Secure` }
+      ck()
+      addEventListener('focus', ck)
+      document.addEventListener('submit', ck, true)
+    }
     const b = behavior()
     const env = cheap()
     // Page view hiện tại. Chưa có pageviewId = trang chưa từng hiện (prerender / tab nền) → không beacon nào
-    let pageviewId, path, loaded, left
+    let pageviewId, path, loaded, left, ready
 
     const send = (type, signals) => {
       const body = JSON.stringify({
@@ -52,8 +59,9 @@ export function init(opts = {}) {
       else { loaded = true; send('load-leave', { ...env, ...b.snapshot() }) }
     }
     const begin = () => { pageviewId = uuid(); path = location.pathname; loaded = left = false; b.reset() }
-    // 01 §3 bfcache / SPA: page view mới chỉ gửi tín hiệu rẻ, không chạy lại phần nặng
-    const next = () => { leave(); begin(); load(env) }
+    // 01 §3 bfcache / SPA: page view mới không chạy lại phần nặng. Phần nặng chưa xong → load của page view mới chờ nó
+    // (đổi route ngay sau khi tải trang không làm mất tín hiệu nặng)
+    const next = () => { leave(); begin(); if (ready) load(env) }
     const nav = () => { try { if (pageviewId && location.pathname !== path) next() } catch {} }
 
     const first = () => {
@@ -61,8 +69,8 @@ export function init(opts = {}) {
       begin()
       ;(self.requestIdleCallback || setTimeout)(async () => {
         if (opts.trapPath) try { doc.body.insertAdjacentHTML('beforeend', trapHtml(`${opts.trapPath}/${encodeURIComponent(opts.siteId)}/${bot.sessionId}`)) } catch {}
-        // Gộp vào env: SPA đổi route trước lúc rảnh thì các beacon load sau vẫn mang kết quả nặng
         try { Object.assign(env, await heavy()) } catch {}
+        ready = true
         load(env)
       })
     }

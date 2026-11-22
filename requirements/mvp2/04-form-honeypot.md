@@ -49,7 +49,7 @@ Listener `submit` (capture) trên `document`:
 | id | Điều kiện | Trọng số |
 |---|---|---|
 | `form.honeypot` | `hp = true` | 100 |
-| `form.fast-submit` | `fillMs < 1500` và `filled ≥ 2` | 40, **môi trường** |
+| `form.fast-submit` | `fillMs < 1500` và `filled ≥ 2`, **chỉ khi cùng beacon đã có `form.honeypot` hoặc `form.untrusted-fill`** | 40, **môi trường** |
 | `form.untrusted-fill` | `filled ≥ 2` và `trusted = 0` | 50 |
 
 - **Form đăng nhập (`formType = login`) chỉ áp `form.honeypot`.** Trình quản lý mật khẩu điền và gửi ngay, có khi còn ẩn giá trị cho tới khi người dùng thao tác, nên hai luật còn lại dễ gắn nhầm.
@@ -71,7 +71,8 @@ Package không có dashboard. Bên dùng đọc `signals` của session qua `onS
 | Screen reader | Không đọc ô bẫy |
 | Puppeteer điền mọi `input` rồi submit | `form.honeypot` → `bot` |
 | Bot gán `input.value = ...` rồi bấm submit | `form.untrusted-fill` |
-| Bot điền 3 ô và gửi trong 300 ms | `form.fast-submit` |
+| Bot gán `value` 3 ô và gửi trong 300 ms | `form.untrusted-fill` + `form.fast-submit` |
+| Autofill / form điền sẵn, bấm gửi sau 300 ms | Không tín hiệu (`fast-submit` không đứng một mình) |
 | `mode = block`, ô bẫy có giá trị | Form không được gửi; beacon `form` vẫn gửi |
 | Trang không có form nào | Script không lỗi |
 | Form trên `express-demo` | Backend demo nhận field `bd_*` và bỏ qua; bot vẫn bị bắt như trên |
