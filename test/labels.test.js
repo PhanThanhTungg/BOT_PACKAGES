@@ -25,7 +25,7 @@ test('session dính bẫy → honeypot; visitorId QA → internal-human; còn l�
   const rows = []
   const job = featuresJob({ sessions, write: async (r) => { rows.push(r) }, keep: autoLabel({ labels, qa }), random: () => 0.99 })
 
-  const beacon = (sid, vid, type, signals = {}) => bot.collect({ body: JSON.stringify({ v: '0.1.0', siteId: 'demo', type, visitorId: vid, sessionId: sid, pageviewId: randomUUID(), signals }), headers: HDR, ip: '203.0.113.8' })
+  const beacon = (sid, vid, type, signals = {}) => bot.collect({ body: JSON.stringify({ v: '1.0.0', siteId: 'demo', type, visitorId: vid, sessionId: sid, pageviewId: randomUUID(), signals }), headers: HDR, ip: '203.0.113.8' })
   const [trap, form, human, other] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
   const qaVid = randomUUID()
   await qa.add(qaVid)

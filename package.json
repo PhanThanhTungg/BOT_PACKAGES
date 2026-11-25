@@ -13,9 +13,9 @@
     "build": "npm run build -w @phanthanhtungg/bot-client",
     "test": "node --test",
     "demo": "npm run build && npm start -w express-demo",
-    "publish:client": "f(){ npm test && npm version ${1:-patch} -w @phanthanhtungg/bot-client --no-git-tag-version && npm publish -w @phanthanhtungg/bot-client; }; f",
-    "publish:server": "f(){ npm test && npm version ${1:-patch} -w @phanthanhtungg/bot-server --no-git-tag-version && npm publish -w @phanthanhtungg/bot-server; }; f",
-    "publish:all": "f(){ npm test && npm version ${1:-patch} -w @phanthanhtungg/bot-client -w @phanthanhtungg/bot-server --no-git-tag-version && npm publish -w @phanthanhtungg/bot-client && npm publish -w @phanthanhtungg/bot-server; }; f"
+    "publish:client": "f(){ npm version ${1:-patch} -w @phanthanhtungg/bot-client --no-git-tag-version && npm test && npm publish -w @phanthanhtungg/bot-client; }; f",
+    "publish:server": "f(){ npm version ${1:-patch} -w @phanthanhtungg/bot-server --no-git-tag-version && npm test && npm publish -w @phanthanhtungg/bot-server; }; f",
+    "publish:all": "f(){ npm version ${1:-patch} -w @phanthanhtungg/bot-client -w @phanthanhtungg/bot-server --no-git-tag-version && npm test && npm publish -w @phanthanhtungg/bot-client && npm publish -w @phanthanhtungg/bot-server; }; f"
   },
   "devDependencies": {
     "ioredis": "^5.11.1"

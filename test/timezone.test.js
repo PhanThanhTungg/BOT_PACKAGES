@@ -68,7 +68,7 @@ async function make() {
   let n = 0
   return async (ip, signals, ua = WIN) => {
     const sid = SID.slice(0, -2) + String(n++).padStart(2, '0')
-    const body = JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: SID, sessionId: sid, pageviewId: sid, signals })
+    const body = JSON.stringify({ v: '1.0.0', siteId: 'demo', type: 'load', visitorId: SID, sessionId: sid, pageviewId: sid, signals })
     await bot.collect({ body, headers: { 'user-agent': ua }, ip })
     await flush()
     return Object.keys((await store.getSession('demo', sid)).signals).filter((id) => /^(ip|client\.tz)/.test(id))

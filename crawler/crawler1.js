@@ -3,7 +3,7 @@ import puppeteer from 'puppeteer';
 
 try { process.loadEnvFile(new URL('.env', import.meta.url)); } catch {}
 
-const ORIGIN = 'https://store-himi-2.myshopify.com';
+const ORIGIN = 'https://tung-store-main-plus.myshopify.com';
 const browser = await puppeteer.launch({ headless: process.env.HEADLESS === 'true' });
 const page = await browser.newPage();
 

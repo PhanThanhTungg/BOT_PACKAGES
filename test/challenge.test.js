@@ -28,7 +28,7 @@ function make(o = {}) {
   // age: lùi firstSeen (giờ server) của session — như session đã mở từ `age` ms trước
   const session = async ({ ua = CHROME, signals = {}, ip = '14.0.0.1', age = 0 } = {}) => {
     const sid = randomUUID()
-    const body = JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: sid, sessionId: sid, pageviewId: sid, signals })
+    const body = JSON.stringify({ v: '1.0.0', siteId: 'demo', type: 'load', visitorId: sid, sessionId: sid, pageviewId: sid, signals })
     await bot.collect({ body, headers: { ...BROWSER, 'user-agent': ua }, ip })
     await flush()
     if (age) {

@@ -32,7 +32,7 @@ function make(o = {}) {
   }
   const beacon = async (headers, ip = '14.0.0.1') => {
     const sid = randomUUID()
-    await bot.collect({ body: JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: sid, sessionId: sid, pageviewId: sid, signals: {} }), headers: { ...headers, 'sec-fetch-mode': 'cors' }, ip })
+    await bot.collect({ body: JSON.stringify({ v: '1.0.0', siteId: 'demo', type: 'load', visitorId: sid, sessionId: sid, pageviewId: sid, signals: {} }), headers: { ...headers, 'sec-fetch-mode': 'cors' }, ip })
     await flush()
     return sid
   }

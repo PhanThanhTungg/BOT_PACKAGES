@@ -37,7 +37,7 @@ function make() {
   const bot = createBotServer({ store, lists: false, resolveSite: async () => ({ origins: [] }) })
   const sid = randomUUID()
   const send = async (type, signals) => {
-    await bot.collect({ body: JSON.stringify({ v: '0.1.0', siteId: 'demo', type, visitorId: sid, sessionId: sid, pageviewId: sid, signals }), headers: BROWSER, ip: '14.0.0.1' })
+    await bot.collect({ body: JSON.stringify({ v: '1.0.0', siteId: 'demo', type, visitorId: sid, sessionId: sid, pageviewId: sid, signals }), headers: BROWSER, ip: '14.0.0.1' })
     await flush()
     return store.getSession('demo', sid)
   }

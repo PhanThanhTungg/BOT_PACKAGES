@@ -30,7 +30,7 @@ async function fakeBeacon() {
   for (const type of ['load', 'leave']) {
     await fetch(`${BASE}/bd/e`, {
       method: 'POST', headers: { 'user-agent': CHROME_UA, 'content-type': 'text/plain' },
-      body: JSON.stringify({ v: '0.1.0', siteId: SITE, type, visitorId: sid, sessionId: sid, pageviewId: randomUUID(), path: '/', signals: type === 'load' ? { ua: CHROME_UA } : { trusted: {}, untrusted: {}, visibleMs: 3000 } }),
+      body: JSON.stringify({ v: '1.0.0', siteId: SITE, type, visitorId: sid, sessionId: sid, pageviewId: randomUUID(), path: '/', signals: type === 'load' ? { ua: CHROME_UA } : { trusted: {}, untrusted: {}, visibleMs: 3000 } }),
     })
   }
   await label(sid, 'fake-beacon')

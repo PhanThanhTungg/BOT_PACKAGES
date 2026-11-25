@@ -1,6 +1,6 @@
 {
   "name": "@phanthanhtungg/bot-client",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "UNLICENSED",
   "type": "module",
   "files": [
@@ -15,7 +15,8 @@
   },
   "scripts": {
     "build": "node build.js",
-    "prepublishOnly": "node build.js"
+    "prepublishOnly": "node build.js",
+    "version": "node -e \"const fs=require('fs'),f='src/index.js';fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace(/const V = '[^']*'/,'const V = \\''+process.env.npm_package_version+'\\''))\""
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

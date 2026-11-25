@@ -34,7 +34,7 @@ describe('mongo-store', { skip: !MONGO_URL && 'không có MONGO_URL' }, () => {
     return { a: make(), b: make(), changes, statsName }
   }
   const send = (bot, sid, signals = {}, { ua = UA, type = 'load' } = {}) =>
-    bot.collect({ body: JSON.stringify({ v: '0.1.0', siteId: 'demo', type, visitorId: sid, sessionId: sid, pageviewId: randomUUID(), signals }), headers: { ...HDR, 'user-agent': ua }, ip: '203.0.113.' + Math.floor(Math.random() * 200 + 1) })
+    bot.collect({ body: JSON.stringify({ v: '1.0.0', siteId: 'demo', type, visitorId: sid, sessionId: sid, pageviewId: randomUUID(), signals }), headers: { ...HDR, 'user-agent': ua }, ip: '203.0.113.' + Math.floor(Math.random() * 200 + 1) })
   const settle = async (...nodes) => { for (const n of nodes) { await n.bot.close(); await n.store.close() } }
   const day = (s) => new Date(s.firstSeen).toISOString().slice(0, 10)
 

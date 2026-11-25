@@ -30,7 +30,7 @@ test('collect: headerSig + giá trị client + v lấy từ beacon load đầu t
   const sid = randomUUID(), vid = randomUUID()
   const headers = Object.fromEntries(Array.from({ length: RAW.length / 2 }, (_, i) => [RAW[2 * i].toLowerCase(), RAW[2 * i + 1]]))
   const send = (type, signals, raw = RAW) => bot.collect({
-    body: JSON.stringify({ v: '0.1.0', siteId: 'demo', type, visitorId: vid, sessionId: sid, pageviewId: randomUUID(), path: '/secret-path', referrerHost: 'ref.example', signals }),
+    body: JSON.stringify({ v: '1.0.0', siteId: 'demo', type, visitorId: vid, sessionId: sid, pageviewId: randomUUID(), path: '/secret-path', referrerHost: 'ref.example', signals }),
     headers, rawHeaders: raw, ip: '203.0.113.9',
   })
   await send('load', { webdriver: false, ow: 1280, oh: 800, iw: 1280, ih: 700, langs: ['vi', 'en'], hc: 8, tz: 'Asia/Ho_Chi_Minh', tzo: -420, renderer: 'ANGLE (free text)', ua: UA, worker: { hc: 8 } })
@@ -47,7 +47,7 @@ test('collect: headerSig + giá trị client + v lấy từ beacon load đầu t
   const f = toFeatures(s)
   assert.equal(f.siteId, 'demo')
   assert.equal(f.sessionId, sid)
-  assert.equal(f.scriptVersion, '0.1.0')
+  assert.equal(f.scriptVersion, '1.0.0')
   assert.deepEqual(f.ua, { browser: 'chrome', major: 124, os: 'windows', mobile: false, inApp: false })
   assert.equal(f.behavior.pageviews, 2)
   assert.equal(f.behavior.interactions, 2)

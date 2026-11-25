@@ -98,7 +98,7 @@ test('beacon: GPTBot trong dải → good-bot; GPTBot từ VPS → bot', async (
   const bot = createBotServer({ store, resolveSite: async () => ({ origins: [] }), lists: { tor: 'https://example.invalid/tor' } })
   await bot.ready
   const send = async (sid, ip) => {
-    const body = JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: sid, sessionId: sid, pageviewId: sid })
+    const body = JSON.stringify({ v: '1.0.0', siteId: 'demo', type: 'load', visitorId: sid, sessionId: sid, pageviewId: sid })
     await bot.collect({ body, headers: { 'user-agent': GPTBOT }, ip })
     for (let i = 0; i < 20; i++) await tick()
     return store.getSession('demo', sid)

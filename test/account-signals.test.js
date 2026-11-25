@@ -22,7 +22,7 @@ function make(o = {}) {
   })
   const session = async (ip = '14.0.0.1') => {
     const sid = randomUUID()
-    const b = (type, signals) => JSON.stringify({ v: '0.1.0', siteId: 'demo', type, visitorId: sid, sessionId: sid, pageviewId: sid, signals })
+    const b = (type, signals) => JSON.stringify({ v: '1.0.0', siteId: 'demo', type, visitorId: sid, sessionId: sid, pageviewId: sid, signals })
     await bot.collect({ body: b('load', {}), headers: BROWSER, ip })
     await bot.collect({ body: b('leave', { moves: 30, keys: 5, clicks: 2, scrolls: 3, trustedEvents: 40, untrustedEvents: 0 }), headers: BROWSER, ip })
     // Redis treo: mỗi lệnh chờ hết 50 ms → chờ tới khi beacon leave được ghi

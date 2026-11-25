@@ -7,7 +7,7 @@ import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
 // mvp2/07 §1. Test với Redis thật chạy khi có REDIS_URL (vd. docker run -p 6390:6379 redis:7-alpine; REDIS_URL=redis://127.0.0.1:6390)
 const REDIS_URL = process.env.REDIS_URL
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
-const beacon = (sid) => JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: sid, sessionId: sid, pageviewId: randomUUID() })
+const beacon = (sid) => JSON.stringify({ v: '1.0.0', siteId: 'demo', type: 'load', visitorId: sid, sessionId: sid, pageviewId: randomUUID() })
 const flush = async () => { for (let i = 0; i < 20; i++) await tick() }
 // Beacon đi qua Redis thật (vài round-trip) → chờ tới khi session được ghi, tối đa 2 giây
 const waitSession = async (store, sid) => {

@@ -5,7 +5,7 @@ import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
 
 // mvp2/07 §4 — bot.close(): ngừng nhận beacon, xử lý hết hàng đợi trong RAM rồi mới resolve
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
-const beacon = (sid) => JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: sid, sessionId: sid, pageviewId: randomUUID() })
+const beacon = (sid) => JSON.stringify({ v: '1.0.0', siteId: 'demo', type: 'load', visitorId: sid, sessionId: sid, pageviewId: randomUUID() })
 
 test('close() chờ hàng đợi xử lý xong; beacon sau close bị bỏ', async () => {
   const mem = memoryStore()

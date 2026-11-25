@@ -10,7 +10,7 @@ import { score } from '../packages/bot-server/src/scoring.js'
 
 const SID = '11111111-1111-4111-8111-111111111111'
 const VID = '33333333-3333-4333-8333-333333333333'
-const beacon = () => JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: VID, sessionId: SID, pageviewId: SID })
+const beacon = () => JSON.stringify({ v: '1.0.0', siteId: 'demo', type: 'load', visitorId: VID, sessionId: SID, pageviewId: SID })
 const flush = async () => { for (let i = 0; i < 20; i++) await tick() }
 const v = (ids) => score({ signals: Object.fromEntries(ids.map((i) => [i, 1])) })
 

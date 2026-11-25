@@ -11,7 +11,7 @@ const SID = '11111111-1111-4111-8111-111111111111'
 const VID = '33333333-3333-4333-8333-333333333333'
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 const IP = '1.2.3.4'
-const beacon = (o = {}) => JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: VID, sessionId: SID, pageviewId: randomUUID(), ...o })
+const beacon = (o = {}) => JSON.stringify({ v: '1.0.0', siteId: 'demo', type: 'load', visitorId: VID, sessionId: SID, pageviewId: randomUUID(), ...o })
 const flush = async () => { for (let i = 0; i < 20; i++) await tick() }
 const make = (o = {}) => {
   const store = memoryStore()

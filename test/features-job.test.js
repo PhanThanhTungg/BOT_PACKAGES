@@ -18,7 +18,7 @@ async function setup(o = {}) {
   const job = featuresJob({ sessions, write: async (r) => { rows.push(r) }, ...o })
   const visit = async (signals = {}) => {
     const sid = randomUUID()
-    await bot.collect({ body: JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: randomUUID(), sessionId: sid, pageviewId: randomUUID(), signals }), headers: HDR, ip: '203.0.113.7' })
+    await bot.collect({ body: JSON.stringify({ v: '1.0.0', siteId: 'demo', type: 'load', visitorId: randomUUID(), sessionId: sid, pageviewId: randomUUID(), signals }), headers: HDR, ip: '203.0.113.7' })
     await flush()
     return (await store.getSession('demo', sid))
   }
@@ -48,7 +48,7 @@ test('rescore: bot đóng context sau 3 trang (không leave) → features ghi nh
   const rows = []
   const job = featuresJob({ sessions, write: async (r) => { rows.push(r) }, rescore: rescoreWith(bot, store) })
   const sid = randomUUID(), vid = randomUUID()
-  for (let i = 0; i < 3; i++) await bot.collect({ body: JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: vid, sessionId: sid, pageviewId: randomUUID(), signals: { tampered: ['plugins'] } }), headers: HDR, ip: '203.0.113.7' })
+  for (let i = 0; i < 3; i++) await bot.collect({ body: JSON.stringify({ v: '1.0.0', siteId: 'demo', type: 'load', visitorId: vid, sessionId: sid, pageviewId: randomUUID(), signals: { tampered: ['plugins'] } }), headers: HDR, ip: '203.0.113.7' })
   await flush()
   assert.equal((await store.getSession('demo', sid)).type, 'suspicious') // tampered-api 60: một họ trực tiếp
   const now = Date.now() + IDLE_MS + 1000

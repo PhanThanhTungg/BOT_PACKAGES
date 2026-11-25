@@ -33,7 +33,7 @@ describe('express-demo e2e', () => {
   })
   const beacon = (sid, type, signals, headers) => req('POST', '/bd/e', {
     headers: { ...headers, 'content-type': 'text/plain;charset=UTF-8', 'sec-fetch-mode': 'no-cors', origin: `http://localhost:${port}` },
-    body: JSON.stringify({ v: '0.1.0', siteId: 'demo', type, visitorId: sid, sessionId: sid, pageviewId: randomUUID(), path: '/login.html', signals }),
+    body: JSON.stringify({ v: '1.0.0', siteId: 'demo', type, visitorId: sid, sessionId: sid, pageviewId: randomUUID(), path: '/login.html', signals }),
   })
 
   before(async () => {

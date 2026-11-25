@@ -97,7 +97,7 @@ const BROWSER = {
   'sec-ch-ua-platform': '"Windows"', 'sec-ch-ua-mobile': '?0', 'accept-language': 'vi', 'accept-encoding': 'gzip',
   'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'empty',
 }
-const body = JSON.stringify({ v: '0.1.0', siteId: 'demo', type: 'load', visitorId: SID, sessionId: SID, pageviewId: SID })
+const body = JSON.stringify({ v: '1.0.0', siteId: 'demo', type: 'load', visitorId: SID, sessionId: SID, pageviewId: SID })
 const flush = async () => { for (let i = 0; i < 20; i++) await tick() }
 const setup = (o) => {
   const changes = []

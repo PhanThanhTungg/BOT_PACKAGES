@@ -92,7 +92,7 @@ const flush = async () => { for (let i = 0; i < 20; i++) await tick() }
 test('collect: tín hiệu client vào session, bộ đếm leave cộng dồn, no-interaction sau 3 trang', async () => {
   const store = memoryStore()
   const bot = createBotServer({ store, lists: false, resolveSite: async () => ({ origins: [] }) })
-  const send = (type, signals) => bot.collect({ body: JSON.stringify({ v: '0.1.0', siteId: 'demo', sessionId: SID, visitorId: SID, pageviewId: SID, type, signals }), headers: { 'user-agent': CHROME, ...CH, 'accept-language': 'vi', 'accept-encoding': 'gzip', 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'empty' } })
+  const send = (type, signals) => bot.collect({ body: JSON.stringify({ v: '1.0.0', siteId: 'demo', sessionId: SID, visitorId: SID, pageviewId: SID, type, signals }), headers: { 'user-agent': CHROME, ...CH, 'accept-language': 'vi', 'accept-encoding': 'gzip', 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'empty' } })
   await send('load', { webdriver: true })
   for (let i = 0; i < 3; i++) await send('leave', { trusted: {}, untrusted: {}, visibleMs: 3000 })
   await flush()

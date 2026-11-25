@@ -5,7 +5,7 @@ const ORIGIN = 'https://tung-store-main-plus.myshopify.com';
 const MAX_PAGES = Number(process.env.MAX_PAGES ?? 50);
 const SKIP = /^\/(cart|checkout|checkouts|account|customer_authentication|password|search|admin|cdn|services|apps)\b/;
 
-const browser = await puppeteer.launch({ headless: process.env.HEADLESS !== 'false' });
+const browser = await puppeteer.launch({ headless: process.env.HEADLESS !== 'true' });
 const page = await browser.newPage();
 
 try {
