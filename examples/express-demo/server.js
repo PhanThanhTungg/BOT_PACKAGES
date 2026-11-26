@@ -11,6 +11,8 @@ import { describe } from './reasons.js'
 const PORT = Number(process.env.PORT ?? 3000)
 const SITE = 'demo'
 const ORIGINS = (process.env.ORIGINS ?? `http://localhost:${PORT}`).split(',')
+// mvp2.1/01 §3: tín hiệu đối chứng (bằng chứng người thật) — mẫu số của số liệu gắn nhầm theo nhóm (weekly-stats.js)
+const CONTROL = 'demo.login-ok'
 
 const store = memoryStore()
 const sessions = memorySessions(store)
@@ -23,6 +25,7 @@ const bot = createBotServer({
   onAuthAttack: (a) => console.log('auth attack', a),
   onNoScriptTraffic: (h) => console.log('noscript', h),
   onError: (err) => console.error('bot', err),
+  extraSignals: { [CONTROL]: { weight: 0, group: 'env' } },
   // mvp2/03: nhiều instance phải dùng chung khoá; mảng để xoay khoá (phần tử đầu ký)
   clearanceSecret: process.env.CLEARANCE_SECRET ?? randomBytes(32).toString('hex'),
   // Đo thời gian giải trên máy thật trước khi chốt độ khó: POW_HUMAN=500000 npm run demo
@@ -34,7 +37,7 @@ const h = expressHandlers(bot)
 const labels = labelStore(fileURLToPath(new URL('labels.jsonl', DATA)))
 const qa = qaVisitors(fileURLToPath(new URL('qa-visitors.json', DATA)))
 const logFeatures = featuresJob({
-  sessions, write: jsonl(fileURLToPath(new URL('features.jsonl', DATA))), keep: autoLabel({ labels, qa }), rescore: rescoreWith(bot, store),
+  sessions, write: jsonl(fileURLToPath(new URL('features.jsonl', DATA))), keep: autoLabel({ labels, qa }), rescore: rescoreWith(bot, store), control: CONTROL,
   ...(process.env.IDLE_MIN && { idleMs: Number(process.env.IDLE_MIN) * 60_000 }),
 })
 setInterval(() => logFeatures().catch((e) => console.error('features', e)), 60_000).unref()
@@ -72,6 +75,10 @@ app.post('/api/login', guard, (req, res) => {
   const email = String(req.body?.email ?? '')
   const ok = req.body?.password === 'demo'
   bot.reportOutcome(req, { ok, key: email })
+  // Session middleware đã nhận (cùng UA / ASN) → ghi tín hiệu đối chứng. Mật khẩu demo công khai: bot cũng login được,
+  // weekly-stats.js loại session có nhãn / tín hiệu bot khỏi nhóm đối chứng.
+  const sid = req.get('x-bot-session') ?? /(?:^|;\s*)_bds=([^;]*)/.exec(req.get('cookie') ?? '')?.[1]
+  if (ok && sid && !req.bot.reasons.includes('api.no-session')) bot.addSignals({ siteId: SITE, sessionId: sid, signals: [CONTROL] }).catch((e) => console.error('addSignals', e))
   res.status(ok ? 200 : 401).send(`${ok ? 'Xin chào' : 'Sai mật khẩu'} ${email.replace(/[<>&"]/g, '')} — req.bot.type = ${req.bot.type}`)
 })
 // mvp2/04: protectForms() thêm field bd_* vào form. Có giá trị → bot (cả khi gửi bằng form.submit(): không có sự kiện submit

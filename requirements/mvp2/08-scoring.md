@@ -9,6 +9,7 @@ Bổ sung [MVP1 06](../mvp1/06-scoring.md). Bảng trọng số và quy tắc n�
 | `ip.datacenter` | 40 | môi trường | [01](01-ip-reputation.md) |
 | `ip.tor` | 40 | môi trường | [01](01-ip-reputation.md) |
 | `ip.asn-hopping` | 40 | môi trường | [01](01-ip-reputation.md) |
+| `ip.private-relay` | 0 | môi trường | [MVP2.1 01 §1](../mvp2.1/01-reduce-false-positives.md#1-icloud-private-relay) — chỉ báo cáo / tách nhóm |
 | `client.tz-mismatch` | 20 | môi trường | [01](01-ip-reputation.md) |
 | `client.tz-utc` | 20 | môi trường | [01](01-ip-reputation.md) |
 | `form.honeypot` | 100 | trực tiếp | [04](04-form-honeypot.md) |

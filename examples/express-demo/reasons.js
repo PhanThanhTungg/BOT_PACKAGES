@@ -1,6 +1,8 @@
 // mvp2/08 §4 — câu mô tả cho chủ website. Package chỉ trả id trong `reasons`; câu chữ do bên dùng giữ.
 export const REASONS = {
   'ip.datacenter': 'Truy cập từ máy chủ thuê (cloud / VPS)',
+  'ip.private-relay': 'Truy cập qua iCloud Private Relay (nhiều người dùng Apple chung một địa chỉ IP)',
+  'demo.login-ok': 'Đã đăng nhập thành công',
   'ip.tor': 'Truy cập qua mạng Tor',
   'ip.asn-hopping': 'Đổi mạng liên tục trong một lượt truy cập (dấu hiệu proxy xoay vòng)',
   'client.tz-mismatch': 'Giờ của thiết bị không khớp quốc gia của địa chỉ IP',

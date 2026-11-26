@@ -6,7 +6,7 @@ import { LRUCache } from 'lru-cache'
 import { isBuiltin, score } from './scoring.js'
 import { formSignals, loadSignals, leaveSignals, sessionSignals, tzSignals } from './client-signals.js'
 import { serverSignals } from './server-signals.js'
-import { ipReputation } from './ip-reputation.js'
+import { ipReputation, v6head } from './ip-reputation.js'
 import { sharedState } from './shared-state.js'
 import { clientValues, headerSig, toFeatures } from './features.js'
 
@@ -51,12 +51,7 @@ const normIp = (ip) => {
 // UA thật < 1 KB; cắt ở mọi lối vào để store / so khớp UA dùng cùng một giá trị và header 16 KB không phình RAM
 const uaOf = (v) => (typeof v == 'string' ? v.slice(0, 1024) : '')
 // IPv6: một VPS có cả /64 → mọi bộ đếm / cờ / ràng buộc theo IP gom về /64. IP đầy đủ vẫn dùng cho DNS và dải IP.
-const ipBucket = (ip) => {
-  if (!ip.includes(':')) return ip
-  const [a, b] = ip.split('::'), head = a ? a.split(':') : [], tail = b ? b.split(':') : []
-  const full = b === undefined ? head : [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail]
-  return full.slice(0, 4).map((h) => parseInt(h, 16).toString(16)).join(':') + '::/64'
-}
+const ipBucket = (ip) => (ip.includes(':') ? v6head(ip).map((h) => parseInt(h, 16).toString(16)).join(':') + '::/64' : ip)
 const uaHash = (ua) => hash('sha1', ua, 'base64')
 // 05: cờ IP + UA; không có UA thì chỉ theo IP (TTL ngắn hơn)
 const ipKey = (siteId, ip, ua) => siteId + '\n' + ipBucket(ip) + (ua ? '\n' + uaHash(ua) : '')
@@ -107,7 +102,12 @@ export function createBotServer(opts = {}) {
   })
   // mvp2/07 §1: bộ đếm và cờ qua một chỗ — RAM, hoặc Redis khi bên dùng truyền `redis`
   const shared = sharedState({ redis, report })
-  const limiter = shared.limiter('rl', rateLimitPerIp, 60) // bước 5, khoá ip + siteId
+  // mvp2.1/01 §1: IP iCloud Private Relay (nhiều người chung một IP) → hạn mức ×10, bộ đếm riêng. (relay) => limiter
+  const limiters = (name, points, duration) => {
+    const a = shared.limiter(name, points, duration), b = shared.limiter(name + '-pr', points * 10, duration)
+    return (relay) => (relay ? b : a)
+  }
+  const limiter = limiters('rl', rateLimitPerIp, 60) // bước 5, khoá ip + siteId
   const trapLimit = shared.limiter('rl-trap', rateLimitPerIp, 60) // bẫy riêng: crawler đập bẫy không làm rơi beacon của người cùng IP
   const bad = shared.limiter('bad', BAD_PER_MIN, 60) // beacon trượt bước 3–4, khoá ip
   const flooded = shared.flags('flood', { max: 100_000, ttl: 3_600_000 }) // ip + hash(ua) từng bị giới hạn → rate.ip-flood
@@ -159,13 +159,17 @@ export function createBotServer(opts = {}) {
     if (!v) ipCache.set(ip, (v = rep.check(ip)))
     return v
   }
+  const isRelay = (ip, byIp) => ipInfo(ip, byIp).ids.includes('ip.private-relay')
   // mvp2/02 §1: session chỉ dùng được với đúng UA tạo ra nó và đúng ASN lúc tạo. Thiếu GeoIP / ASN → chỉ xét UA.
   // Không dùng tập asns: asns lớn lên theo beacon, nên ai giữ sessionId gửi một beacon từ mạng mới là mở được session ở đó.
   // Người đổi Wi-Fi ↔ 4G giữa chừng chỉ bị challenge (spec chấp nhận).
+  // mvp2.1/01 §1: lối ra Private Relay thuộc 3 ASN → không so ASN khi IP hiện tại là relay và session đã từng đi qua relay.
   const usable = (s, ua, ip) => {
     if (ua !== undefined && s.ua !== uaOf(ua)) return false
-    const asn = ip === undefined ? null : ipInfo(normIp(ip), !ipOff).asn
-    return asn == null || s.asn == null || s.asn === asn
+    if (ip === undefined) return true
+    const net = ipInfo(normIp(ip), !ipOff)
+    if (net.ids.includes('ip.private-relay') && s.signals?.['ip.private-relay']) return true
+    return net.asn == null || s.asn == null || s.asn === net.asn
   }
 
   const toCounts = (ids) => Object.fromEntries(ids.map((id) => [id, 1]))
@@ -188,14 +192,17 @@ export function createBotServer(opts = {}) {
   const clearanceTtl = { session: 30 * 60_000, anonymous: 10 * 60_000, ...opts.clearanceTtl }
   const usedSalts = shared.flags('ch', { max: 100_000, ttl: 5 * 60_000 })
   // /bd/c: mỗi lượt có thể đọc store. Riêng với beacon: người thật cần 1–2 bài / 30 phút (một bot.challenge() ≤ 6 request),
-  // còn đây là trần số clearance một IP mua được. NAT doanh nghiệp / CGNAT đông người login cùng lúc → nâng option này.
-  const chLimit = shared.limiter('rl-ch', challengeRateLimitPerIp, 600)
-  const chOver = (ip) => !ipOff && chLimit.consume(ipBucket(normIp(ip))).then(() => false, () => true)
-  // Lời giải đúng theo IP trong 10 phút: mỗi CH_STEP lời giải → độ khó ×2, trần CH_MAX (~5–15 s JS) — bot giải hàng loạt từ
-  // một IP trả giá tăng theo cấp số nhân. ponytail: chỉ theo ipBucket; bot xoay proxy dân cư không bị tăng (giới hạn đã biết của PoW)
-  const CH_STEP = 10, CH_MAX = 5_000_000
-  const MATURE_MS = 10_000 // session trẻ hơn (giờ server, client không giả được) chưa được bài human
-  const solvedPerIp = shared.limiter('ch-ok', 1, 600)
+  // còn đây là trần số clearance một IP mua được. mvp2.1/01 §2: hai lớp — chung (×5, mọi lượt, trước khi đọc store) và gốc
+  // (lượt không phải session human cùng UA, xét sau khi đã đọc session). CGNAT người thật tới ~300 lượt mới 403. Relay: cả hai ×10.
+  const chAll = limiters('rl-ch-all', challengeRateLimitPerIp * 5, 600)
+  const chBase = limiters('rl-ch', challengeRateLimitPerIp, 600)
+  const over = (lim, ip) => !ipOff && lim(isRelay(ip, true)).consume(ipBucket(ip)).then(() => false, () => true)
+  // Lời giải đúng theo IP trong 10 phút: độ khó × 2^(⌊a / 10⌋ + ⌊b / 50⌋), a = lời giải không phải session human cùng UA,
+  // b = của session human (mọi tuổi: login.html giải lúc tải trang). Trần CH_MAX (~5–15 s JS). IP relay không đếm.
+  // ponytail: chỉ theo ipBucket; bot xoay proxy dân cư không bị tăng (giới hạn đã biết của PoW)
+  const CH_STEP = 10, CH_STEP_HUMAN = 50, CH_MAX = 5_000_000
+  const MATURE_MS = 10_000 // session trẻ hơn (giờ server, client không giả được) chưa được bài human — chỉ để chọn bài gốc
+  const solvedPerIp = shared.limiter('ch-ok', 1, 600), solvedHumanPerIp = shared.limiter('ch-ok-h', 1, 600)
   const mac = (key, s) => createHmac('sha256', key).update(s).digest('base64url')
   const macOk = (s, sig) => typeof sig == 'string' && secrets.some((k) => {
     const a = Buffer.from(mac(k, s)), b = Buffer.from(sig)
@@ -215,7 +222,7 @@ export function createBotServer(opts = {}) {
     try { c = JSON.parse(Buffer.from(p, 'base64url')) } catch { return false }
     if (!(c.exp > Date.now()) || c.site !== site || c.ua !== uaHash(ua)) return false
     const asn = ipInfo(ip, !ipOff).asn
-    if (c.asn != null && asn != null && c.asn !== asn) return false
+    if (c.asn != null && asn != null && c.asn !== asn && !(c.relay && isRelay(ip, !ipOff))) return false // mvp2.1/01 §1
     if (c.ip !== undefined && c.ip !== ipTag(ip)) return false // không session, hoặc session cấp trên IP datacenter
     if (c.sid !== null) return c.sid === session?.sessionId
     if (session) return false
@@ -302,6 +309,7 @@ export function createBotServer(opts = {}) {
     // Origin lạ không được dùng để né luật "thiếu Sec-Fetch / Client Hints" của trang HTTP
     const server = await signalsOf({ ip, ua, headers: mismatch ? { ...headers, origin: undefined } : headers, verifyIp: byIp, method: 'POST', url })
     const net = ipInfo(ip, byIp)
+    const relay = net.ids.includes('ip.private-relay') // mvp2.1/01 §1: IP chung của nhiều người → không cờ / bộ đếm theo IP
     const ids = [...extra, ...server.ids, ...net.ids]
     const isLoad = type === 'load' || type === 'load-leave', isLeave = type === 'leave' || type === 'load-leave'
     if (isLoad) {
@@ -316,7 +324,7 @@ export function createBotServer(opts = {}) {
     }
     // Cờ IP + UA của beacon, và cờ chỉ theo IP (lượt vào bẫy không có UA) áp cho mọi UA cùng IP
     const flagged = async (k) => { const t = await trapIps.get(k); return t !== undefined && t !== sessionId }
-    if (byIp && ((await flagged(ipKey(siteId, ip, ua))) || (await flagged(ipKey(siteId, ip, ''))))) ids.push('honeypot.ip-ua')
+    if (byIp && !relay && ((await flagged(ipKey(siteId, ip, ua))) || (await flagged(ipKey(siteId, ip, ''))))) ids.push('honeypot.ip-ua')
     let counters = {}
     if (isLeave) {
       const l = leaveSignals(raw)
@@ -347,7 +355,8 @@ export function createBotServer(opts = {}) {
     let session = await store.mergeSession({
       siteId, sessionId, visitorId: beacon.visitorId, ip, ua, v: beacon.v,
       // mvp2/06 §3: giá trị thô + chữ ký header của beacon load đầu tiên (store chỉ ghi khi session chưa có)
-      ...(isLoad && { headerSig: headerSig(rawHeaders ?? Object.keys(headers).flatMap((k) => [k, ''])), client: clientValues(raw), ...(typeof raw.tz == 'string' && raw.tz.length <= 64 && { tz: raw.tz }) }),
+      // mvp2.1/01 §3: Brave tự khai trong sec-ch-ua (chỉ qua HTTPS) — boolean trong client, không thêm trường session
+      ...(isLoad && { headerSig: headerSig(rawHeaders ?? Object.keys(headers).flatMap((k) => [k, ''])), client: { ...clientValues(raw), ...(/"Brave"/.test(headers['sec-ch-ua'] ?? '') && { brave: true }) }, ...(typeof raw.tz == 'string' && raw.tz.length <= 64 && { tz: raw.tz }) }),
       asn: net.asn, asnOrg: net.asnOrg, country: net.country,
       signals: toCounts(ids), counters, verifiedBot: server.verifiedBot,
       pageviews: isLoad ? 1 : 0,
@@ -358,7 +367,7 @@ export function createBotServer(opts = {}) {
 
     // Session mới = beacon tải trang đầu tiên của nó. ponytail: hai cửa sổ cố định (session mới, leave) không thẳng hàng — đủ cho ngưỡng thô
     const more = []
-    if (countIp && isLoad && session.pageviews === 1) {
+    if (countIp && !relay && isLoad && session.pageviews === 1) {
       if ((await count(newPerIp, siteId + '\n' + ipBucket(ip))) > 50) more.push('rate.sessions-per-ip')
       if ((await count(newPerIpUa, ipUaKey)) > 20 && !(await leavesPerIpUa.get(ipUaKey))?.consumedPoints) more.push('rate.single-page-sessions')
     }
@@ -411,11 +420,12 @@ export function createBotServer(opts = {}) {
         const nullOrigin = origin === 'null'
         const ua = uaOf(headers['user-agent'])
         const ipUa = ipb + '\n' + uaHash(ua)
+        const relay = isRelay(ip, byIp)
         if (byIp) {
-          const over = await limiter.consume(ipb + '\n' + beacon.siteId).then(() => false, () => true)
+          const over = await limiter(relay).consume(ipb + '\n' + beacon.siteId).then(() => false, () => true)
           if (over) {
             stats.dropped++
-            if (!mismatch) await flooded.set(ipUa, 1) // beacon lệch Origin có thể do site khác bắn hộ → không ghi cờ
+            if (!mismatch && !relay) await flooded.set(ipUa, 1) // beacon lệch Origin có thể do site khác bắn hộ → không ghi cờ
             if (onRateLimit && !notified.has(ipb)) {
               notified.set(ipb, true)
               ;(async () => onRateLimit({ ip, ua }))().catch(report)
@@ -426,7 +436,7 @@ export function createBotServer(opts = {}) {
 
         const extra = []
         if (mismatch && !nullOrigin) extra.push('server.origin-mismatch')
-        if (byIp && (await flooded.get(ipUa)) !== undefined) extra.push('rate.ip-flood')
+        if (byIp && !relay && (await flooded.get(ipUa)) !== undefined) extra.push('rate.ip-flood')
         // Kiểm và đẩy vào hàng đợi liền nhau, không await ở giữa: beacon đồng thời không vượt maxQueue.
         // closing kiểm lại: close() có thể đã resolve trong lúc các await ở trên đang chờ
         if (closing) return
@@ -469,7 +479,8 @@ export function createBotServer(opts = {}) {
             if (more) await classify(more)
           }
         }
-        if (!ipOff) await trapIps.set(ipKey(siteId, ip, ua), source === 'js' ? token : source, ua ? undefined : 3_600_000)
+        // Relay: một crawler dính bẫy không được gắn cờ mọi người dùng Safari iPhone cùng IP (honeypot.link theo session vẫn chạy)
+        if (!ipOff && !isRelay(ip, true)) await trapIps.set(ipKey(siteId, ip, ua), source === 'js' ? token : source, ua ? undefined : 3_600_000)
         try { await onTrapHit?.({ siteId, ip, ua, source, verified: false }) } catch (e) { report(e) }
       } catch (e) {
         report(e)
@@ -497,21 +508,21 @@ export function createBotServer(opts = {}) {
     async issueChallenge({ siteId, sessionId, ua, ip } = {}) {
       if (!secrets.length) return null
       ip = normIp(ip)
-      if (await chOver(ip)) return false
+      if (await over(chAll, ip)) return false
       if (typeof siteId != 'string' || !(await sites.fetch(siteId))) return false
       ua = uaOf(ua)
-      let max = difficulty.suspicious, sid = ''
-      if (sessionId) {
-        if (!UUID.test(sessionId)) return false
-        const s = await store.getSession(siteId, sessionId)
-        if (!s) return { retryAfter: 1 }
-        sid = sessionId
-        // Một beacon giả là có session human → bài human chỉ cho session đủ tuổi
-        if (s.typeRank === 0 && s.ua === ua && Date.now() - s.firstSeen >= MATURE_MS) max = difficulty.human
-      }
-      if (!ipOff) {
-        const solved = (await solvedPerIp.get(ipBucket(ip)))?.consumedPoints ?? 0
-        max = Math.min(max * 2 ** Math.floor(solved / CH_STEP), Math.max(max, CH_MAX))
+      if (sessionId && !UUID.test(sessionId)) return false
+      const s = sessionId ? await store.getSession(siteId, sessionId) : null
+      const human = !!s && s.typeRank === 0 && s.ua === ua
+      if (!human && (await over(chBase, ip))) return false
+      if (sessionId && !s) return { retryAfter: 1 }
+      const sid = s ? sessionId : ''
+      // Một beacon giả là có session human → bài human chỉ cho session đủ tuổi
+      let max = human && Date.now() - s.firstSeen >= MATURE_MS ? difficulty.human : difficulty.suspicious
+      if (!ipOff && !isRelay(ip, true)) {
+        const k = ipBucket(ip)
+        const [a, b] = await Promise.all([solvedPerIp.get(k), solvedHumanPerIp.get(k)].map((p) => p.then((x) => x?.consumedPoints ?? 0)))
+        max = Math.min(max * 2 ** (Math.floor(a / CH_STEP) + Math.floor(b / CH_STEP_HUMAN)), Math.max(max, CH_MAX))
       }
       const salt = randomBytes(12).toString('hex')
       const challenge = sha256(salt + randomInt(0, max + 1))
@@ -524,7 +535,7 @@ export function createBotServer(opts = {}) {
       if (!secrets.length) return null
       ip = normIp(ip)
       ua = uaOf(ua)
-      if (await chOver(ip)) return false
+      if (await over(chAll, ip)) return false
       const sid = sessionId ?? ''
       // salt đúng dạng issueChallenge sinh ra: không cho dời chữ số từ number sang salt (cùng hash, salt "mới")
       if (typeof siteId != 'string' || typeof salt != 'string' || !/^[0-9a-f]{24}$/.test(salt) || !Number.isInteger(number) || number < 0) return false
@@ -532,16 +543,18 @@ export function createBotServer(opts = {}) {
       const challenge = sha256(salt + number)
       if (!macOk([challenge, siteId, sid, exp].join('\n'), signature)) return false
       if (!(await usedSalts.claim(challenge))) return false // chống dùng lại lời giải theo bài (Redis: dùng chung mọi instance)
-      if (sid) {
-        const s = await store.getSession(siteId, sid)
-        if (!s || !usable(s, ua, ip) || s.type === 'bot') return false
-      }
-      if (!ipOff) await solvedPerIp.penalty(ipBucket(ip))
-      const maxAge = sid ? clearanceTtl.session : clearanceTtl.anonymous
+      const s = sid ? await store.getSession(siteId, sid) : null
+      const ok = !sid || (s && usable(s, ua, ip) && s.type !== 'bot')
+      const human = !!s && ok && s.typeRank === 0 // usable() đã so UA
+      if (!human && (await over(chBase, ip))) return false
+      if (!ok) return false
       const net = ipInfo(ip, !ipOff)
+      const relay = net.ids.includes('ip.private-relay')
+      if (!ipOff && !relay) await (human ? solvedHumanPerIp : solvedPerIp).penalty(ipBucket(ip))
+      const maxAge = sid ? clearanceTtl.session : clearanceTtl.anonymous
       // Không session, hoặc IP datacenter (một ASN cloud = cả AWS / GCP, gắn ASN không giữ được gì) → gắn cả IP
       const byIpTag = !sid || net.ids.includes('ip.datacenter')
-      const p = Buffer.from(JSON.stringify({ site: siteId, sid: sid || null, ua: uaHash(ua), asn: net.asn ?? null, ...(byIpTag && { ip: ipTag(ip) }), exp: Date.now() + maxAge })).toString('base64url')
+      const p = Buffer.from(JSON.stringify({ site: siteId, sid: sid || null, ua: uaHash(ua), asn: net.asn ?? null, ...(byIpTag && { ip: ipTag(ip) }), ...(relay && { relay: true }), exp: Date.now() + maxAge })).toString('base64url')
       return { token: p + '.' + mac(secrets[0], p), maxAge }
     },
 
@@ -557,7 +570,7 @@ export function createBotServer(opts = {}) {
         return
       }
       ;(async () => {
-        const { site, sid, ip, route } = c
+        const { site, sid, ip, route, relay } = c
         const rk = `${site}\n${route}`
         const attempts = await count(afRoute, rk)
         const fails = ok ? (await afRouteFail.get(rk))?.consumedPoints ?? 0 : await count(afRouteFail, rk)
@@ -566,7 +579,7 @@ export function createBotServer(opts = {}) {
         }
         if (ok || key == null || key === '') return
         const kh = keyHash(site, key)
-        if (ip) await Promise.all([afIp.add(`${site}\n${ip}`, kh), afKey.add(`${site}\n${kh}`, ip)])
+        if (ip) await Promise.all([relay ? null : afIp.add(`${site}\n${ip}`, kh), afKey.add(`${site}\n${kh}`, ip)]) // relay: không auth.multi-key-ip
         if (sid && (await afSession.add(`${site}\n${sid}`, kh)) >= AUTH.multiKeySession) {
           const s = await store.getSession(site, sid)
           if (s) await pushSignals(s, ['auth.multi-key-session'])
@@ -623,19 +636,20 @@ export function createBotServer(opts = {}) {
         const lim = typeof apiRateLimit == 'function' ? apiRateLimit(req) : apiRateLimit
         const key = authKey?.(req)
         const ipb = ipBucket(ip), rk = `${site}\n${route}`, points = (p) => p.then((x) => x?.consumedPoints ?? 0)
+        const relay = isRelay(ip, !ipOff) // mvp2.1/01 §1: không api.burst-ip / auth.multi-key-ip theo IP relay
         // Các bộ đếm độc lập → song song: Redis chậm 30 ms là 30 ms, không phải 6 × 30 ms (00 §6)
         const [perSession, perIp, keysOfIp, ipsOfKey, attempts, fails] = await Promise.all([
           lim !== null && s ? count(apiPerSession, `${site}\n${s.sessionId}\n${route}`) : 0,
-          lim !== null && !ipOff ? count(apiPerIp, `${site}\n${ipb}\n${route}`) : 0,
+          lim !== null && !ipOff && !relay ? count(apiPerIp, `${site}\n${ipb}\n${route}`) : 0,
           // mvp2/05: từ kết quả login đã báo → có hiệu lực từ request kế tiếp. multi-key-session nằm sẵn trong session.
-          ipOff ? 0 : afIp.size(`${site}\n${ipb}`),
+          ipOff || relay ? 0 : afIp.size(`${site}\n${ipb}`),
           key != null && key !== '' ? afKey.size(`${site}\n${keyHash(site, key)}`) : 0,
           points(afRoute.get(rk)),
           points(afRouteFail.get(rk)),
         ])
         if (perSession > (lim?.session ?? 120)) ids.push('api.burst-session')
         if (perIp > (lim?.ip ?? 600)) ids.push('api.burst-ip')
-        reqCtx.set(req, { site, sid: s?.sessionId, ip: ipOff ? null : ipb, route, verified: !!r.verifiedBot })
+        reqCtx.set(req, { site, sid: s?.sessionId, ip: ipOff ? null : ipb, route, relay, verified: !!r.verifiedBot })
         if (keysOfIp >= AUTH.multiKeyIp) ids.push('auth.multi-key-ip')
         if (ipsOfKey >= AUTH.keyTargeted) ids.push('auth.key-targeted')
         if (attempts && isAttack(attempts, fails)) ids.push('auth.route-attack')

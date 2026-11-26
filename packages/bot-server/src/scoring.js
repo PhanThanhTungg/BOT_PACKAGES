@@ -48,6 +48,7 @@ const TABLE = {
   'ip.datacenter': [40, E],
   'ip.tor': [40, E],
   'ip.asn-hopping': [40, E],
+  'ip.private-relay': [0, E], // mvp2.1/01 §1 — chỉ báo cáo / tách nhóm
   'client.tz-mismatch': [20, E],
   'client.tz-utc': [20, E],
   // mvp2/08 §1 — chỉ trong req.bot của middleware(), không ghi vào session

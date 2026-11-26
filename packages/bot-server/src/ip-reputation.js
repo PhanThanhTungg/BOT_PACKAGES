@@ -1,4 +1,4 @@
-// mvp2/01 §1–6 — GeoIP (ASN, quốc gia), ASN hosting, dải IP cloud, Tor exit list, dải IP bot công bố, khoá Web Bot Auth.
+// mvp2/01 §1–6, mvp2.1/01 §1 (iCloud Private Relay) — GeoIP (ASN, quốc gia), ASN hosting, dải IP cloud, Tor exit list, dải IP bot công bố, khoá Web Bot Auth.
 // Tra cứu trong RAM; thiếu dữ liệu → không tín hiệu (fail open).
 import { createRequire } from 'node:module'
 import { createHash, createPublicKey } from 'node:crypto'
@@ -11,6 +11,8 @@ import { Reader } from '@maxmind/geoip2-node'
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
 const TOR_URL = 'https://check.torproject.org/torbulkexitlist'
+// mvp2.1/01 §1: CSV `prefix,country,region,city,` (kiểm 26/11/2026: ~285 nghìn dải, ~12 MB, IPv6 không hẹp hơn /64)
+const PRIVATE_RELAY_URL = 'https://mask-api.icloud.com/egress-ip-ranges.csv'
 // §5: dải IP bot công bố, kiểm URL 14/11/2026. Khoá = verifiedBot trong server-signals.js.
 // Không lấy user-triggered-fetchers*.json của Google: UA của chúng không thuộc token googlebot.
 const GOOGLE = 'https://developers.google.com/static/search/apis/ipranges/'
@@ -57,7 +59,83 @@ const keyMap = (items) => {
   for (const s of items) try { m.set(createHash('sha256').update(s).digest('base64url'), createPublicKey({ key: JSON.parse(s), format: 'jwk' })) } catch {}
   return m.size ? m : null
 }
+// Giải mã theo từng khối mạng thay vì res.text(): file 12 MB (Private Relay) giải mã một lần chặn event loop ~20 ms
+const textOf = async (res) => {
+  const parts = []
+  for await (const s of res.body.pipeThrough(new TextDecoderStream())) parts.push(s)
+  return parts.join('')
+}
 const family = (ip) => (ip.includes(':') ? 'ipv6' : 'ipv4')
+
+/** IPv6 đầy đủ → 4 nhóm hex đầu (64 bit cao). Đuôi IPv4 nhúng (`::ffff:1.2.3.4`) tính là 2 nhóm. */
+export const v6head = (ip) => {
+  const [a, b] = ip.split('::'), head = a ? a.split(':') : [], tail = b ? b.split(':') : []
+  for (const g of [head, tail]) if (g.at(-1)?.includes('.')) g.splice(-1, 1, '0', '0')
+  const full = b === undefined ? head : [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail]
+  return full.slice(0, 4)
+}
+const v4num = (ip) => ip.split('.').reduce((n, x) => n * 256 + Number(x), 0)
+const v6num = (ip) => {
+  const [a, b, c, d] = v6head(ip).map((h) => parseInt(h, 16) || 0)
+  return (BigInt(a * 65536 + b) << 32n) | BigInt(c * 65536 + d)
+}
+const tick = () => new Promise(setImmediate)
+// Typed array tự lớn: giá trị ghi thẳng vào vùng nhớ ngoài heap, không giữ hàng trăm nghìn số / BigInt sống qua GC
+const buf = (Arr) => {
+  let a = new Arr(1024), n = 0
+  return {
+    push(x) { if (n === a.length) { const b = new Arr(n * 2); b.set(a); a = b } a[n++] = x },
+    get: () => a.subarray(0, n),
+  }
+}
+// Hợp các khoảng đóng [S[i], E[i]]: sắp xếp S và E riêng (sort native của typed array, không comparator), quét như đếm ngoặc.
+// Đọc BigUint64Array cấp phát BigInt mỗi phần tử → nhường event loop giữa chừng.
+const union = async (S, E, Arr, chunk) => {
+  S.sort(); await tick(); E.sort(); await tick()
+  const os = buf(Arr), oe = buf(Arr)
+  for (let i = 0, j = 0, depth = 0, k = 0; j < E.length; k++) {
+    if (i < S.length && S[i] <= E[j]) { if (depth++ === 0) os.push(S[i]); i++ } else { if (--depth === 0) oe.push(E[j]); j++ }
+    if (k % chunk === chunk - 1) await tick()
+  }
+  return [os.get(), oe.get()]
+}
+// Khoảng cuối có start ≤ x, rồi xét x ≤ end
+const inside = ([s, e], x) => {
+  let lo = 0, hi = s.length - 1
+  while (lo <= hi) { const m = (lo + hi) >>> 1; if (s[m] <= x) lo = m + 1; else hi = m - 1 }
+  return hi >= 0 && x <= e[hi]
+}
+
+/**
+ * mvp2.1/01 §1: văn bản (mỗi dòng `CIDR[,…]`) → `{ size, has(ip) }` tra bằng tìm nhị phân, hoặc null nếu không có dải nào.
+ * IPv4: Uint32Array; IPv6: 64 bit cao (BigUint64Array), dải hẹp hơn /64 làm tròn ra /64. Nhường event loop mỗi `chunk` dòng:
+ * nạp lại ~300 nghìn dải không chặn beacon. Không dùng net.BlockList: quét tuyến tính.
+ */
+export async function rangeSet(texts, chunk = 2000) {
+  const s4 = buf(Uint32Array), e4 = buf(Uint32Array), s6 = buf(BigUint64Array), e6 = buf(BigUint64Array)
+  let n = 0
+  for (const t of texts) {
+    for (let i = 0; i < t.length;) {
+      let j = t.indexOf('\n', i)
+      if (j < 0) j = t.length
+      const line = t.slice(i, j), c = line.indexOf(',')
+      i = j + 1
+      const [addr, l] = (c < 0 ? line : line.slice(0, c)).trim().split('/'), len = Number(l), v = isIP(addr)
+      if (v === 4 && len >= 0 && len <= 32) {
+        const size = 2 ** (32 - len), x = v4num(addr), start = x - (x % size)
+        s4.push(start); e4.push(start + size - 1)
+      } else if (v === 6 && len >= 0 && len <= 128) {
+        const size = 1n << BigInt(64 - Math.min(len, 64)), x = v6num(addr), start = x - (x % size)
+        s6.push(start); e6.push(start + size - 1n)
+      }
+      if (++n % chunk === 0) await tick()
+    }
+  }
+  const v4 = await union(s4.get(), e4.get(), Uint32Array, chunk * 5)
+  const v6 = await union(s6.get(), e6.get(), BigUint64Array, chunk * 5)
+  const size = v4[0].length + v6[0].length
+  return size ? { size, has: (ip) => { const v = isIP(ip); return v === 4 ? inside(v4, v4num(ip)) : v === 6 && inside(v6, v6num(ip)) } } : null
+}
 const blockList = (items) => {
   const b = new BlockList()
   let n = 0
@@ -88,7 +166,7 @@ export function countryOffsets(now = new Date()) {
 
 /**
  * geoip: { asnPath?, countryPath?, open? } — `open(path)` thay Reader.open (test dùng reader giả). Không truyền → DB-IP Lite.
- * lists: { tor?, botRanges?, cloudRanges?: { [name]: url | url[] }, geo?: { asn?, country? }, signatureAgents?: { [agentUrl]: dirUrl } }
+ * lists: { tor?, privateRelay?: url | false, botRanges?, cloudRanges?: { [name]: url | url[] }, geo?: { asn?, country? }, signatureAgents?: { [agentUrl]: dirUrl } }
  *   | false — false: không gọi mạng, chỉ đọc file trong cacheDir. `openBuffer` thay Reader.openBuffer (test).
  */
 export function ipReputation({ geoip, cacheDir, lists, report, openBuffer = Reader.openBuffer }) {
@@ -157,21 +235,22 @@ export function ipReputation({ geoip, cacheDir, lists, report, openBuffer = Read
 
   // Danh sách tải định kỳ (§1, §5): đọc bản trong cacheDir khi chưa có bản nào (lists: false → đọc lại mỗi lượt, file do
   // bên dùng tự cập nhật), rồi tải về nếu được phép; lưu bản tốt gần nhất, mỗi dòng một mục. Lỗi → giữ bản đang có.
-  function remoteList(file, urls, extract, build, every) {
+  // build có thể async (dựng xong mới thay bản cũ); parse: văn bản file cache → items.
+  function remoteList(file, urls, extract, build, every, parse = lines) {
     const path = cacheDir && join(cacheDir, file)
     const list = { value: null }
-    const use = (items) => { const v = build(items); if (v) list.value = v; return v }
+    const use = async (items) => { const v = await build(items); if (v) list.value = v; return v }
     list.refresh = async () => {
-      if (path && (lists === false || !list.value)) use(lines(await readFile(path, 'utf8').catch(() => '')))
+      if (path && (lists === false || !list.value)) await use(parse(await readFile(path, 'utf8').catch(() => '')))
       if (lists === false) return
       try {
         const items = []
         for (const url of urls) {
           const res = await fetch(url, { signal: AbortSignal.timeout(30_000) })
           if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`)
-          items.push(...extract(await res.text()))
+          items.push(...extract(await textOf(res)))
         }
-        if (!use(items)) throw new Error('danh sách rỗng')
+        if (!(await use(items))) throw new Error('danh sách rỗng')
         if (path) {
           await mkdir(cacheDir, { recursive: true })
           await writeFile(path + '.tmp', items.join('\n') + '\n')
@@ -195,7 +274,11 @@ export function ipReputation({ geoip, cacheDir, lists, report, openBuffer = Read
   for (const [agent, dir] of Object.entries(lists?.signatureAgents ?? {})) agents.set(agent, { verifiedBot: agents.get(agent)?.verifiedBot ?? new URL(agent).host, dir })
   for (const [agent, a] of agents) a.list = remoteList(`signature-agent-${new URL(agent).host}.txt`, [a.dir], jwks, keyMap, DAY)
 
-  const all = [tor, ...Object.values(ranges), ...cloud, ...[...agents.values()].map((a) => a.list)]
+  // mvp2.1/01 §1: nguyên văn CSV (không tách dòng một mạch — rangeSet tự tách theo khối)
+  const whole = (t) => [t]
+  const relay = lists?.privateRelay === false ? null : remoteList('private-relay.csv', [lists?.privateRelay ?? PRIVATE_RELAY_URL], whole, rangeSet, DAY, whole)
+
+  const all = [tor, ...(relay ? [relay] : []), ...Object.values(ranges), ...cloud, ...[...agents.values()].map((a) => a.list)]
   const ready = Promise.all([refreshGeoAll(), ...all.map((l) => l.refresh())])
   setInterval(() => { refreshGeo(); offsets = countryOffsets() }, HOUR).unref()
   if (!geoip) setInterval(refreshDbip, DAY).unref()
@@ -222,7 +305,9 @@ export function ipReputation({ geoip, cacheDir, lists, report, openBuffer = Read
       const a = readers.asn && safe(() => readers.asn.asn(ip))
       const c = readers.country && safe(() => readers.country.country(ip))
       const asn = a?.autonomousSystemNumber
-      if (HOSTING.has(asn) || (isIP(ip) && cloud.some((l) => l.value?.check(ip, family(ip))))) ids.push('ip.datacenter')
+      // Lối ra relay nằm trên Akamai / Cloudflare / Fastly: không bao giờ kèm ip.datacenter
+      if (relay?.value?.has(ip)) ids.push('ip.private-relay')
+      else if (HOSTING.has(asn) || (isIP(ip) && cloud.some((l) => l.value?.check(ip, family(ip))))) ids.push('ip.datacenter')
       if (tor.value?.has(ip)) ids.push('ip.tor')
       return { asn, asnOrg: a?.autonomousSystemOrganization, country: c?.country?.isoCode, ids }
     },

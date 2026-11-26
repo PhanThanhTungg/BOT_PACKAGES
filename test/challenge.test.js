@@ -248,14 +248,17 @@ test('/bd/c mặc định 120 lượt / IP / 10 phút, tách khỏi rateLimitPer
   assert.equal(await bot.issueChallenge({ siteId: 'demo', ua: CHROME, ip: '14.0.0.11' }), false)
 })
 
-test('/bd/c có hạn mức theo IP: vượt challengeRateLimitPerIp → false (403), không đọc store', async () => {
+// mvp2.1/01 §2: hạn mức gốc xét sau khi đọc session; hạn mức chung (×5) xét trước, không đọc store
+test('/bd/c có hạn mức theo IP: vượt challengeRateLimitPerIp → false (403); vượt hạn mức chung ×5 → không đọc store', async () => {
   let reads = 0
   const store = memoryStore()
   const { bot } = make({ challengeRateLimitPerIp: 3, store: { ...store, getSession: (...a) => (reads++, store.getSession(...a)) } })
-  const sid = randomUUID()
-  for (let i = 0; i < 3; i++) await bot.issueChallenge({ siteId: 'demo', sessionId: sid, ua: CHROME, ip: '14.0.0.9' })
+  const sid = randomUUID() // chưa có session → không phải session human → tính hạn mức gốc
+  for (let i = 0; i < 3; i++) assert.deepEqual(await bot.issueChallenge({ siteId: 'demo', sessionId: sid, ua: CHROME, ip: '14.0.0.9' }), { retryAfter: 1 })
+  for (let i = 3; i < 15; i++) assert.equal(await bot.issueChallenge({ siteId: 'demo', sessionId: sid, ua: CHROME, ip: '14.0.0.9' }), false)
+  assert.equal(reads, 15)
   assert.equal(await bot.issueChallenge({ siteId: 'demo', sessionId: sid, ua: CHROME, ip: '14.0.0.9' }), false)
   assert.equal(await bot.redeemChallenge({ siteId: 'demo', salt: 'a'.repeat(24), number: 1, signature: 'x', exp: Date.now() + 1000, ua: CHROME, ip: '14.0.0.9' }), false)
-  assert.equal(reads, 3)
+  assert.equal(reads, 15)
   assert.ok(await bot.issueChallenge({ siteId: 'demo', ua: CHROME, ip: '14.0.0.10' }))
 })

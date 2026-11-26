@@ -76,3 +76,26 @@ test('human không đơn / nhãn: ~10% được ghi, sampleRate = 0.1; có nhãn
   assert.equal(human.length, 2) // random() = 0 hai lần trong 20 lượt
   assert.deepEqual(rows.filter((x) => x.sampleRate === 1).map((x) => x.sessionId), [all[5].sessionId])
 })
+
+test('mvp2.1/01 §3: 100 session human có tín hiệu đối chứng → ghi đủ 100 bản ghi, sampleRate = 1; id đối chứng là tham số', async () => {
+  for (const control of [undefined, 'shop.order']) {
+    const id = control ?? 'demo.login-ok'
+    const store = memoryStore()
+    const sessions = memorySessions(store)
+    const bot = createBotServer({ store, lists: false, resolveSite: async () => ({ origins: [] }), onSessionChange: (s) => sessions.track(s), extraSignals: { [id]: { weight: 0, group: 'env' } } })
+    const rows = []
+    const job = featuresJob({ sessions, write: async (r) => { rows.push(r) }, random: () => 0.99, ...(control && { control }) })
+    for (let i = 0; i < 100; i++) {
+      const sid = randomUUID()
+      await bot.collect({ body: JSON.stringify({ v: '1.0.0', siteId: 'demo', type: 'load', visitorId: sid, sessionId: sid, pageviewId: sid, signals: {} }), headers: HDR, ip: `198.51.100.${i + 1}` }) // IP riêng: không rate.single-page-sessions
+      await flush()
+      assert.equal((await bot.addSignals({ siteId: 'demo', sessionId: sid, signals: [id] })).type, 'human')
+    }
+    const other = randomUUID() // human không đối chứng: random 0.99 ≥ 0.1 → không ghi
+    await bot.collect({ body: JSON.stringify({ v: '1.0.0', siteId: 'demo', type: 'load', visitorId: other, sessionId: other, pageviewId: other, signals: {} }), headers: HDR, ip: '203.0.113.8' })
+    await flush()
+    await job(Date.now() + IDLE_MS + 1000)
+    assert.equal(rows.length, 100, id)
+    assert.ok(rows.every((r) => r.sampleRate === 1 && r.signals[id]))
+  }
+})

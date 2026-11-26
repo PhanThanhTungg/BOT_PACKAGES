@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { controlGroup, controlTable, groupCounts } from '../examples/express-demo/weekly-stats.js'
 
 // mvp2/06 §4 — script số liệu hằng tuần của express-demo: hiệu chỉnh lấy mẫu, cột synthetic, nhãn theo tuần, merchant mới nhất
 test('weekly-stats: tần suất tín hiệu có hiệu chỉnh sampleRate', (t) => {
@@ -28,4 +29,59 @@ test('weekly-stats: tần suất tín hiệu có hiệu chỉnh sampleRate', (t)
   assert.match(out, /'client\.webdriver'\s*│\s*'0\.0%'\s*│\s*'100\.0%'/)
   assert.doesNotMatch(out, /ip\.tor/)
   assert.match(out, /"Không phải bot" \/ đơn bị gắn cờ: 0 \/ 1 = 0\.0%/) // nhãn mới nhất có hiệu lực
+})
+
+// mvp2.1/01 §3 — nhóm đối chứng, bảng theo nhóm
+let n = 0
+const rec = ({ browser = 'chrome', signals = {}, type = 'human', sampleRate = 1, login = true } = {}) => ({
+  siteId: 'demo', sessionId: `s${n++}`, type, sampleRate, ua: { browser, os: 'windows', inApp: false }, asn: 45899, asnKind: 'other', privateRelay: false,
+  behavior: { interactions: 3 }, signals: { ...(login && { 'demo.login-ok': 1 }), ...signals },
+})
+const many = (k, o, sig, hit) => Array.from({ length: k }, (_, i) => rec({ ...o, signals: i < hit ? { [sig]: 1 } : {} }))
+const table = (rows, prev = [], labels = []) => controlTable(groupCounts(controlGroup(rows, labels)), groupCounts(controlGroup(prev, labels)))
+const row = (t, nhóm, giá_trị, id) => t.find((r) => r.nhóm === nhóm && r.giá_trị === giá_trị && r.id === id)
+
+test('tín hiệu 3% trên nhóm Brave (500), 0,2% toàn site → cảnh báo nhóm Brave; demo.login-ok không tự cảnh báo', () => {
+  const rows = [...many(500, { browser: 'brave' }, 'x.rule', 15), ...many(7000, {}, 'x.rule', 0)]
+  const t = table(rows)
+  assert.match(row(t, 'ua.browser', 'brave', 'x.rule').cảnh_báo, /> 1%/)
+  assert.equal(row(t, 'ua.os', 'windows', 'x.rule').cảnh_báo, '') // 15 / 7500 = 0,2%
+  assert.ok(!t.some((r) => r.id === 'demo.login-ok'))
+})
+
+test('1,5% trên nhóm 200 (3 session) → không cảnh báo; nhóm 150 → không in', () => {
+  assert.equal(row(table(many(200, {}, 'x.rule', 3)), 'ua.browser', 'chrome', 'x.rule').cảnh_báo, '')
+  assert.equal(table(many(150, {}, 'x.rule', 10)).length, 0)
+})
+
+test('4% trên human vô danh (không đối chứng), 0% trên đối chứng → không cảnh báo', () => {
+  const anon = Array.from({ length: 500 }, (_, i) => rec({ login: false, signals: i < 20 ? { 'x.rule': 1 } : {} }))
+  const t = table([...anon, ...many(300, {}, 'x.rule', 0)])
+  assert.ok(!t.some((r) => r.id === 'x.rule'))
+})
+
+test('đối chứng: mọi type (suspicious vẫn tính); loại nhãn synthetic / honeypot.link / form.honeypot; nhãn human không cần tín hiệu', () => {
+  const sus = rec({ type: 'suspicious', signals: { 'x.rule': 1 } })
+  const synth = rec(), trap = rec({ signals: { 'honeypot.link': 1 } }), form = rec({ signals: { 'form.honeypot': 1 } })
+  const merchant = rec({ login: false }), idle = { ...rec(), behavior: { interactions: 0 } }
+  const labels = [{ siteId: 'demo', sessionId: synth.sessionId, label: 'bot', source: 'synthetic' }, { siteId: 'demo', sessionId: merchant.sessionId, label: 'human', source: 'merchant' }]
+  assert.deepEqual(controlGroup([sus, synth, trap, form, merchant, idle], labels).map((f) => f.sessionId), [sus.sessionId, merchant.sessionId])
+})
+
+test('nhóm 150 bản ghi sampleRate 1 + 100 bản ghi sampleRate 0.1 → 250 ≥ 200 → in (không tính thành 1.150)', () => {
+  const rows = [...many(150, {}, 'x.rule', 1), ...Array.from({ length: 100 }, () => rec({ login: false, sampleRate: 0.1 }))]
+  const labels = rows.slice(150).map((f) => ({ siteId: 'demo', sessionId: f.sessionId, label: 'human', source: 'merchant' }))
+  assert.equal(row(table(rows, [], labels), 'ua.browser', 'chrome', 'x.rule').session, 250)
+})
+
+test('tăng > 2 lần so với tuần trước (tuần này ≥ 5) → cảnh báo; < 5 session → không', () => {
+  const prev = many(1000, {}, 'x.rule', 3) // 0,3%
+  assert.match(row(table(many(1000, {}, 'x.rule', 8), prev), 'ua.browser', 'chrome', 'x.rule').cảnh_báo, /×2/) // 0,8%
+  assert.equal(row(table(many(1000, {}, 'x.rule', 4), prev), 'ua.browser', 'chrome', 'x.rule').cảnh_báo, '')
+})
+
+test('nhóm asn: chỉ 20 ASN nhiều session nhất', () => {
+  const rows = Array.from({ length: 25 }, (_, a) => Array.from({ length: 10 + a }, () => ({ ...rec(), asn: a }))).flat()
+  const asns = [...groupCounts(rows).values()].filter((e) => e.group === 'asn').map((e) => Number(e.value))
+  assert.deepEqual(asns.sort((a, b) => a - b), Array.from({ length: 20 }, (_, i) => i + 5))
 })

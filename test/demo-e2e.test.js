@@ -92,6 +92,23 @@ describe('express-demo e2e', () => {
     assert.doesNotMatch(again.body, /challenge/) // qua cổng, chỉ sai mật khẩu
   })
 
+  test('mvp2.1/01 §3: login thành công qua /api/login → session có demo.login-ok (trọng số 0, không đổi nhãn)', async () => {
+    const sid = randomUUID()
+    await beacon(sid, 'load', {}, CHROME)
+    await sleep(300)
+    const ch = JSON.parse((await req('GET', `/bd/c?site=demo&s=${sid}`, { headers: CHROME })).body)
+    let n = 0
+    while (createHash('sha256').update(ch.salt + n).digest('hex') !== ch.challenge) n++
+    const red = await req('POST', '/bd/c', { headers: { ...CHROME, 'content-type': 'application/json' }, body: JSON.stringify({ siteId: 'demo', sessionId: sid, salt: ch.salt, number: n, signature: ch.signature, exp: ch.exp }) })
+    const { token } = JSON.parse(red.body)
+    const ok = await req('POST', '/api/login', { headers: { ...CHROME, ...FORM, 'x-bot-session': sid, 'x-bot-clearance': token }, body: 'email=a%40b.vn&password=demo' })
+    assert.equal(ok.status, 200)
+    await sleep(200)
+    const v = JSON.parse((await req('GET', `/api/verdict?sid=${sid}`)).body)
+    assert.ok(v.reasons.some((r) => r.id === 'demo.login-ok'))
+    assert.equal(v.type, 'human')
+  })
+
   test('session + clearance gọi /api/login quá 10 lượt / phút → 429 (api.burst-session một mình chỉ là suspicious)', async () => {
     const sid = randomUUID()
     await beacon(sid, 'load', {}, CHROME)

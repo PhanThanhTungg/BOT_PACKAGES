@@ -41,9 +41,10 @@ export const rescoreWith = (bot, store) => async (s) => {
 
 /**
  * Trả hàm chạy một lượt (gọi mỗi phút). keep(s) chạy cho mọi session nghỉ (chỗ ghi nhãn tự động), trả true nếu có đơn / có nhãn.
- * Lấy mẫu 06 §3: type ≠ human hoặc keep → 100%, human còn lại → humanRate. Session không được chọn vẫn đánh dấu featuresLoggedAt.
+ * Lấy mẫu 06 §3: type ≠ human, keep hoặc có tín hiệu đối chứng `control` (mvp2.1/01 §3) → 100%, human còn lại → humanRate.
+ * Session không được chọn vẫn đánh dấu featuresLoggedAt.
  */
-export function featuresJob({ sessions, write, humanRate = 0.1, keep = async () => false, rescore = async (s) => s, random = Math.random, idleMs = IDLE_MS }) {
+export function featuresJob({ sessions, write, humanRate = 0.1, keep = async () => false, rescore = async (s) => s, random = Math.random, idleMs = IDLE_MS, control = 'demo.login-ok' }) {
   let running = false
   return async (now = Date.now()) => {
     if (running) return 0
@@ -52,7 +53,7 @@ export function featuresJob({ sessions, write, humanRate = 0.1, keep = async () 
     try {
       for (let s of await sessions.idle(now - idleMs)) {
         s = await rescore(s)
-        const sampleRate = (await keep(s)) || s.type !== 'human' ? 1 : humanRate
+        const sampleRate = (await keep(s)) || s.type !== 'human' || s.signals?.[control] ? 1 : humanRate
         if (random() < sampleRate) { await write({ ...toFeatures(s), sampleRate }); n++ }
         await sessions.markLogged(s, now)
       }

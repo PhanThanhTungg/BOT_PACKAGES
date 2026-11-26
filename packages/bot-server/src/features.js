@@ -1,7 +1,7 @@
 // mvp2/06 §3 — dữ liệu đặc trưng cho MVP3. Không IP, visitorId, path, referrer.
 
 /** Tăng khi đổi ý nghĩa / cấu trúc bản ghi. */
-export const FEATURE_VERSION = 1
+export const FEATURE_VERSION = 2 // 2: mvp2.1/01 §3 — ua.browser 'brave', privateRelay
 
 // §3.1: chỉ header do trình duyệt sinh ra; thứ tự trong mảng = bit trong headerBits
 const BROWSER_HEADERS = ['host', 'connection', 'content-length', 'sec-ch-ua', 'sec-ch-ua-mobile', 'sec-ch-ua-platform', 'user-agent', 'content-type', 'accept', 'origin', 'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest', 'referer', 'accept-encoding', 'accept-language', 'priority']
@@ -64,9 +64,10 @@ export function toFeatures(session) {
     createdAt: s.firstSeen,
     scriptVersion: s.v ?? null,
     featureVersion: FEATURE_VERSION,
-    ua: uaFeatures(s.ua ?? ''),
+    ua: { ...uaFeatures(s.ua ?? ''), ...(s.client?.brave && { browser: 'brave' }) }, // Brave có UA giống hệt Chrome
     asn: s.asn ?? null,
     asnKind: s.asn == null ? null : sig['ip.datacenter'] ? 'hosting' : 'other',
+    privateRelay: !!sig['ip.private-relay'],
     country: s.country ?? null,
     client: { ...s.client },
     behavior: { ...s.counters, pageviews: s.pageviews ?? 0, leaves: s.leaves ?? 0 },
