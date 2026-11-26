@@ -1,0 +1,91 @@
+# 02 — Tín hiệu mâu thuẫn & theo dõi tín hiệu đang yếu
+
+> Package: `bot-client` (thu thêm 4 số), `bot-server` (2 luật), script số liệu trong `express-demo`.
+
+## Mục đích
+
+Các framework stealth hiện nay (patchright, rebrowser-patches, nodriver, selenium-driverless) **không gây ra** dấu vết CDP ngay từ đầu, thay vì che dấu vết sau khi đã có. Vì vậy các phép thử tìm chỗ khác biệt nhỏ trong API ngày càng ít tác dụng với chúng. Thứ chúng phải giả, và hay giả sai, là **giá trị**: UA, số nhân CPU, cảm ứng, màn hình. Nghiên cứu trên 507.080 request bot mua từ 20 dịch vụ "traffic thật" (nguồn ở [00 §8](00-scope.md#8-nguồn)):
+
+- **Mâu thuẫn trong một request:** iPhone không có cảm ứng, UA trái với `maxTouchPoints`, độ phân giải màn hình không tồn tại cho thiết bị đã khai (83 độ phân giải khác nhau cho "iPhone"; 9/10 độ phân giải lọt nhiều nhất không có thật).
+- **Mâu thuẫn theo thời gian:** cùng một cookie mà `platform`, `hardwareConcurrency`, `deviceMemory` đổi giữa các request. Thiết bị thật không làm vậy.
+- Thêm hai nhóm luật này vào DataDome và BotD làm tỷ lệ bot lọt giảm khoảng một nửa (~53% → ~29% và ~45% → ~23%; nguồn ghi nhãn hai công cụ không nhất quán nên không gán số cho từng công cụ). Trên 2.206 request người thật, chúng đạt 96,84% true negative. Gắn nhầm chủ yếu do **extension đổi UA**, ngoài ra Brave sinh một ít mâu thuẫn theo thời gian.
+
+Hệ thống đã có một phần: `client.platform-mismatch`, `client.uach-mismatch`, `client.worker-*`. File này thêm hai luật còn thiếu với chi phí thấp nhất. Gắn nhầm chủ yếu do extension đổi UA, nên luật mới nằm trong họ đã có: không cộng dồn với các luật UA hiện tại.
+
+## 1. Cảm ứng ↔ UA (`client.touch-mismatch`)
+
+### Thu (beacon `load`)
+
+| Trường | Giá trị |
+|---|---|
+| `mtp` | `navigator.maxTouchPoints` |
+| `sw`, `sh` | `screen.width`, `screen.height` |
+| `dpr` | `devicePixelRatio`, làm tròn 2 chữ số |
+
+Khoảng 60 byte gzip. Thêm `mtp`, `sw`, `sh`, `dpr` vào `NUM` của [features.js](../../packages/bot-server/src/features.js) để có trong `session.client` và `toFeatures()`.
+
+### Luật
+
+| id | Điều kiện | Trọng số | Nhóm | Họ |
+|---|---|---|---|---|
+| `client.touch-mismatch` | UA khớp `/iPhone\|iPad/` **hoặc** (`/Android/` **và** `/Mobile/`), **và** `mtp === 0` | 50 | trực tiếp | `ua` |
+
+- Chỉ xét chiều "UA mobile mà không có cảm ứng". Chiều ngược lại thì không: laptop Windows màn cảm ứng có `mtp > 0`, và iPad bản desktop khai UA Macintosh có `mtp = 5`.
+- Android ở chế độ "trang cho máy tính" khai UA Linux, iPad khai UA Mac, nên cả hai không khớp điều kiện.
+- Android tablet / TV không có `Mobile` trong UA nên không xét.
+- Chrome DevTools giả lập thiết bị bật giả lập cảm ứng nên `mtp > 0`. Dev chỉ đổi UA trong Network conditions thì dính, tối đa `suspicious` (đã có trong ma trận MVP2).
+- Họ `ua`: extension đổi UA sang iPhone trên máy desktop vốn đã dính `client.platform-mismatch` (40). Thêm luật này thì họ chỉ lên 50, vẫn là một họ, vẫn `suspicious`. Không vi phạm yêu cầu "extension đổi UA tối đa `suspicious`" của MVP2.
+
+### Màn hình: chỉ thu, chưa làm luật
+
+Luật "độ phân giải không tồn tại cho thiết bị đã khai" bắt được nhiều, nhưng cần danh sách độ phân giải theo dòng máy. Danh sách này lỗi thời mỗi khi có máy mới (iPhone mới mỗi năm, máy gập), và một danh sách sai là gắn nhầm hàng loạt. MVP2.1 chỉ thu `sw` / `sh` / `dpr` vào `features`. Sau ≥ 4 tuần số liệu thì quyết định có làm luật không, dựa trên phân bố thật của session `human` có tương tác thật theo `ua.os`.
+
+## 2. Phần cứng đổi trong session (`client.state-changed`)
+
+| id | Điều kiện | Trọng số | Nhóm | Họ |
+|---|---|---|---|---|
+| `client.state-changed` | Beacon `load` (không phải beacon đầu) của một session có `hc`, `dm` hoặc `mtp` khác giá trị trong `session.client` (giá trị của beacon `load` đầu tiên). Bỏ qua khi một trong hai bên không có giá trị | 50 | trực tiếp | `tamper` |
+
+- Không tốn thêm lượt đọc store: `mergeSession` đã trả session có `client` của beacon đầu (store chỉ ghi `client` khi session chưa có). So `clientValues(raw)` của beacon hiện tại với `session.client` ngay sau `mergeSession`.
+- **Chỉ so ba trường này.** Không so `renderer` (laptop hai GPU đổi GPU giữa chừng), kích thước cửa sổ / màn hình (kéo cửa sổ sang màn hình khác) hay ngôn ngữ (người dùng đổi cài đặt).
+- Brave làm nhiễu `hardwareConcurrency` theo seed của từng site trong mỗi phiên trình duyệt, nên trong một session giá trị vẫn ổn định. **Phải có trong ma trận người thật** vì nghiên cứu ghi nhận Brave có sinh mâu thuẫn theo thời gian (nhưng không nói cụ thể trường nào).
+- Session theo tab (`sessionStorage`), nên Ctrl+click sang tab mới vẫn cùng thiết bị, cùng giá trị.
+- Họ `tamper` cùng `client.tampered-api` / `client.worker-mismatch`: cùng một sự việc ("giá trị navigator bị sửa"), chỉ tính cái nặng nhất.
+- **Không xét theo `visitorId`** (xuyên session). Xuyên session thì nâng cấp RAM, cắm eGPU, đổi máy cùng profile đồng bộ đều hợp lệ. Xét lại khi có số liệu.
+
+## 3. Theo dõi `client.cdp`
+
+Tình trạng hiện tại (nguồn ở [00 §8](00-scope.md#8-nguồn)):
+
+- Hai commit V8 tháng 05/2025 ("Avoid error side effects in DevTools", "Apply getter guard throughout error preview") làm DevTools không gọi getter do người dùng định nghĩa khi xem trước lỗi. Cách bắt CDP kinh điển (getter `stack` trên chính `Error`) chết từ đó, kể cả với Puppeteer / Playwright mặc định.
+- Cách trong [signals.js](../../packages/bot-client/src/signals.js) (getter trên prototype của **lớp con** `Error`) vẫn chạy trên Chrome 154 theo spike 13/11/2026. Đây là một trong các đường vượt bản vá đã được công bố, và V8 có thể đóng nó bất cứ lúc nào.
+- patchright / rebrowser-patches chạy JS trong context cô lập, không bật `Runtime`. patchright còn tắt hẳn `Console`. nodriver không dùng các đường này. Ba công cụ đó không bao giờ dính `client.cdp`.
+
+Không sửa luật. Thêm cảnh báo để biết ngay khi tín hiệu chết:
+
+- Nhãn `synthetic` thêm trường `tool` (tên kịch bản trong [bot-matrix.js](../../examples/express-demo/bot-matrix.js), ví dụ `puppeteer-default`, `playwright-default`, `patchright`).
+- `weekly-stats.js` in tỷ lệ `client.cdp` theo `tool`. Tỷ lệ trên `puppeteer-default` hoặc `playwright-default` < 90% thì cảnh báo: kiểm lại trên Chrome mới. Tín hiệu đã chết thì đặt trọng số 0 qua `weights` và ghi lại trong [MVP1 06](../mvp1/06-scoring.md).
+- Cùng bảng đó áp cho mọi tín hiệu client, không riêng `client.cdp`. Ví dụ `client.webdriver` trên Playwright: Playwright vẫn đặt `navigator.webdriver = true` ở cả ba chế độ (nguồn chưa kiểm chứng).
+
+**Vẫn còn tác dụng với patchright:** patchright không giả GPU / font / canvas / audio. `client.headless-renderer` (SwiftShader / llvmpipe trên máy chủ không GPU) và `ip.datacenter` vẫn bắt được nó khi chạy trên cloud. Ma trận bot đã có ca "patchright trên AWS" ([MVP2 08 §5](../mvp2/08-scoring.md#5-ví-dụ-thành-test-case)).
+
+## Test case
+
+| Tình huống | Kỳ vọng |
+|---|---|
+| Safari iPhone thật | `mtp = 5`, không `client.touch-mismatch` |
+| Chrome Android điện thoại thật | Không `client.touch-mismatch` |
+| Chrome Android bật "trang cho máy tính" | UA Linux → không xét |
+| iPad bản desktop (UA Macintosh) | Không xét |
+| Laptop Windows màn cảm ứng | Không xét |
+| Chrome desktop + extension đổi UA sang iPhone | `client.platform-mismatch` + `client.touch-mismatch`, họ `ua` = 50 → `suspicious` |
+| Chrome DevTools giả lập iPhone (bật cảm ứng) | Không `client.touch-mismatch` |
+| puppeteer-extra-stealth giả UA iPhone trên Linux | `client.touch-mismatch` |
+| Session có 2 beacon `load`, `hc` 8 rồi 4 | `client.state-changed` |
+| Session có 2 beacon `load`, `hc` 8 rồi không có `hc` | Không `client.state-changed` |
+| Session có 2 beacon `load`, `renderer` khác nhau (laptop hai GPU) | Không `client.state-changed` |
+| Session có 2 beacon `load`, `iw` / `sw` khác nhau | Không `client.state-changed` |
+| Brave, 10 trang trong cùng session | Không `client.state-changed` |
+| Anti-detect đổi `hc` mỗi lần tải trang, UA iPhone trên desktop | `client.touch-mismatch` + `client.state-changed` → `bot` |
+| `client.state-changed` cùng `client.tampered-api` | Họ `tamper` chỉ tính 60 |
+| `weekly-stats.js`: `client.cdp` trên `puppeteer-default` 40% | Có cảnh báo |
