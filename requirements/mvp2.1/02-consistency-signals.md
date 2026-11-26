@@ -33,6 +33,7 @@ Khoảng 60 byte gzip. Thêm `mtp`, `sw`, `sh`, `dpr` vào `NUM` của [features
 - Chỉ xét chiều "UA mobile mà không có cảm ứng". Chiều ngược lại thì không: laptop Windows màn cảm ứng có `mtp > 0`, và iPad bản desktop khai UA Macintosh có `mtp = 5`.
 - Android ở chế độ "trang cho máy tính" khai UA Linux, iPad khai UA Mac, nên cả hai không khớp điều kiện.
 - Android tablet / TV không có `Mobile` trong UA nên không xét.
+- Ca ngách sẽ dính: WebView của ứng dụng Android chạy trên Chromebook không có màn cảm ứng (UA Android Mobile, `mtp = 0`). Tối đa `suspicious`, UA không có `CrOS` nên nằm trong nhóm `ua.os = android`, theo dõi qua nhóm đó ở [01 §3](01-reduce-false-positives.md).
 - Chrome DevTools giả lập thiết bị bật giả lập cảm ứng nên `mtp > 0`. Dev chỉ đổi UA trong Network conditions thì dính, tối đa `suspicious` (đã có trong ma trận MVP2).
 - Họ `ua`: extension đổi UA sang iPhone trên máy desktop vốn đã dính `client.platform-mismatch` (40). Thêm luật này thì họ chỉ lên 50, vẫn là một họ, vẫn `suspicious`. Không vi phạm yêu cầu "extension đổi UA tối đa `suspicious`" của MVP2.
 
@@ -48,7 +49,7 @@ Luật "độ phân giải không tồn tại cho thiết bị đã khai" bắt 
 
 - Không tốn thêm lượt đọc store: `mergeSession` đã trả session có `client` của beacon đầu (store chỉ ghi `client` khi session chưa có). So `clientValues(raw)` của beacon hiện tại với `session.client` ngay sau `mergeSession`.
 - **Chỉ so ba trường này.** Không so `renderer` (laptop hai GPU đổi GPU giữa chừng), kích thước cửa sổ / màn hình (kéo cửa sổ sang màn hình khác) hay ngôn ngữ (người dùng đổi cài đặt).
-- Brave làm nhiễu `hardwareConcurrency` theo seed của từng site trong mỗi phiên trình duyệt, nên trong một session giá trị vẫn ổn định. **Phải có trong ma trận người thật** vì nghiên cứu ghi nhận Brave có sinh mâu thuẫn theo thời gian (nhưng không nói cụ thể trường nào).
+- Brave làm nhiễu `hardwareConcurrency` theo seed của từng site trong mỗi phiên trình duyệt, nên trong một session giá trị vẫn ổn định. **Phải có trong ma trận người thật** vì nghiên cứu ghi nhận Brave có sinh mâu thuẫn theo thời gian (nhưng không nói cụ thể trường nào), và theo dõi trên nhóm `ua.browser = brave` ([01 §3](01-reduce-false-positives.md)).
 - Session theo tab (`sessionStorage`), nên Ctrl+click sang tab mới vẫn cùng thiết bị, cùng giá trị.
 - Họ `tamper` cùng `client.tampered-api` / `client.worker-mismatch`: cùng một sự việc ("giá trị navigator bị sửa"), chỉ tính cái nặng nhất.
 - **Không xét theo `visitorId`** (xuyên session). Xuyên session thì nâng cấp RAM, cắm eGPU, đổi máy cùng profile đồng bộ đều hợp lệ. Xét lại khi có số liệu.
@@ -63,7 +64,8 @@ Tình trạng hiện tại (nguồn ở [00 §8](00-scope.md#8-nguồn)):
 
 Không sửa luật. Thêm cảnh báo để biết ngay khi tín hiệu chết:
 
-- Nhãn `synthetic` thêm trường `tool` (tên kịch bản trong [bot-matrix.js](../../examples/express-demo/bot-matrix.js), ví dụ `puppeteer-default`, `playwright-default`, `patchright`).
+- [bot-matrix.js](../../examples/express-demo/bot-matrix.js) hiện chỉ có hai ca: beacon giả và Chrome headless điều khiển bằng CDP tự viết. Thêm ba ca dùng thư viện thật: `puppeteer-default`, `playwright-default`, `patchright` (thêm ba gói này vào `devDependencies` của `express-demo`, không vào package). Ca CDP tự viết giữ tên `raw-cdp`.
+- Nhãn `synthetic` thêm trường `tool` (tên ca ở trên). `/internal/labels` của `express-demo` nhận thêm `tool` (chuỗi `[\w-]{1,32}`), `label()` trong `bot-matrix.js` gửi kèm.
 - `weekly-stats.js` in tỷ lệ `client.cdp` theo `tool`. Tỷ lệ trên `puppeteer-default` hoặc `playwright-default` < 90% thì cảnh báo: kiểm lại trên Chrome mới. Tín hiệu đã chết thì đặt trọng số 0 qua `weights` và ghi lại trong [MVP1 06](../mvp1/06-scoring.md).
 - Cùng bảng đó áp cho mọi tín hiệu client, không riêng `client.cdp`. Ví dụ `client.webdriver` trên Playwright: Playwright vẫn đặt `navigator.webdriver = true` ở cả ba chế độ (nguồn chưa kiểm chứng).
 

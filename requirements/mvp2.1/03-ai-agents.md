@@ -11,32 +11,43 @@ Agent điều khiển trình duyệt (ChatGPT agent, Claude for Chrome, Comet, A
 
 ## 1. Click dịch chuyển tức thời (`behavior.click-teleport`)
 
-### Thu (`behavior.js`, gửi trong beacon `leave`)
+### Thu (`behavior.js`, gửi trong beacon `leave` và `form`)
 
-Theo dõi `pointermove` trusted có `pointerType === 'mouse'`: vị trí cuối, số lần move kể từ click trước, và move cuối có phải một **cú nhảy** không (khoảng cách tới vị trí trước > 300 px, hoặc là move đầu tiên của trang).
+Đếm trên **`pointerdown`** trusted có `pointerType === 'mouse'` và `button === 0`, không đếm trên `click`. Lý do: bàn phím (Enter / Space) và trình đọc màn hình dùng accessibility API sinh `click` nhưng **không** sinh `pointerdown`; còn click thứ hai do `<label>` chuyển sang input liên kết cũng không có `pointerdown` riêng, nên không bị đếm đôi. CDP `Input.dispatchMouseEvent` `mousePressed` có sinh `pointerdown` trusted.
 
-Với mỗi `click` trusted có `pointerType === 'mouse'` **và** `detail ≥ 1`:
+Theo dõi chuyển động bằng listener `mousemove` trusted **đã có** trong `behavior.js` (không thêm listener `pointermove`). Toạ độ dùng `clientX` / `clientY` (theo viewport, không đổi khi cuộn trang). Trạng thái của mỗi trang:
+
+- `last`: vị trí move cuối. Lúc trang mới tải, lấy toạ độ bấm cuối của trang trước trong tab (đọc từ `sessionStorage`), không có thì `null`.
+- `moves`: số move kể từ lần bấm trước (hoặc từ lúc tải trang).
+- `jump`: move cuối là **cú nhảy**, tức là cách `last` trước nó > 300 px, hoặc là move đầu tiên khi `last` là `null`.
+
+Với mỗi `pointerdown` hợp lệ:
 
 - `ck` += 1.
-- `tp` += 1 nếu **một trong hai**:
-  - Không có move nào trước đó, hoặc vị trí click lệch vị trí move cuối > 5 px. Đây là trường hợp agent bắn `mousePressed` qua CDP mà không gửi move.
-  - Từ click trước tới click này chỉ có ≤ 1 move **và** move đó là cú nhảy. Đây là `page.click()` của Playwright / Puppeteer: một `mouse.move()` thẳng tới đích rồi bấm.
-- Reset bộ đếm move.
+- `tp` += 1 nếu **một trong ba**:
+  1. `last` là `null`: trang chưa có move nào và tab chưa có lần bấm nào trước đó. Đây là agent bắn `mousePressed` qua CDP mà không gửi move.
+  2. Vị trí bấm lệch `last` > 5 px. Đây cũng là agent bấm mà không gửi move, ở trang đã có move hoặc đã có lần bấm trước.
+  3. `moves === 1` **và** `jump`. Đây là `page.click()` của Playwright / Puppeteer: một `mouse.move()` thẳng tới đích rồi bấm.
+- Đặt `moves = 0`. Ghi toạ độ bấm vào `last` và vào `sessionStorage` (chỉ trong tab, **không** gửi đi).
 
-Chỉ gửi hai số `ck`, `tp`. Không gửi toạ độ. Khoảng 200 byte gzip.
+`moves === 0` và vị trí bấm trùng `last` (±5 px) thì **không** tính: con trỏ đứng yên, bấm lại cùng chỗ.
+
+**Gửi:** chỉ hai số `ck`, `tp`, không gửi toạ độ. Gửi trong beacon `leave` như `interactions`, và **cả trong beacon `form`** ([form.js](../../packages/bot-client/src/form.js)): beacon `form` gửi phần đếm tới lúc submit rồi đặt `ck` / `tp` về 0, nên beacon `leave` sau đó chỉ gửi phần còn lại, không cộng đôi. Lý do: `leave` chỉ đi khi `pagehide` / tab bị ẩn / đổi route. Agent làm trọn một tác vụ trên một trang (form login, checkout một trang) gọi API trước khi có `leave`, nên `middleware()` sẽ không thấy tín hiệu đúng lúc cần. Khoảng 250 byte gzip.
 
 **Vì sao như vậy là an toàn với người thật:**
 
 | Người thật | Vì sao không tính |
 |---|---|
-| Bấm nút "+" số lượng 5 lần liền không rời chuột | Click trùng vị trí move cuối, và move cuối không phải cú nhảy |
-| Đưa chuột tới nút, đọc 3 giây rồi mới bấm | Không giới hạn thời gian: chỉ đếm move kể từ click trước, mà đường tới nút có hàng chục move |
-| Bàn phím: Enter / Space trên nút | `detail = 0` |
-| Trình đọc màn hình kích hoạt bằng accessibility API (NVDA / VoiceOver) | `detail = 0` hoặc không có `pointerType = mouse` |
+| Bấm nút "+" số lượng 5 lần liền không rời chuột | `moves = 0`, vị trí bấm trùng `last` |
+| Bấm "Trang sau" qua 5 trang (tải lại cả trang), con trỏ đứng yên trên nút | Trang mới lấy `last` = chỗ bấm của trang trước từ `sessionStorage`; bấm trùng chỗ đó |
+| Như trên nhưng nhích chuột một chút trước khi bấm | Move đầu cách `last` < 300 px nên không phải cú nhảy |
+| Đưa chuột tới nút, đọc 3 giây rồi mới bấm | Không giới hạn thời gian: chỉ đếm move kể từ lần bấm trước, mà đường tới nút có hàng chục move |
+| Bàn phím: Enter / Space trên nút | Không có `pointerdown` |
+| Trình đọc màn hình kích hoạt bằng accessibility API (NVDA / VoiceOver) | Không có `pointerdown` |
 | Điện thoại, máy tính bảng cảm ứng, bút | `pointerType` khác `mouse` |
-| Safari bản cũ có `click` không phải `PointerEvent` (không có `pointerType`) | Không tính |
+| Bấm chuột phải / chuột giữa | `button` khác 0 |
 
-**Rủi ro còn lại (phải có trong ma trận người thật):** macOS Voice Control / Windows Voice Access ("click Gửi"); JAWS mô phỏng click chuột (đưa con trỏ hệ điều hành tới phần tử); Remote Desktop / VDI / VNC (con trỏ cập nhật thưa); phần mềm chia chuột giữa nhiều máy (Synergy / Barrier). Các nhóm này có thể dính, nên trọng số 50: một mình không thành `bot`, chỉ thành `suspicious` → challenge PoW không có UI.
+**Rủi ro còn lại (phải có trong ma trận người thật):** macOS Voice Control / Windows Voice Access / Dragon NaturallySpeaking ("click Gửi", mouse grid); JAWS / NVDA mô phỏng click chuột khi phần tử không có hành động mặc định (đưa con trỏ hệ điều hành tới phần tử, có sinh `pointerdown`); Remote Desktop / VDI / VNC (con trỏ cập nhật thưa); phần mềm chia chuột giữa nhiều máy (Synergy / Barrier); người dùng vừa mở trang ở tab mới (chưa có `last`) rồi bấm ngay chỗ con trỏ đang nằm mà không nhích chuột. Các nhóm này có thể dính, nên trọng số 50: một mình không thành `bot`, chỉ thành `suspicious` → challenge PoW không có UI.
 
 ### Luật (cấp session, `sessionSignals`)
 
@@ -44,7 +55,7 @@ Chỉ gửi hai số `ck`, `tp`. Không gửi toạ độ. Khoảng 200 byte gzi
 |---|---|---|---|
 | `behavior.click-teleport` | Session cộng dồn `ck ≥ 3` và `tp / ck ≥ 0,8` | 50 | trực tiếp, họ riêng |
 
-- `ck`, `tp` cộng vào `session.counters` như `interactions` ([client-signals.js](../../packages/bot-server/src/client-signals.js) `leaveSignals`), xét ở mỗi beacon và ở `getVerdict()`.
+- `ck`, `tp` từ beacon `leave` / `load-leave` / `form` cộng vào `session.counters` như `interactions` ([client-signals.js](../../packages/bot-server/src/client-signals.js) `leaveSignals`), xét ở mỗi beacon, ở `getVerdict()` và ở `middleware()` (qua `sessionSignals`).
 - Ngưỡng 3 click: agent làm một tác vụ thường click nhiều lần (tìm, chọn, thêm giỏ, gửi). Người thật 1–2 click có lệch cũng không đủ.
 - **Giới hạn:** agent bắt chước đường chuột (ví dụ `ghost-cursor`) hoặc click hai nút cách nhau < 300 px liên tiếp thì lọt. Đó là phần của [MVP3 02](../mvp3/02-behavior-detail.md). Trên ma trận agent, tín hiệu này chỉ cần nâng tỷ lệ `suspicious`, không cần bắt hết.
 
@@ -70,8 +81,22 @@ Phạt chữ ký sai bằng `ua.fake-good-bot` cũng **không thêm bảo vệ n
 | Có `Signature-Agent` của agent đã biết nhưng thiếu `Signature` hoặc `Signature-Input` | Như không ký | `agent.signature-invalid`, xét tiếp |
 | Không có header chữ ký | Như không ký | Giữ nguyên |
 
-- `agent.signature-invalid` gọi `onError` tối đa 1 lần / giờ / site, với thông điệp: "Chữ ký Web Bot Auth sai: kiểm tra proxy có giữ `Host` và các header `Signature*` không".
-- Adapter Express truyền `host` cho `@authority` từ `req.hostname` (Express tự xét `trust proxy` + `X-Forwarded-Host`) thay vì header `Host` thô. Hàm lõi nhận thêm tham số `authority`; không truyền thì dùng `Host` như cũ.
+- `agent.signature-invalid` gọi `onError` tối đa 1 lần / giờ / site, với thông điệp: "Chữ ký Web Bot Auth sai: kiểm tra proxy có giữ các header `Signature*` không, và host của site đã khai trong `origins` chưa".
+
+### `@authority`: lấy từ cấu hình site, không từ header
+
+**Không** dùng `req.hostname` / `X-Forwarded-Host`:
+
+- **Mở lỗ phát lại chữ ký sang site khác.** Express 5 lấy giá trị **đầu tiên** của `X-Forwarded-Host` khi `trust proxy` tin địa chỉ gửi tới, và nginx mặc định chuyển nguyên header này từ client sang app. Kẻ điều hành site A nhận request đã ký của ChatGPT agent, phát lại tới site B kèm `X-Forwarded-Host: A` trong thời hạn của chữ ký → B tính `@authority = A`, chữ ký hợp lệ → `good-bot`, qua mọi luật. Gắn chữ ký vào `@authority` chính là để chặn việc này.
+- **Không sửa được ca đã nêu.** `proxy_pass http://app:3000` không giữ `Host` thì nginx cũng không đặt `X-Forwarded-Host`, nên `req.hostname` vẫn là `app`. Ngoài ra `req.hostname` bỏ port.
+
+**Đổi:** hàm lõi nhận thêm `authorities` (mảng host tin được). Thử `@authority` lần lượt với header `Host`, rồi với host (kèm port nếu có) của từng mục trong `site.origins` (lấy từ `resolveSite`, là cấu hình của chính site, client không sửa được). Khớp một cái là đủ. Không cái nào khớp → `'invalid'`.
+
+- Proxy đổi `Host` → vẫn khớp host trong `origins` → agent thật hợp lệ.
+- Phát lại từ site A → A không nằm trong `origins` của B → `'invalid'`.
+- Mỗi lần thử là một lần `verify` Ed25519 (~0,1 ms). `origins` thường 1–3 mục nên không ảnh hưởng p95. Bỏ trùng trước khi thử.
+- Site không khai `origins` → chỉ thử `Host`, như MVP2.
+- README: site đặt sau proxy phải khai đủ host trong `origins` (vốn đã cần cho CORS của beacon).
 - **Không đổi** luật UA: UA `GPTBot` / `Googlebot` từ IP ngoài dải công bố vẫn là `ua.fake-good-bot`. Đó là giả UA, không phải chữ ký hỏng.
 
 ## 3. Agent có chữ ký: danh tính ≠ ý định
@@ -105,15 +130,22 @@ Phạt chữ ký sai bằng `ua.fake-good-bot` cũng **không thêm bảo vệ n
 | Người thật click 5 nút khác nhau bằng chuột | `tp = 0`, không `behavior.click-teleport` |
 | Người thật bấm nút "+" 5 lần liền | `tp = 0` |
 | Người thật đưa chuột tới nút, chờ 3 giây rồi click | Không tính `tp` |
+| Bấm "Trang sau" qua 5 trang (tải lại cả trang), không động chuột | `ck = 5`, `tp ≤ 1` (chỉ lần bấm đầu tiên của tab nếu trang đầu cũng chưa có move) |
+| Như trên, nhích chuột < 300 px trước mỗi lần bấm | `tp = 0` |
+| Click vào `<label>` của checkbox | `ck` += 1 (không đếm đôi click chuyển sang input) |
 | Điều hướng toàn bằng bàn phím, Enter trên 5 nút | `ck = 0` |
 | Cảm ứng trên điện thoại, 5 lần chạm | `ck = 0` |
 | Playwright `page.click()` 5 nút cách nhau > 300 px | `tp / ck ≥ 0,8` → `behavior.click-teleport` |
-| CDP `Input.dispatchMouseEvent` `mousePressed` / `mouseReleased` không có move | `tp` tăng mỗi click |
+| CDP `Input.dispatchMouseEvent` `mousePressed` / `mouseReleased` không có move, 5 nút khác nhau | `tp` tăng mỗi lần bấm |
+| Agent điền form login một trang rồi bấm gửi (3 lần bấm dịch chuyển), API login gọi ngay sau đó | Beacon `form` mang `ck` / `tp` → `middleware()` ở `/api/login` thấy `behavior.click-teleport` |
+| Beacon `form` rồi beacon `leave` cùng trang | Tổng `ck` / `tp` trên session bằng số lần bấm thật, không cộng đôi |
 | Session chỉ có 2 click đều dịch chuyển | Chưa đủ `ck ≥ 3`, không gắn |
 | macOS Voice Control "click" 5 nút | Ghi lại kết quả; tối đa `suspicious` |
 | Remote Desktop, click 10 nút | Ghi lại kết quả; tối đa `suspicious` |
 | ChatGPT agent, chữ ký hợp lệ | `good-bot`, `verifiedBot: 'chatgpt-agent'`, `agent: true` |
-| ChatGPT agent sau proxy đổi `Host`, adapter dùng `req.hostname` với `trust proxy` đúng | Chữ ký hợp lệ → `good-bot` |
+| ChatGPT agent sau proxy đổi `Host` thành `app:3000`, site khai `origins: ['https://shop.example']` | Khớp `shop.example` → `good-bot` |
+| Chữ ký hợp lệ cho `a.example`, phát lại tới site B (`origins` không có `a.example`) kèm `X-Forwarded-Host: a.example`, `trust proxy` bật | `agent.signature-invalid`, **không** `good-bot` |
+| Site khai `origins: ['https://shop.example:8443']`, agent ký `shop.example:8443` | Khớp (giữ port) → `good-bot` |
 | Chữ ký `chatgpt.com` sai, UA Chrome, header đủ | `agent.signature-invalid`, xét tiếp → `human` / `unknown` theo các tín hiệu khác; **không** `ua.fake-good-bot` |
 | Chữ ký sai, `python-requests` | `agent.signature-invalid` + `ua.http-library` → `bot` |
 | `Signature-Agent: "https://chatgpt.com"` nhưng thiếu `Signature` | `agent.signature-invalid`; `onError` 1 lần / giờ |

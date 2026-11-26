@@ -1,6 +1,6 @@
 # MVP2.1 — Bắt thêm bot, bớt chặn nhầm
 
-> Bản bổ sung sau MVP2, **không** phải giai đoạn "2.1 Phát hiện" trong [MVP2 §7](../mvp2/00-scope.md#7-kế-hoạch-triển-khai). Chỉ sửa hai package hiện có, không thêm phụ thuộc. Mọi quyết định của MVP1–2 giữ nguyên trừ khi file này ghi rõ là đổi. Nền tảng: [../overview.md](../overview.md), [../mvp2/00-scope.md](../mvp2/00-scope.md), bảng điểm [MVP1 06](../mvp1/06-scoring.md) + [MVP2 08](../mvp2/08-scoring.md).
+> Bản bổ sung sau MVP2, **không** phải giai đoạn "2.1 Phát hiện" trong [MVP2 §7](../mvp2/00-scope.md#7-kế-hoạch-triển-khai). Chỉ sửa hai package hiện có, hai package không thêm phụ thuộc. Script mẫu trong `express-demo` được thêm thư viện tự động hoá (Puppeteer, Playwright, patchright) cho ma trận bot ([02 §3](02-consistency-signals.md#3-theo-dõi-clientcdp)). Mọi quyết định của MVP1–2 giữ nguyên trừ khi file này ghi rõ là đổi. Nền tảng: [../overview.md](../overview.md), [../mvp2/00-scope.md](../mvp2/00-scope.md), bảng điểm [MVP1 06](../mvp1/06-scoring.md) + [MVP2 08](../mvp2/08-scoring.md).
 
 ## 1. Vì sao có MVP2.1
 
@@ -13,7 +13,7 @@ Kết quả nghiên cứu (11/2026, nguồn ở §8) cho thấy ba điều về 
 MVP2.1 coi là thành công khi:
 
 - Trên `express-demo`, ma trận bot thêm (§6) có tỷ lệ `bot` + `suspicious` cao hơn cuối MVP2: trình duyệt anti-detect đổi fingerprint, UA giả mobile, agent điều khiển trình duyệt.
-- Ma trận người thật (§6) **không** có ca nào bị nâng nhãn so với cuối MVP2. Nhóm hỗ trợ tiếp cận (bàn phím, trình đọc màn hình, điều khiển bằng giọng nói) tối đa `suspicious`.
+- Ma trận người thật (§6) **không** có ca nào vượt mức kỳ vọng ghi trong ma trận. Ca không ghi chú phải giữ `human` như cuối MVP2. Ca ghi "tối đa `suspicious`" (điều khiển bằng giọng nói, VDI / Remote Desktop, Mullvad, DevTools giả lập) được phép lên `suspicious` → challenge, không bao giờ `bot`.
 - Số liệu tuần cho thấy được tỷ lệ gắn nhầm **theo từng nhóm** (trình duyệt, hệ điều hành, in-app, loại mạng), không chỉ trên toàn site.
 
 ## 2. Phạm vi
@@ -40,7 +40,7 @@ MVP2.1 coi là thành công khi:
 | `behavior.click-teleport` | 50 | trực tiếp | riêng | [03 §1](03-ai-agents.md) |
 | `agent.signature-invalid` | 0 | môi trường | — | [03 §2](03-ai-agents.md) — thay `ua.fake-good-bot` khi chữ ký Web Bot Auth sai |
 
-Không đổi trọng số hay ngưỡng nào của MVP1–2. **Đổi một hành vi:** chữ ký Web Bot Auth sai không còn sinh `ua.fake-good-bot` mà sinh `agent.signature-invalid` rồi xét tiếp ([03 §2](03-ai-agents.md)). Lý do: proxy đổi `Host` làm agent thật bị gắn `bot`, và phạt nặng không thêm bảo vệ vì kẻ giả mạo chỉ cần bỏ chữ ký là né được. Mọi tín hiệu mới đi theo [MVP2 08 §3](../mvp2/08-scoring.md#3-bật-dần-tín-hiệu-mới): chạy với trọng số 0 **≥ 2 tuần** (dài hơn mức 1 tuần của MVP2 vì đụng nhóm hỗ trợ tiếp cận và trình duyệt riêng tư), tín hiệu nào > 1% trên session `human` có tương tác thật **của bất kỳ nhóm nào có ≥ 200 session** ([01 §3](01-reduce-false-positives.md)) thì sửa luật trước khi bật.
+Không đổi trọng số hay ngưỡng nào của MVP1–2. **Đổi một hành vi:** chữ ký Web Bot Auth sai không còn sinh `ua.fake-good-bot` mà sinh `agent.signature-invalid` rồi xét tiếp ([03 §2](03-ai-agents.md)). Lý do: proxy đổi `Host` làm agent thật bị gắn `bot`, và phạt nặng không thêm bảo vệ vì kẻ giả mạo chỉ cần bỏ chữ ký là né được. Mọi tín hiệu mới đi theo [MVP2 08 §3](../mvp2/08-scoring.md#3-bật-dần-tín-hiệu-mới): chạy với trọng số 0 **≥ 2 tuần** (dài hơn mức 1 tuần của MVP2 vì đụng nhóm hỗ trợ tiếp cận và trình duyệt riêng tư), tín hiệu nào > 1% **và** ≥ 5 session trên session `human` có tương tác thật **của bất kỳ nhóm nào có ≥ 200 session** ([01 §3](01-reduce-false-positives.md)) thì sửa luật trước khi bật. Nhóm hỗ trợ tiếp cận không tách được qua UA nên số liệu tuần không đo được họ: với nhóm này, ma trận người thật ở §6 là cổng duy nhất và **bắt buộc đạt** trước khi bật trọng số.
 
 Không tín hiệu mới nào ≥ 70: một mình không bao giờ thành `bot`, cần thêm một họ trực tiếp khác.
 
@@ -53,9 +53,11 @@ Không tín hiệu mới nào ≥ 70: một mình không bao giờ thành `bot`,
 | Trình duyệt anti-detect đổi `hardwareConcurrency` mỗi trang, UA iPhone trên máy desktop | `client.touch-mismatch`, `client.state-changed` | 100 | `bot` |
 | Claude for Chrome / Comet chạy trên máy người dùng, click 5 nút | `behavior.click-teleport` | 50 | `suspicious` → challenge |
 | Browser Use trên AWS | `behavior.click-teleport`, `ip.datacenter`, `client.headless-renderer` | 100 | `suspicious` (chỉ một họ trực tiếp) |
-| Script Puppeteer gán `el.value` bằng `page.evaluate` rồi `page.click()` nút gửi | `behavior.click-teleport`, `form.untrusted-fill`, `ip.datacenter` | 100 | `bot` (hai họ trực tiếp). `fill()` / `type()` của Playwright sinh sự kiện trusted nên **không** có `form.untrusted-fill` |
+| Script patchright trên máy có GPU, mạng dân cư, gán `el.value` bằng `page.evaluate` rồi `page.click()` nút gửi | `behavior.click-teleport`, `form.untrusted-fill` | 100 | `bot` (hai họ trực tiếp). Dùng patchright vì Puppeteer / Playwright mặc định đã dính `client.webdriver` (100) từ MVP1. `fill()` / `type()` của Playwright sinh sự kiện trusted nên **không** có `form.untrusted-fill` |
 | ChatGPT agent có chữ ký hợp lệ | — | 0 | `good-bot`, `verifiedBot: 'chatgpt-agent'` |
-| Người dùng bàn phím / trình đọc màn hình bấm Enter trên nút | — | 0 | `human` (click `detail = 0` không tính) |
+| Chữ ký ChatGPT agent lấy từ site khác, phát lại kèm `X-Forwarded-Host` giả | `agent.signature-invalid` | 0 | Xét tiếp như request không ký, **không** `good-bot` ([03 §2](03-ai-agents.md)) |
+| Người dùng bàn phím / trình đọc màn hình bấm Enter trên nút | — | 0 | `human` (không có `pointerdown` nên không tính) |
+| Người thật bấm "Trang sau" qua 5 trang, con trỏ đứng yên trên nút | — | 0 | `human` (click trùng chỗ click của trang trước, [03 §1](03-ai-agents.md)) |
 
 ## 4. Yêu cầu phi chức năng
 
@@ -64,8 +66,8 @@ Không tín hiệu mới nào ≥ 70: một mình không bao giờ thành `bot`,
 | `bot-client` | Thêm < 0,5 KB gzip. Hiện tại 4,6 KB, trần vẫn là 10 KB |
 | `bot-server` | Vẫn p95 < 20 ms. Tra Private Relay phải là **tìm nhị phân** trên mảng khoảng đã sắp xếp, không dùng `net.BlockList` (danh sách hàng trăm nghìn dải; BlockList quét tuyến tính, [ip-reputation.js](../../packages/bot-server/src/ip-reputation.js) đã ghi giới hạn này với ~20 nghìn dải cloud) |
 | Fail open | Danh sách Private Relay chưa tải → coi như không phải relay (hành vi như MVP2) |
-| Quyền riêng tư | Không gửi toạ độ chuột / click. `toFeatures()` thêm trường màn hình dạng số, không thêm PII |
-| Hỗ trợ tiếp cận | Không luật nào trong MVP2.1 được tính trên click từ bàn phím / công nghệ hỗ trợ (`detail = 0`, `pointerType` khác `mouse`) |
+| Quyền riêng tư | Không gửi toạ độ chuột / click. Toạ độ click cuối chỉ nằm trong `sessionStorage` của tab, không rời trình duyệt ([03 §1](03-ai-agents.md)). `toFeatures()` thêm trường màn hình dạng số, không thêm PII |
+| Hỗ trợ tiếp cận | Không luật nào trong MVP2.1 được tính trên thao tác từ bàn phím / công nghệ hỗ trợ dùng accessibility API (không sinh `pointerdown`) hay cảm ứng / bút (`pointerType` khác `mouse`) |
 
 ## 5. Task
 
@@ -73,27 +75,31 @@ Không tín hiệu mới nào ≥ 70: một mình không bao giờ thành `bot`,
 
 | # | Task | File | Phụ thuộc | Ước lượng | Xong khi |
 |---|---|---|---|---|---|
-| T21.1 | Tải danh sách Private Relay, tìm nhị phân, `ip.private-relay`, miễn bộ đếm theo IP | [01 §1](01-reduce-false-positives.md) | — | 2 | Test case 01 §1 đạt; tra 1 IP < 0,05 ms với 300 nghìn dải |
-| T21.2 | Tăng độ khó PoW theo IP chỉ đếm lời giải của session chưa trưởng thành | [01 §2](01-reduce-false-positives.md) | — | 0,5 | Test case 01 §2 đạt |
-| T21.3 | `toFeatures()` thêm `brand`, `privateRelay`, màn hình; `weekly-stats.js` tách theo nhóm | [01 §3](01-reduce-false-positives.md) | T21.1, T21.4 | 1 | Bảng tần suất tín hiệu theo nhóm in ra, có cảnh báo theo nhóm |
+| T21.1 | Tải danh sách Private Relay, tìm nhị phân, `ip.private-relay`, miễn / nới bộ đếm theo IP | [01 §1](01-reduce-false-positives.md) | — | 2 | Test case 01 §1 đạt; tra 1 IP < 0,05 ms với 300 nghìn dải |
+| T21.2 | Tăng độ khó PoW: bước riêng cho lời giải của session `human` trưởng thành | [01 §2](01-reduce-false-positives.md) | — | 0,5 | Test case 01 §2 đạt |
+| T21.3 | `toFeatures()` thêm Brave, `privateRelay`, màn hình; `weekly-stats.js` tần suất tín hiệu theo nhóm | [01 §3](01-reduce-false-positives.md) | T21.1, T21.4 | 1 | Bảng tần suất tín hiệu theo nhóm in ra, có cảnh báo theo nhóm |
 | T21.4 | Client thu `mtp`, `sw`, `sh`, `dpr`; `client.touch-mismatch` | [02 §1](02-consistency-signals.md) | — | 1 | Test case 02 §1 đạt |
 | T21.5 | `client.state-changed` | [02 §2](02-consistency-signals.md) | — | 1 | Test case 02 §2 đạt |
-| T21.6 | Dòng `client.cdp` trên ma trận synthetic trong số liệu tuần | [02 §3](02-consistency-signals.md) | T21.3 | 0,5 | Có cảnh báo khi tỷ lệ trên Puppeteer mặc định < 90% |
-| T21.7 | Bộ đếm click dịch chuyển (client) + `behavior.click-teleport` | [03 §1](03-ai-agents.md) | — | 2 | Test case 03 §1 đạt, kể cả bàn phím / trình đọc màn hình / cảm ứng |
-| T21.8 | Chữ ký sai → `agent.signature-invalid`; `@authority` từ `req.hostname`; `kind` + `req.bot.agent`; README agent | [03 §2–3](03-ai-agents.md) | — | 1,5 | Test case 03 §2–3 đạt |
-| T21.9 | Mở rộng hai ma trận, chạy log-only 2 tuần, bật trọng số | §6 | Tất cả | 2 | DoD |
-| | **Tổng** | | | **~11,5** | |
+| T21.6 | Ca `puppeteer-default` / `playwright-default` / `patchright` trong `bot-matrix.js`, nhãn có `tool`, bảng tín hiệu client theo `tool` | [02 §3](02-consistency-signals.md) | T21.3 | 1,5 | Có cảnh báo khi tỷ lệ `client.cdp` trên Puppeteer mặc định < 90% |
+| T21.7 | Bộ đếm click dịch chuyển (client) + `behavior.click-teleport` | [03 §1](03-ai-agents.md) | — | 2,5 | Test case 03 §1 đạt, kể cả bàn phím / trình đọc màn hình / cảm ứng / phân trang |
+| T21.8 | Chữ ký sai → `agent.signature-invalid`; `@authority` khớp host trong `site.origins`; `kind` + `req.bot.agent`; README agent | [03 §2–3](03-ai-agents.md) | — | 1,5 | Test case 03 §2–3 đạt |
+| T21.9 | Mở rộng hai ma trận (ca agent chạy tay), chạy log-only 2 tuần, bật trọng số | §6 | Tất cả | 3 | DoD |
+| | **Tổng** | | | **~14** | |
 
 Thứ tự gợi ý: T21.1–T21.3 trước (bớt chặn nhầm và có công cụ đo theo nhóm), rồi mới bật các tín hiệu phát hiện mới, để đo được chúng đúng cách.
 
+**Lịch thực tế** dài hơn tổng ngày công: sau khi code xong còn ≥ 2 tuần log-only trước khi bật trọng số (T21.9). Quyết định có làm luật màn hình hay không cần ≥ 4 tuần số liệu ([02 §1](02-consistency-signals.md)), nằm ngoài MVP2.1.
+
+Ca agent trong ma trận bot (Browser Use, Skyvern, Claude for Chrome, Comet, ChatGPT agent) cần tài khoản / API key trả phí và **chạy tay** theo kịch bản cố định, không đặt cron như `bot-matrix.js`. Ghi `sessionId` rồi gắn nhãn `synthetic` với `tool` tương ứng.
+
 ## 6. Kiểm thử & Definition of Done
 
-- **Unit test** (`node:test`): mọi tín hiệu mới; tìm nhị phân Private Relay (biên dải, IPv6); bộ đếm click dịch chuyển (hàm thuần nhận chuỗi sự kiện giả).
-- **Ma trận người thật (bổ sung MVP2 §8)**, kỳ vọng `human` trừ ghi chú: iPhone bật Private Relay (nhiều người cùng IP relay); Brave (Shields chuẩn và Shields mạnh); Firefox bật `privacy.resistFingerprinting`; LibreWolf; Mullvad Browser (**tối đa `suspicious`**: VPN + múi giờ UTC); Safari iOS; in-app Facebook / Zalo / TikTok; điều hướng chỉ bằng bàn phím; NVDA / VoiceOver; macOS Voice Control / Windows Voice Access ("click Gửi"); iPad dùng chuột / trackpad; Chrome DevTools giả lập thiết bị (**tối đa `suspicious`**); người dùng VDI / Remote Desktop click qua RDP (**tối đa `suspicious`**); bấm nút "+" số lượng 5 lần liền không rời chuột.
+- **Unit test** (`node:test`): mọi tín hiệu mới; tìm nhị phân Private Relay (biên dải, IPv6); bộ đếm click dịch chuyển (hàm thuần nhận chuỗi sự kiện giả, kể cả chuyển trang); `@authority` với `X-Forwarded-Host` giả.
+- **Ma trận người thật (bổ sung MVP2 §8)**, kỳ vọng `human` trừ ghi chú: iPhone bật Private Relay (nhiều người cùng IP relay); Brave (Shields chuẩn và Shields mạnh); Firefox bật `privacy.resistFingerprinting`; LibreWolf; Mullvad Browser (**tối đa `suspicious`**: VPN + múi giờ UTC); Safari iOS; in-app Facebook / Zalo / TikTok; điều hướng chỉ bằng bàn phím; NVDA / VoiceOver; macOS Voice Control / Windows Voice Access / Dragon NaturallySpeaking ("click Gửi", mouse grid) (**tối đa `suspicious`**); iPad dùng chuột / trackpad; Chrome DevTools giả lập thiết bị (**tối đa `suspicious`**); người dùng VDI / Remote Desktop click qua RDP (**tối đa `suspicious`**); bấm nút "+" số lượng 5 lần liền không rời chuột; bấm "Trang sau" qua 5 trang (tải lại cả trang) không động chuột; wizard checkout nhiều trang có nút "Tiếp tục" ở cùng vị trí.
 - **Ma trận bot (bổ sung)**, kỳ vọng ít nhất `suspicious`: Browser Use (local và trên cloud); Skyvern; Playwright `page.click()` mặc định; puppeteer-extra-stealth giả UA iPhone trên Linux; trình duyệt anti-detect đổi fingerprint mỗi lần tải trang (ví dụ camoufox với cấu hình xoay); patchright trên AWS, điền form bằng `fill()`.
 - **DoD**
-  - [ ] Hai ma trận trên đạt trên `express-demo`.
-  - [ ] Tín hiệu mới đã chạy log-only ≥ 2 tuần trên site thật; không tín hiệu nào > 1% trên `human` có tương tác thật ở bất kỳ nhóm ≥ 200 session.
+  - [ ] Hai ma trận trên đạt trên `express-demo`. Riêng các ca hỗ trợ tiếp cận là điều kiện bắt buộc để bật trọng số.
+  - [ ] Tín hiệu mới đã chạy log-only ≥ 2 tuần trên site thật; không tín hiệu nào > 1% (và ≥ 5 session) trên `human` có tương tác thật ở bất kỳ nhóm ≥ 200 session.
   - [ ] Số liệu tuần in được bảng theo nhóm ([01 §3](01-reduce-false-positives.md)).
   - [ ] `bot-client` vẫn ≤ 10 KB gzip; p95 `bot-server` vẫn < 20 ms khi đã nạp danh sách Private Relay.
 
