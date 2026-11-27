@@ -46,7 +46,7 @@ Chi tiết ràng buộc của Shopify (app proxy xoá cookie, pixel chạy trong
 | Không làm chậm website | Script nhỏ, chạy lúc rảnh, lỗi thì im lặng |
 | Dữ liệu từ trình duyệt là không đáng tin | Payload có thể bị giả; mọi tín hiệu client chỉ là "lời khai" có trọng số |
 | Luật nằm ở server | Package private chỉ giấu được mã server; mã client ai cũng đọc được trong trình duyệt ([packages §3](packages.md#3-phân-phối-private)) |
-| Package không sở hữu DB | Bên dùng cung cấp store và nhận hook ([packages §5](packages.md#5-tungbot-server)) |
+| Package không sở hữu DB | Bên dùng cung cấp store và nhận hook ([packages §5](packages.md#5-phanthanhtunggbot-server)) |
 
 ## 4. Các kỹ thuật và chỗ chạy
 
@@ -80,7 +80,7 @@ Cột "Chạy ở": **Client** = `bot-client` · **Server** = `bot-server` · **
 | C5b | Hành vi chi tiết (quỹ đạo chuột, nhịp phím) | Client | Bot tinh vi | Rất khó | MVP3 |
 | C5c | Dấu vết input do CDP tạo (toạ độ màn hình, `movementX/Y`) | Client | Bot dùng `ghost-cursor` / chuột giả lập qua CDP | Khó | MVP3, cần spike ([mvp3/02](mvp3/02-behavior-detail.md)) |
 | D1 | Chấm điểm có trọng số theo session | Server | Tổng hợp | — | MVP1 |
-| D2 | Mô hình ML | Server | Tổng hợp | — | MVP3 |
+| D2 | Mô hình ML | Server | Tổng hợp | — | MVP4 |
 | M1 | Middleware gắn nhãn cho request API của site, cho phép chặn | Server | Bot gọi login / đăng ký / thêm giỏ, kể cả HTTP thô không chạy JS | — | MVP2 |
 | M2 | Tín hiệu theo tài khoản ở login (`reportOutcome`) | Server | Dò mật khẩu phân tán qua nhiều IP | Trung bình | MVP2 ([mvp2/05](mvp2/05-account-signals.md)) |
 | E1 | Gắn cờ rủi ro lên đơn hàng (nối đơn ↔ session qua cart attribute + webhook `orders/create`; đơn không có session thì chạy `checkRequest()` trên IP / UA của đơn) | Shopify | Đơn do bot đặt, kể cả bot checkout qua API không tải script | — | MVP1. Site tự host tự làm bằng `getVerdict()` / `checkRequest()` |
@@ -133,7 +133,7 @@ Các kỹ thuật A1–A7, C1, C3, C5, D1, D2 áp lên **beacon** ở cả hai m
 | ALTCHA | MIT | B4 — tham chiếu giao thức PoW; package tự cài bằng `node:crypto` (MVP2) |
 | `web-bot-auth` (Cloudflare) | Kiểm tra khi dùng; chỉ tham chiếu, kiểm chữ ký bằng `node:crypto` | A5 (MVP2) |
 | HIBP Pwned Passwords (range API) | Miễn phí | README gợi ý cho login, bên dùng tự làm (MVP2) |
-| scikit-learn `IsolationForest` | BSD-3 | Nội bộ, tìm bot luật bỏ sót (MVP3) |
+| scikit-learn `IsolationForest` | BSD-3 | Nội bộ, tìm bot luật bỏ sót (MVP4) |
 | `@fingerprintjs/fingerprintjs` | MIT (bản 5.x; license từng đổi giữa các bản lớn — kiểm tra lại khi dùng) | C4 |
 
 **Công cụ test bot:** Puppeteer, Playwright, Selenium, `puppeteer-extra-plugin-stealth` (MIT, không cập nhật từ 2023), `rebrowser-patches` (MIT) và `patchright` (Apache-2.0) — hai công cụ sau vá đúng lỗ hổng CDP mà C2 dựa vào. Thêm: `nodriver`, SeleniumBase UC, `undetected-chromedriver`; Camoufox (anti-detect nhân Firefox, C2 không áp dụng); anti-detect browser (Multilogin, GoLogin, AdsPower — bot gom hàng dùng nhiều); `curl_cffi` (giả request với header và TLS giống Chrome); AI agent (Browser Use, Stagehand…); `zendriver`, `botasaurus`; cloud browser có sẵn stealth + proxy dân cư (Browserbase, Steel).
@@ -146,6 +146,7 @@ Các kỹ thuật A1–A7, C1, C3, C5, D1, D2 áp lên **beacon** ở cả hai m
 |---|---|---|---|
 | **MVP1** | Client (C1, C2, C3, C3b, C3d, C5a) · Server (A1, A2, A3, A5, A7, D1) · Link bẫy (B1), bẫy robots.txt (B3) · Adapter Express, `memoryStore`, site demo | App embed, app proxy, dashboard, cờ đơn hàng (E1) qua cart attribute + webhook | [mvp1/](mvp1/00-scope.md) |
 | **MVP2** | A6 (+ dải IP cloud), C3c · A5 theo dải IP (gồm AI crawler) + Web Bot Auth · B2 · B4 PoW + clearance · M1 middleware (+ cookie, `skip`) · M2 tín hiệu theo tài khoản · A8 (route HTML) · gắn session với trình duyệt · Redis · hook dữ liệu cho MVP3 | Web pixel, E2, E3, uy tín IP trên đơn không có session | [mvp2/](mvp2/00-scope.md) |
-| **MVP3** | C5b, C5c · A11 WebRTC (tuỳ chọn) · phát hiện bất thường không nhãn (nội bộ) · hiệu chỉnh trọng số từ nhãn, rồi D2 · C4 xuyên site (bên vận hành nhiều site) | C4 xuyên shop · E4 | [mvp3/](mvp3/00-scope.md) |
+| **MVP3** | C5b, C5c · A11 WebRTC (tuỳ chọn) · hiệu chỉnh trọng số từ nhãn · C4 xuyên site (bên vận hành nhiều site) | C4 xuyên shop · E4 | [mvp3/](mvp3/00-scope.md) |
+| **MVP4** | D2 mô hình ML (GBDT) · phát hiện bất thường không nhãn (nội bộ) | Mô hình riêng từ traffic Shopify | [mvp4/](mvp4/00-scope.md) |
 
-MVP1–3 chỉ gồm cột **Package**, kiểm thử trên `express-demo`. Cột **Shopify** triển khai sau, theo [shopify/01-roadmap.md](shopify/01-roadmap.md), không nằm trong DoD của MVP nào.
+MVP1–4 chỉ gồm cột **Package**, kiểm thử trên `express-demo`. Cột **Shopify** triển khai sau, theo [shopify/01-roadmap.md](shopify/01-roadmap.md), không nằm trong DoD của MVP nào.

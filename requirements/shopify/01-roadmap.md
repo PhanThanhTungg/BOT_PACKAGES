@@ -98,10 +98,10 @@ Cách app cài các nguồn nhãn của [../mvp2/06 §1–2](../mvp2/06-labels-a
 | S3.1 | Bật `crossSite` cho app: `fpPepper`, cài đặt `networkSharing` (`shops.settings.networkSharing` → `resolveSite()`), có giải thích cho chủ shop | [../mvp3/01](../mvp3/01-cross-shop.md) | Pháp lý duyệt; ≥ 200 shop đang hoạt động | 1 | Shop tắt `networkSharing` không ghi / không nhận `xshop.*` |
 | S3.2 | Spike đánh giá E4 | [mvp3-checkout-function §1](mvp3-checkout-function.md#1-spike-đánh-giá-go--no-go) | — | 3 | Kết luận go / no-go có số liệu |
 | S3.3 | E4: `/v1/verdict`, script ghi cart attribute, Function Rust (crate `hmac`, `sha2`), cài đặt, ước tính "sẽ chặn" | [mvp3-checkout-function §2–4](mvp3-checkout-function.md#2-thiết-kế) | S3.2 go | 8 | Test case của file đạt trên dev store |
-| S3.4 | Câu mô tả reason `xshop.*` / `behavior.*` / `ml.*`, dashboard | [../mvp3/06 §3](../mvp3/06-scoring.md#3-câu-mô-tả-cho-chủ-website) | — | 1 | Không nêu tên shop khác trong câu mô tả hay `facts` của đơn hàng |
+| S3.4 | Câu mô tả reason `xshop.*` / `behavior.*`, dashboard (`ml.*` thêm khi có MVP4, [../mvp4/01 §7](../mvp4/01-ml-model.md#7-tín-hiệu)) | [../mvp3/06 §3](../mvp3/06-scoring.md#3-câu-mô-tả-cho-chủ-website) | — | 1 | Không nêu tên shop khác trong câu mô tả hay `facts` của đơn hàng |
 
 - **Dữ liệu:** `shops.settings` thêm `networkSharing` (mặc định theo quyết định pháp lý), `checkoutProtection` (`off` / `block-flagged` / `require-human`), `fnSecrets[]`.
-- **Mô hình ML:** mô hình mặc định kèm package train từ `express-demo` và site pilot. Khi app có đủ `features` + `labels` thì train bản riêng từ traffic Shopify (thêm bộ đếm commerce làm đặc trưng) và truyền qua option `mlModel`.
+- **Mô hình ML (sau MVP4):** mô hình mặc định kèm package train từ `express-demo` và site pilot. Khi app có đủ `features` + `labels` thì train bản riêng từ traffic Shopify (thêm bộ đếm commerce làm đặc trưng) và truyền qua option `mlModel`.
 - **Kiểm thử:** cùng một bot đi qua ≥ 5 shop test; xác thực verdict token ở cả Node lẫn Rust, dùng chung vector test.
 
 - [ ] Tỷ lệ "Không phải bot" của chủ shop không tăng so với cuối S2 (so 4 tuần với 4 tuần).

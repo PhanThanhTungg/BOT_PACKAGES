@@ -1,6 +1,6 @@
 # 06 — Chấm điểm & phân loại theo session
 
-> Package: `@phanthanhtungg/bot-server`. Trọng số và ngưỡng ghi đè qua tuỳ chọn `weights` / `thresholds` ([../packages.md §5](../packages.md#5-tungbot-server)).
+> Package: `@phanthanhtungg/bot-server`. Trọng số và ngưỡng ghi đè qua tuỳ chọn `weights` / `thresholds` ([../packages.md §5](../packages.md#5-phanthanhtunggbot-server)).
 
 ## Mục đích
 
@@ -45,7 +45,9 @@ Vài tín hiệu khác nhau thật ra sinh ra từ **một** sự việc; cộng
 | `tamper` | `client.tampered-api`, `client.worker-mismatch`, `client.state-changed` (MVP2.1) | Script của bot vá thuộc tính `navigator`: getter không còn native và Worker không được vá cùng lúc |
 | `pageviews` | `rate.pageviews-high`, `rate.pageviews-very-high` | Cùng một session lướt nhanh; vượt ngưỡng sau thay ngưỡng trước |
 | `tz` (MVP2) | `client.tz-utc`, `client.tz-mismatch` | Máy để múi giờ khác nơi truy cập |
-| `ml` (MVP3) | `ml.high`, `ml.very-high` | Cùng một dự đoán của mô hình |
+| `mouse` (MVP3) | `behavior.robotic-mouse`, `behavior.synthetic-input` | Cùng một luồng `pointermove` do máy tạo |
+| `xshop` (MVP3) | `xshop.fingerprint-bot`, `xshop.ip-bot` | Cùng một việc: thiết bị / IP đã bị bắt ở site khác |
+| `ml` (MVP4) | `ml.high`, `ml.very-high` | Cùng một dự đoán của mô hình |
 
 - Không gộp các tín hiệu header thiếu (`header.no-*`): mỗi header thiếu là một bằng chứng độc lập rằng request không do trình duyệt gửi.
 - Tín hiệu mới cùng nguồn với một họ đã có thì đưa vào họ đó.

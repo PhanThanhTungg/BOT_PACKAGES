@@ -21,8 +21,8 @@ Collection `labels` (của bên dùng): `{ siteId, sessionId, orderId?, label: "
 | `cancel-fraud` | fraud | Thấp | Đơn bị huỷ với lý do gian lận (bên dùng có hệ thống đơn hàng). Gian lận không đồng nghĩa với bot nên để nhãn riêng |
 | `completed-order` | human | **Yếu** | Đơn sau 30 ngày không bị huỷ / hoàn tiền / tranh chấp. Bot gom hàng vẫn trả tiền thật → `weight = 0.3` và loại các site có dấu hiệu bị gom hàng |
 
-**Lưu ý thiên lệch:** nhãn `honeypot` là sản phẩm của luật hiện tại. Mô hình học từ đó sẽ học lại luật. MVP3 xử lý bằng cách **không** cho tín hiệu dùng làm nhãn vào làm đầu vào ([MVP3 04](../mvp3/04-ml-model.md)).
-**Lưu ý rò nhãn qua môi trường chạy:** nếu ma trận bot chạy từ một dải IP cố định và QA ngồi một văn phòng, thì `asn`, `country`, `tzo`, kích thước cửa sổ… gắn chặt với nguồn nhãn. Mô hình sẽ học "ASN máy test = bot, ASN văn phòng = người" thay vì học bot. Vì vậy ma trận phải chạy qua nhiều mạng / cấu hình như bảng trên, và MVP3 không đưa đặc trưng mạng vào mô hình ([MVP3 04 §1](../mvp3/04-ml-model.md#1-dữ-liệu)).
+**Lưu ý thiên lệch:** nhãn `honeypot` là sản phẩm của luật hiện tại. Mô hình học từ đó sẽ học lại luật. MVP4 xử lý bằng cách **không** cho tín hiệu dùng làm nhãn vào làm đầu vào ([MVP4 01](../mvp4/01-ml-model.md)).
+**Lưu ý rò nhãn qua môi trường chạy:** nếu ma trận bot chạy từ một dải IP cố định và QA ngồi một văn phòng, thì `asn`, `country`, `tzo`, kích thước cửa sổ… gắn chặt với nguồn nhãn. Mô hình sẽ học "ASN máy test = bot, ASN văn phòng = người" thay vì học bot. Vì vậy ma trận phải chạy qua nhiều mạng / cấu hình như bảng trên, và MVP4 không đưa đặc trưng mạng vào mô hình ([MVP4 01 §1](../mvp4/01-ml-model.md#1-dữ-liệu)).
 
 ## 2. Phản hồi của chủ site
 

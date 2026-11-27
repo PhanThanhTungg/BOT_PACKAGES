@@ -1,8 +1,8 @@
-# 04 — Mô hình ML (D2)
+# 01 — Mô hình ML (D2)
 
 ## Mục đích
 
-Luật bắt từng dấu hiệu rõ ràng. Mô hình bắt **tổ hợp nhiều dấu hiệu yếu** mà luật bỏ sót (bot stealth: không có tín hiệu nào vượt ngưỡng, nhưng mọi giá trị đều "hơi lạ"). Mô hình là **một tín hiệu** trong bảng điểm, không thay thế luật ([00 §9](00-scope.md#9-quyết-định-đã-chốt-trong-tài-liệu-này)).
+Luật bắt từng dấu hiệu rõ ràng. Mô hình bắt **tổ hợp nhiều dấu hiệu yếu** mà luật bỏ sót (bot stealth: không có tín hiệu nào vượt ngưỡng, nhưng mọi giá trị đều "hơi lạ"). Mô hình là **một tín hiệu** trong bảng điểm, không thay thế luật ([00 §7](00-scope.md#7-quyết-định-đã-chốt-trong-tài-liệu-này)).
 
 **Phân chia:**
 
@@ -12,11 +12,9 @@ Luật bắt từng dấu hiệu rõ ràng. Mô hình bắt **tổ hợp nhiều
 | Mô hình mặc định | Kèm trong `bot-server`, train từ dữ liệu `express-demo` và site pilot. Bên dùng ghi đè bằng option `mlModel` (object JSON của §3) |
 | Export dataset, train Python, model card (§1, §3) | Nội bộ, chạy trên dữ liệu `features` + `labels` của `express-demo` và site pilot; không phát hành trong package |
 
-## 0. Hiệu chỉnh trọng số luật trước
+## 0. Trước khi làm: hiệu chỉnh trọng số luật
 
-Khi đủ nhãn, việc đầu tiên **không** phải là train mô hình mà là đo từng tín hiệu của luật trên dữ liệu có nhãn: tỷ lệ dính trên nhãn `human` mạnh và trên nhãn `bot` không phải từ luật. Tín hiệu dính nhiều trên người thật → hạ trọng số / sửa luật; tín hiệu gần như chỉ có ở bot → nâng. Script nội bộ đọc `features.signals` + `labels`, xuất bảng đề xuất; bảng trọng số mặc định mới phát hành cùng `bot-server`, qua shadow 2 tuần.
-
-Việc này rẻ, giải thích được, và thường lấy được phần lớn lợi ích. Mô hình GBDT (§1–6) chỉ làm khi sau bước này vẫn còn nhiều bot `synthetic` stealth bị luật bỏ sót.
+Việc đầu tiên khi đủ nhãn **không** phải là train mô hình mà là hiệu chỉnh trọng số luật — đã làm ở [MVP3 04](../mvp3/04-weight-calibration.md). Mô hình GBDT (§1–6) chỉ làm khi sau bước đó vẫn còn nhiều bot `synthetic` stealth bị luật bỏ sót.
 
 ## 0b. Phát hiện bất thường không cần nhãn
 
@@ -44,10 +42,10 @@ Việc này rẻ, giải thích được, và thường lấy được phần l�
 
 ### Đầu vào: giá trị thô, không phải tín hiệu
 
-Đầu vào là các **giá trị thô** (giá trị client, bộ đếm hành vi, `bx`, bitmap header, `asnKind`, chênh lệch timezone, họ trình duyệt / hệ điều hành / mobile), **không** phải id tín hiệu của luật.
+Đầu vào là các **giá trị thô** (giá trị client, bộ đếm hành vi, `bx` của [MVP3 02](../mvp3/02-behavior-detail.md), bitmap header, chênh lệch timezone, họ trình duyệt / hệ điều hành / mobile), **không** phải id tín hiệu của luật.
 
 - Lý do: nhãn `honeypot` sinh ra từ luật. Nếu cho `honeypot.link` vào làm đầu vào thì mô hình chỉ học lại luật (rò rỉ nhãn).
-- Không dùng `xshop.*` và `ml.*` làm đầu vào (tín hiệu dẫn xuất, [06 §2](06-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất)).
+- Không dùng `xshop.*` và `ml.*` làm đầu vào (tín hiệu dẫn xuất, [MVP3 06 §2](../mvp3/06-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất)).
 - **Không dùng đặc trưng mạng** (`asn`, `asnKind`, `country`, chênh lệch timezone theo quốc gia): nhãn `synthetic` / `internal-human` dễ gắn chặt với mạng của máy chạy ([MVP2 06 §1](../mvp2/06-labels-and-data.md#1-nguồn-nhãn)), đưa vào thì mô hình học "ASN máy test = bot". Mạng đã có luật `ip.*` lo.
 - **Kiểm tra rò nhãn** trong model card: 10 đặc trưng quan trọng nhất không được là đặc trưng gắn với môi trường chạy ma trận (kích thước cửa sổ, `scriptVersion`, thời điểm trong ngày); có thì xem lại dữ liệu trước khi phát hành.
 
@@ -99,7 +97,22 @@ Thư mục `ml/` (Python, chạy offline, không deploy).
 
 - Train lại hằng tháng bằng cùng pipeline; mỗi lần phát hành vẫn qua 1 tuần shadow (chạy song song bản cũ, so sánh `p`).
 - Theo dõi hằng tuần (thêm vào script số liệu hằng tuần, [MVP2 06 §4](../mvp2/06-labels-and-data.md#4-số-liệu-nội-bộ)): phân bố `p` theo nhóm trình duyệt; tỷ lệ `ml.high` trên `human` có tương tác thật. Tỷ lệ tăng gấp đôi so với tuần phát hành → rollback và điều tra.
-- Câu mô tả cho chủ website: chung chung ("Mô hình đánh giá tổng thể hành vi bất thường"). Không giải thích từng đặc trưng.
+
+## 7. Tín hiệu
+
+Bổ sung bảng điểm [MVP1 06](../mvp1/06-scoring.md), [MVP2 08](../mvp2/08-scoring.md), [MVP3 06](../mvp3/06-scoring.md). `ml.*` là tín hiệu **dẫn xuất**, theo đúng quy tắc của [MVP3 06 §2](../mvp3/06-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất): không tính vào điểm gốc, không ghi vào bộ đếm xuyên site, không tạo nhãn.
+
+| id | Trọng số | Loại | Nhóm | Câu mô tả cho chủ website |
+|---|---|---|---|---|
+| `ml.high` | 40 | dẫn xuất | trực tiếp | Mô hình đánh giá tổng thể hành vi bất thường |
+| `ml.very-high` | 70 (thay cho `ml.high`) | dẫn xuất | trực tiếp | Như trên |
+
+Câu mô tả chung chung, không giải thích từng đặc trưng.
+
+| Client | Tín hiệu | Điểm gốc | Điểm | `type` |
+|---|---|---|---|---|
+| `patchright` trên proxy dân cư, chỉ xem trang, mô hình cho `p` ≥ `T1` | `ml.high` | 0 | 40 | `suspicious` |
+| Bot stealth, mô hình cho `p` ≥ `T2` | `ml.very-high` | 0 | 70 | `bot` (không ghi vào bộ đếm xuyên site) |
 
 ## Test case
 
@@ -114,3 +127,4 @@ Thư mục `ml/` (Python, chạy offline, không deploy).
 | Dataset: một site chiếm 30% nhãn `merchant` | Bị cắt còn 5% |
 | Đầu vào mô hình | Không chứa id tín hiệu `honeypot.*`, `xshop.*`, `ml.*` |
 | `bot-server` chạy mô hình | p95 vẫn < 20 ms |
+| Session chỉ có `xshop.*` + `ml.*` (không tín hiệu gốc) đạt ≥ 70 | **Không** ghi bộ đếm xuyên site |

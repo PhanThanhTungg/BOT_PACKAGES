@@ -17,10 +17,11 @@ Proxy dân cư giữ cố định IP (sticky) vượt qua uy tín IP ([MVP2 01](
 
 | id | Điều kiện | Trọng số |
 |---|---|---|
-| `ip.proxy-leak` | ASN(`rtc`) khác ASN(IP của beacon); cả hai tra được và cùng họ địa chỉ (IPv4 với IPv4, IPv6 với IPv6) | 40, **môi trường** |
+| `ip.proxy-leak` | ASN(`rtc`) khác ASN(IP của beacon); cả hai tra được và cùng họ địa chỉ (IPv4 với IPv4, IPv6 với IPv6); IP của beacon **không** có `ip.private-relay` ([MVP2.1 01 §1](../mvp2.1/01-reduce-false-positives.md#1-icloud-private-relay)) | 40, **môi trường** |
 
 - Không lưu IP `srflx`: chỉ lưu `rtcAsn` vào session để debug.
 - Chỉ so cùng họ địa chỉ vì một số nhà mạng dùng ASN khác nhau cho IPv4 và IPv6.
+- Bỏ qua IP relay của trình duyệt: đó là tính năng riêng tư người dùng bình thường bật sẵn (iCloud+), không phải dấu hiệu bot.
 
 ## 3. Người thật dính & giới hạn
 
@@ -29,6 +30,9 @@ Proxy dân cư giữ cố định IP (sticky) vượt qua uy tín IP ([MVP2 01](
 | VPN công ty chia luồng (split tunnel), VPN không chặn rò WebRTC | Dính → môi trường, tối đa `suspicious` |
 | VPN thương mại chặn rò WebRTC, Firefox tắt `media.peerconnection`, extension chặn WebRTC | Không có giá trị, không tín hiệu |
 | Mạng di động (CGNAT), `srflx` cùng nhà mạng | Cùng ASN, không dính |
+| Safari bật iCloud Private Relay | IP beacon có `ip.private-relay` → không xét |
+| VPN toàn hệ thống chuyển cả UDP (Cloudflare WARP, WireGuard, hầu hết VPN thương mại) | `srflx` cũng ra qua VPN, cùng ASN, không dính |
+| Proxy / VPN tích hợp trong trình duyệt chỉ chuyển HTTP (Opera VPN, Edge Secure Network, Chrome IP Protection) | Có thể dính → môi trường, tối đa `suspicious` như VPN chia luồng. **Kiểm khi làm T3.8**; ghi tỷ lệ theo họ trình duyệt trong shadow, > 1% trên nhóm nào thì bỏ qua nhóm đó như Private Relay |
 | Anti-detect browser giả / tắt WebRTC | Không thấy — giới hạn đã biết |
 | Proxy dân cư có chuyển UDP (SOCKS5 UDP) | Không thấy |
 
@@ -44,6 +48,8 @@ IP thật là dữ liệu cá nhân thu thêm, và kỹ thuật này đi vòng q
 | Chrome qua proxy HTTP dân cư (ASN khác nhà mạng của máy) | `ip.proxy-leak` |
 | Chrome không proxy | Không tín hiệu |
 | Mạng di động 4G | Không tín hiệu |
+| Safari iPhone bật Private Relay | Không tín hiệu |
+| Chrome qua Cloudflare WARP | Không tín hiệu |
 | Firefox tắt WebRTC | Không lỗi, không tín hiệu |
 | `consent()` trả `false` | Không chạy |
 | Payload / session | Payload chỉ có IP `srflx`, không candidate `host`; session chỉ lưu `rtcAsn` |

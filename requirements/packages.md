@@ -182,8 +182,8 @@ MVP2–3 thêm trường: `asn`, `asns`, `asnOrg`, `country`, `tz`, `headerSig`,
 | `bot.close()` | MVP2 | Xả hàng đợi khi tắt process (SIGTERM) | [mvp2/07](mvp2/07-infra-scale.md) |
 | `toFeatures(session)` | MVP2 | Hàm thuần trích đặc trưng không PII cho dữ liệu train. Bên dùng tự gọi khi coi session đã kết thúc | [mvp2/06](mvp2/06-labels-and-data.md) |
 | `collect({ ..., rawHeaders })` | MVP2 | Header theo thứ tự gốc, để ghi `headerSig` (chỉ làm dữ liệu) | [mvp2/06](mvp2/06-labels-and-data.md) |
-| `crossSite`, `fpPepper`; `resolveSite()` trả thêm `networkSharing` | MVP3 | Chỉ cho bên vận hành nhiều site | [mvp3/01](mvp3/01-cross-shop.md) |
-| `mlModel`, `mlModelVersion` | MVP3 | Ghi đè mô hình mặc định kèm package | [mvp3/04](mvp3/04-ml-model.md) |
+| `crossSite`, `fpPepper`; `resolveSite()` trả thêm `networkSharing`; client `init({ fingerprint, fpConsent })` | MVP3 | Chỉ cho bên vận hành nhiều site. Bật ở cả hai phía: client `fingerprint: true` để gửi `fpc`, server `crossSite: true` + `redis` để dùng | [mvp3/01](mvp3/01-cross-shop.md) |
+| `mlModel`, `mlModelVersion` | MVP4 | Ghi đè mô hình mặc định kèm package | [mvp4/01](mvp4/01-ml-model.md) |
 | Client `init({ webrtc: { stun } })` | MVP3 | Lộ IP thật qua WebRTC; tắt mặc định, cần pháp lý | [mvp3/05](mvp3/05-webrtc-proxy.md) |
 
 ## 6. Phiên bản

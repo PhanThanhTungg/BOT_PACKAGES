@@ -60,7 +60,7 @@ Package không import SDK của nền tảng nào (`@shopify/*`…) và không b
 3. Server validate payload, chạy tín hiệu server (03, 04), cộng vào session bằng `store.mergeSession`, chấm lại điểm (06), nâng nhãn bằng `store.raiseType`. Nhãn đổi → `onSessionChange`.
 4. Khách rời trang → client gửi beacon `leave` với tóm tắt hành vi → chấm lại điểm.
 5. Crawler đi theo link bẫy → `trapHit` gắn cờ cho đúng session đã bấm (link do JS chèn mang `sessionId`) và cờ yếu cho IP + UA, gọi `onTrapHit` (05).
-6. Site cần biết một đơn / form có phải bot không → gọi `getVerdict({ sessionId })` hoặc `getVerdict({ visitorId })`. Không có session (đơn tạo qua API, khách chặn script) → `checkRequest({ siteId, ip, ua })` chạy luật UA và xác thực bot tốt ngay trên IP / UA của đơn ([../packages.md §5](../packages.md#5-tungbot-server)).
+6. Site cần biết một đơn / form có phải bot không → gọi `getVerdict({ sessionId })` hoặc `getVerdict({ visitorId })`. Không có session (đơn tạo qua API, khách chặn script) → `checkRequest({ siteId, ip, ua })` chạy luật UA và xác thực bot tốt ngay trên IP / UA của đơn ([../packages.md §5](../packages.md#5-phanthanhtunggbot-server)).
 
 ## 6. Dữ liệu lưu
 
