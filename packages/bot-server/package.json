@@ -5,7 +5,8 @@
   "type": "module",
   "files": [
     "src",
-    "data"
+    "data",
+    "CHANGELOG.md"
   ],
   "exports": {
     ".": "./src/index.js",

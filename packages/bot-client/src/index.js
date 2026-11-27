@@ -50,7 +50,7 @@ export function init(opts = {}) {
     }
     // mvp2/04: bot.protectForms(selector = 'form', { mode: 'detect' | 'block' }), gọi sau init()
     let protect
-    bot.protectForms = (selector, o) => { try { (protect ||= formTraps(send))(selector, o) } catch {} }
+    bot.protectForms = (selector, o) => { try { (protect ||= formTraps(send, b.clicks))(selector, o) } catch {} }
     const load = (signals) => { if (!loaded) { loaded = true; send('load', signals) } }
     const leave = () => {
       if (left || !pageviewId) return

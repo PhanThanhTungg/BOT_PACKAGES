@@ -270,8 +270,10 @@ export function ipReputation({ geoip, cacheDir, lists, report, openBuffer = Read
   // shortcut: BlockList quét tuyến tính — ~20 nghìn dải cloud ≈ 0,12 ms / IP không thuộc dải; đổi sang tìm nhị phân trên khoảng nếu p95 sát 20 ms
   const cloud = Object.entries({ ...CLOUD_RANGES, ...lists?.cloudRanges }).map(([name, urls]) => remoteList(`cloud-ranges-${name}.txt`, [urls].flat(), cidrs, blockList, DAY))
   // §6: chỉ agent trong data/signature-agents.json (hoặc bên dùng khai qua lists.signatureAgents) — không fetch URL lấy từ header
-  const agents = new Map(AGENTS.map((a) => [a.agent, { verifiedBot: a.verifiedBot, dir: a.directory ?? a.agent + '/.well-known/http-message-signatures-directory' }]))
-  for (const [agent, dir] of Object.entries(lists?.signatureAgents ?? {})) agents.set(agent, { verifiedBot: agents.get(agent)?.verifiedBot ?? new URL(agent).host, dir })
+  // mvp2.1/03 §3: kind 'agent' (hành động thay một người → req.bot.agent) hoặc 'crawler'; mặc định 'agent'
+  const agents = new Map(AGENTS.map((a) => [a.agent, { verifiedBot: a.verifiedBot, kind: a.kind ?? 'agent', dir: a.directory ?? a.agent + '/.well-known/http-message-signatures-directory' }]))
+  for (const [agent, dir] of Object.entries(lists?.signatureAgents ?? {})) agents.set(agent, { verifiedBot: new URL(agent).host, kind: 'agent', ...agents.get(agent), dir })
+  const agentBots = new Set([...agents.values()].filter((a) => a.kind === 'agent').map((a) => a.verifiedBot))
   for (const [agent, a] of agents) a.list = remoteList(`signature-agent-${new URL(agent).host}.txt`, [a.dir], jwks, keyMap, DAY)
 
   // mvp2.1/01 §1: nguyên văn CSV (không tách dòng một mạch — rangeSet tự tách theo khối)
@@ -286,11 +288,14 @@ export function ipReputation({ geoip, cacheDir, lists, report, openBuffer = Read
   return {
     ready, refreshGeo: refreshGeoAll,
 
-    /** §6: `{ keys, verifiedBot }` của agent trong danh sách (keys null khi chưa tải được), hoặc undefined. */
+    /** §6: `{ keys, verifiedBot, kind }` của agent trong danh sách (keys null khi chưa tải được), hoặc undefined. */
     agentKeys(url) {
       const a = agents.get(url)
-      return a && { keys: a.list.value, verifiedBot: a.verifiedBot }
+      return a && { keys: a.list.value, verifiedBot: a.verifiedBot, kind: a.kind }
     },
+
+    /** mvp2.1/03 §3: verifiedBot đến từ một mục Web Bot Auth `kind: 'agent'`. */
+    isAgent: (verifiedBot) => agentBots.has(verifiedBot),
 
     /** §5: BlockList dải IP đã tải của bot, hoặc undefined (chưa tải được). */
     ranges: (bot) => ranges[bot]?.value ?? undefined,

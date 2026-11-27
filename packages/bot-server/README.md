@@ -2,10 +2,19 @@
 
 > **`trust proxy`**: mọi thứ theo IP (hạn mức, cờ bẫy, uy tín IP, ràng buộc clearance) dùng `req.ip`. Đặt đúng **số hop** proxy của bạn (`app.set('trust proxy', 1)` sau một load balancer / CDN), **không** dùng `true`: khi đó `req.ip` lấy từ `X-Forwarded-For` do client tự gửi → né mọi hạn mức theo IP, gắn cờ bẫy cho IP người khác. Package tự kiểm trên 1.000 beacon hợp lệ đầu: > 50% IP private (`10.`, `172.16–31.`, `192.168.`, `127.`, `100.64/10`, `169.254/16`, `fc00::/7`…) → `onError` + tắt mọi thứ theo IP; > 50% IP datacenter → `onError` (thường là CDN đứng trước mà thiếu `trust proxy`). Endpoint beacon nên đặt tên trung tính (vd. `/e`, không chứa `bot` / `track`) để ad-blocker không chặn.
 
+## Thay đổi hành vi (MVP2.1)
+
+Bản patch `1.0.x` (trước `1.1.0`) đổi hành vi Web Bot Auth, đọc trước khi nâng cấp:
+
+- **Chữ ký Web Bot Auth sai / hết hạn không còn là `bot`.** Trước: `ua.fake-good-bot` (100) → `bot`. Nay: `agent.signature-invalid` (0, môi trường), xét tiếp như request không ký (luật UA, header, IP). Proxy đổi `Host` hay cắt header `Signature*` từng làm ChatGPT agent thật bị gắn `bot`; còn kẻ giả mạo chỉ cần bỏ chữ ký là né được, nên phạt nặng không thêm bảo vệ.
+- **Site không khai `origins` → không xét Web Bot Auth** (như không ký: không `good-bot`, không `agent.signature-invalid`), `onError` nhắc một lần / site. Trước: tính `@authority` từ header `Host`, nên request đã ký của agent phát lại sang site khác kèm `Host` giả vẫn ra `good-bot`. Muốn nhận diện agent có chữ ký: khai **đủ mọi host** trong `origins` (xem [Web Bot Auth](#uy-tín-ip-geoip-tor-dải-ip-cloud-web-bot-auth)).
+- Tín hiệu mới `client.touch-mismatch`, `client.state-changed`, `behavior.click-teleport` có trọng số mặc định **0** (chỉ nằm trong `reasons`) cho tới bản `1.1.0`. Đo / thử với trọng số thật: `weights: { 'behavior.click-teleport': 50, … }`.
+
 ## `resolveSite(siteId)` → `{ origins }`
 
 - `origins`: các origin trang của site gắn script, ví dụ `['https://shop.example', 'https://www.shop.example']`. Beacon có `Origin` ngoài danh sách bị gắn `server.origin-mismatch` (40, trực tiếp) và không góp vào bộ đếm theo IP. `Origin: null` (sendBeacon trên trang `Referrer-Policy: no-referrer`, mặc định của helmet) không bị gắn tín hiệu nhưng cũng không góp vào bộ đếm theo IP.
 - `https://<Host>` của chính request luôn được nhận, nên endpoint cùng domain với trang không cần khai gì thêm.
+- Web Bot Auth chỉ chạy khi có `origins`: `@authority` / `@target-uri` của chữ ký chỉ so với host (kèm port) và scheme của từng mục ở đây, không bao giờ với header `Host`.
 - Trang **HTTP** (staging, `http://192.168.x.x`) phải khai rõ origin `http://…`. Không khai thì mọi beacon bị coi là lệch Origin, và request API từ trang đó bị xét như HTTPS: thiếu Sec-Fetch / Client Hints → `bot`.
 - Bộ đếm theo IP gom IPv6 về /64.
 
@@ -15,6 +24,7 @@ Mỗi session có một nhãn, chỉ nâng không hạ: `human` < `suspicious` <
 
 - `bot` cần `score ≥ 70`, tín hiệu **trực tiếp** ≥ 40 và đến từ ≥ 2 họ khác nhau, hoặc một tín hiệu trực tiếp ≥ 70. Tín hiệu môi trường (DevTools, máy ảo, IP dùng chung…) chỉ góp điểm, một mình không bao giờ ra `bot`.
 - `weights: { [id]: số }` ghi đè trọng số (0 = tắt, vẫn nằm trong `reasons`). `thresholds` mặc định `{ bot: 70, suspicious: 40, direct: 40, directFamilies: 2 }`, ghi đè từng khoá.
+- Tín hiệu MVP2.1 chưa bật (trọng số mặc định 0 tới `1.1.0`, xem [Thay đổi hành vi](#thay-đổi-hành-vi-mvp21)): `client.touch-mismatch` (UA mobile mà không cảm ứng, họ `ua`), `client.state-changed` (phần cứng đổi giữa các lần tải trang trong một tab, họ `tamper`), `behavior.click-teleport` (click mà con trỏ nhảy thẳng tới đích, xem [`protectForms()`](#bẫy-trong-form-botprotectforms)). Trọng số thật khi bật: 50, trực tiếp.
 - Bảng trọng số, nhóm, họ: [requirements/mvp1/06-scoring.md](../../requirements/mvp1/06-scoring.md) + [requirements/mvp2/08-scoring.md](../../requirements/mvp2/08-scoring.md) §1. Tín hiệu mạng (`ip.*`, `client.tz-*`) và mọi bộ đếm theo IP là môi trường: người dùng VPN / Tor / VDI tối đa `suspicious`.
 - Session gắn với trình duyệt tạo ra nó: beacon mang `sessionId` đã có nhưng UA khác bị bỏ (`stats.sessionMismatch`). Khi hỏi nhãn cho một request, truyền `getVerdict({ siteId, sessionId, ua, ip })`: UA khác, hoặc ASN (khi có GeoIP) khác ASN lúc tạo session → `null`, như không có session (người đổi Wi-Fi ↔ 4G giữa chừng chỉ bị challenge).
 
@@ -62,13 +72,21 @@ app.post('/api/login', (req, res) => {
 
 - **Chỉ mount lên route do trình duyệt của site gọi.** Webhook (Stripe, PayPal…) và app mobile không có session, UA là thư viện HTTP (`okhttp`…) → `unknown` / `bot`. Ngoại lệ nằm trong route đã mount thì đưa vào `skip`.
 - **`apiRateLimit`** sinh `api.burst-session` (40, trực tiếp) khi một session vượt ngưỡng trên một route, `api.burst-ip` (40, môi trường) khi một IP vượt. Đặt ngưỡng chặt cho login; route autocomplete / polling để mặc định hoặc `null`. Một mình chúng không ra `bot` → route nhạy cảm trả `429` khi có `api.burst-session` (ví dụ trên).
-- Luôn gắn `req.bot = { type, score, reasons, cleared }`, không bao giờ `null`, không tự chặn. `type` ∈ `human` · `suspicious` · `declared-bot` · `bot` · `good-bot` · `unknown` (không có session hợp lệ, reason `api.no-session`) · `skipped`.
+- Luôn gắn `req.bot = { type, score, reasons, cleared, agent? }`, không bao giờ `null`, không tự chặn. `agent: true` khi `type = good-bot` nhờ chữ ký Web Bot Auth của một agent hành động thay người (ChatGPT agent…); bot tìm kiếm / crawler đã xác thực không có `agent`. `type` ∈ `human` · `suspicious` · `declared-bot` · `bot` · `good-bot` · `unknown` (không có session hợp lệ, reason `api.no-session`) · `skipped`.
 - Mỗi request: luật UA + header + uy tín IP (như `checkRequest()`), tần suất theo route, rồi session từ header `X-Bot-Session` hoặc cookie `_bds` — chỉ dùng khi cùng UA (và cùng ASN lúc tạo nếu có GeoIP), lệch → `api.session-mismatch`. Tín hiệu của request chỉ nằm trong `req.bot`, không ghi vào session.
 - Phía trình duyệt: `fetch('/api/…', { headers: bot.headers() })` (API khác origin phải cho phép `Access-Control-Allow-Headers: X-Bot-Session`); form POST thường thì bật cookie: `init({ cookie: true })` (script tag: `data-cookie`) ghi `_bds` (cookie phiên, `Path=/`, `SameSite=Lax`, `Secure`, theo consent như `localStorage`). Không có cookie thì login dạng form POST luôn ra `unknown`.
 - Người thật gọi API trong ~1–2 giây đầu sau khi tải trang (beacon chưa xử lý xong) cũng là `unknown` → chỉ challenge, đừng chặn.
 - **Ad-blocker chặn `<endpoint>`** (`/bd/e`): người thật không có session → `unknown`. Không bao giờ chặn `unknown`, chỉ challenge.
 - **Automation hợp lệ của chính site** (uptime monitor, test E2E, công cụ marketing): đưa vào `skip` theo điều kiện **hẹp nhất có thể** — route + header bí mật, hoặc route + IP riêng của máy monitor. Không allowlist cả một ASN hay một IP dùng chung (CGNAT, VPN, iCloud Private Relay): bot đi qua cùng mạng đó cũng được miễn.
 - **Tor / Mullvad Browser**: luôn lệch múi giờ hoặc để UTC, luôn có tín hiệu IP môi trường → tối đa `suspicious` → challenge, không chặn.
+- **AI agent** — danh tính không phải ý định. Gợi ý ở route nhạy cảm:
+
+| Điều kiện | Gợi ý |
+|---|---|
+| `type = good-bot`, `agent = true`, có `api.burst-session` hoặc `auth.multi-key-session` | `429` / `403`: danh tính đã rõ không có nghĩa là được dò mật khẩu |
+| `type = good-bot`, `agent = true`, route login / thanh toán | Tự quyết theo chính sách: cho qua (người dùng nhờ agent mua hộ) hoặc đòi người dùng xác nhận |
+| `type = good-bot`, không có `agent` | Bot tìm kiếm / crawler đã xác thực |
+| Có `behavior.click-teleport`, không chữ ký | Agent không tự khai **hoặc** người dùng công nghệ hỗ trợ (Voice Control, Remote Desktop, bút Wacom) → **chỉ challenge**, không chặn |
 
 ## Dò mật khẩu: `bot.reportOutcome()`
 
@@ -154,7 +172,7 @@ bot.protectForms('form', { mode: 'detect' })  // 'block': chặn gửi khi ô b�
 ```js
 if (Object.entries(req.body ?? {}).some(([k, v]) => k.startsWith('bd_') && v)) return res.sendStatus(204)
 ```
-- Khi gửi: beacon `form` với `{ formType, hp, fillMs, trusted, filled }`, không gửi nội dung form. Server ghi vào session:
+- Khi gửi: beacon `form` với `{ formType, hp, fillMs, trusted, filled, ck, tp, tr }`, không gửi nội dung form. Server ghi vào session:
 
 | reason | Khi | Trọng số |
 |---|---|---|
@@ -165,6 +183,7 @@ if (Object.entries(req.body ?? {}).some(([k, v]) => k.startsWith('bd_') && v)) r
 - Form `login` chỉ xét `form.honeypot` (trình quản lý mật khẩu điền và gửi ngay).
 - `block`: ô bẫy có giá trị → `preventDefault()` + dừng lan sự kiện (handler AJAX của bạn trên form cũng không chạy); beacon vẫn gửi.
 - Không bắt được ở phía client: bot POST thẳng không chạy JS (dùng `middleware()`), `form.submit()` (không có sự kiện `submit` → chỉ backend kiểm `bd_*` như trên mới thấy), form AJAX không dùng thẻ `<form>`.
+- **Click dịch chuyển** (`behavior.click-teleport`, mvp2.1): `bot-client` đếm lần bấm chuột trái (`ck`), lần bấm mà con trỏ nhảy thẳng tới đích không có đường di chuột (`tp`) và chuỗi ≥ 3 lần như vậy liên tiếp (`tr`); chỉ gửi ba số, không gửi toạ độ. Bàn phím, trình đọc màn hình, cảm ứng, bút không bị đếm. Tín hiệu khi `ck ≥ 3` và `tp / ck ≥ 0,8`, hoặc `tr ≥ 1`. Không có `protectForms()` thì bộ đếm chỉ tới server cùng beacon `leave` (lúc rời trang / ẩn tab) — **muốn `middleware()` thấy tín hiệu ngay khi gửi form login / checkout thì gọi `protectForms()` cho form đó, kể cả khi không cần bẫy.** Request API **kế tiếp** sau submit chắc chắn thấy; request ngay lúc submit thì không chắc (beacon và request chạy đua). Nút gửi không nằm trong `<form>` (SPA `fetch` trong `onClick`) không có beacon `form`. Lọt: agent mô phỏng đường chuột (`mouse.move` nhiều bước, `ghost-cursor`), click bằng JS.
 - Báo cáo "form bị spam": `session.counters['form:<formType>']` = số lượt gửi có tín hiệu `form.*`, `session.counters.formBlocked` = số lượt đã chặn (qua `onSessionChange` / store).
 
 ## Link bẫy
@@ -226,7 +245,11 @@ createBotServer({
 - Tín hiệu (nhóm môi trường, một mình tối đa `suspicious`): `ip.datacenter` (IP thuộc dải cloud công bố — AWS, GCP, Oracle, DigitalOcean, Linode, tải mỗi ngày — hoặc ASN trong [`data/hosting-asn.json`](data/hosting-asn.json)). Azure Service Tags không có URL cố định: tự tải bản JSON hằng tuần về mirror và truyền `lists.cloudRanges.azure`; `ip.tor`, `ip.asn-hopping` (≥ 3 ASN trong một session). Session có thêm `asn`, `asnOrg`, `country`, `asns` (tối đa 5).
 - **iCloud Private Relay** (mvp2.1): danh sách dải IP lối ra Apple công bố (~285 nghìn dải, ~12 MB), tải mỗi ngày, tra bằng tìm nhị phân (~1 µs / IP), nạp lại theo từng khối không chặn event loop. Tín hiệu `ip.private-relay` (trọng số 0, chỉ báo cáo / tách nhóm; không bao giờ kèm `ip.datacenter`). Một IP relay là nhiều người dùng Apple chung nhau, nên với IP relay: không đếm `rate.sessions-per-ip`, `rate.single-page-sessions`, `api.burst-ip`, `auth.multi-key-ip`, độ khó PoW theo IP; không ghi / gắn cờ `rate.ip-flood` và `honeypot.ip-ua` (`honeypot.link` theo session vẫn chạy); hạn mức beacon `rateLimitPerIp` và `/bd/c` nới ×10; session / clearance đã đi qua relay không bị so ASN khi đổi sang IP relay khác (lối ra thuộc 3 ASN; vẫn so UA). Chưa tải được danh sách → hành vi như cũ.
 - **Dải IP bot công bố** (Google, Bing, Apple, OpenAI GPTBot / OAI-SearchBot / ChatGPT-User, Perplexity PerplexityBot / Perplexity-User) tải mỗi ngày, xét **trước** DNS: IP thuộc dải → `good-bot`, `verifiedBot` (vd. `gptbot`), không gọi DNS. AI crawler không có reverse DNS: ngoài dải → `ua.fake-good-bot`; chưa tải được dải → `verify.unknown`.
-- **Web Bot Auth** (chữ ký HTTP Message Signatures, draft-ietf-webbotauth-httpsig-protocol, Ed25519): chỉ agent trong [`data/signature-agents.json`](data/signature-agents.json) (hiện có ChatGPT agent, `verifiedBot = chatgpt-agent`) hoặc khai thêm qua `lists.signatureAgents`; **không bao giờ** fetch URL lấy từ header `Signature-Agent`. Thư mục khoá tải mỗi ngày. Xét trước dải IP và DNS: chữ ký đúng → `good-bot`; sai / hết hạn (lệch đồng hồ > 5 phút) → `ua.fake-good-bot`; agent lạ, chưa có khoá hoặc `keyid` lạ → như không có chữ ký.
+- **Web Bot Auth** (chữ ký HTTP Message Signatures, draft-ietf-webbotauth-httpsig-protocol, Ed25519): chỉ agent trong [`data/signature-agents.json`](data/signature-agents.json) (hiện có ChatGPT agent, `verifiedBot = chatgpt-agent`, `kind: "agent"`) hoặc khai thêm qua `lists.signatureAgents` (mặc định `kind: "agent"`); **không bao giờ** fetch URL lấy từ header `Signature-Agent`. Thư mục khoá tải mỗi ngày. Xét trước dải IP và DNS:
+  - **Bắt buộc khai `origins`**, đủ mọi host agent có thể vào (cả `www` và apex, kèm port nếu có). `@authority` / `@target-uri` chỉ thử các host đó, không dùng header `Host` / `X-Forwarded-Host` (chặn phát lại chữ ký từ site khác). Proxy đổi `Host` (`proxy_pass http://app:3000`) vẫn khớp. Site không khai `origins` → không xét chữ ký, `onError` nhắc một lần.
+  - Chữ ký đúng → `good-bot` (`req.bot.agent = true` với `kind: "agent"`). Sai / hết hạn (lệch đồng hồ > 5 phút) / host chưa khai, hoặc có `Signature-Agent` của agent đã biết mà thiếu `Signature` / `Signature-Input` → `agent.signature-invalid` (0) rồi xét tiếp như không ký. Đủ ba header mà chữ ký sai → `onError` tối đa 1 lần / giờ / site ("kiểm tra proxy có giữ các header `Signature*` không, và host của site đã khai trong `origins` chưa").
+  - Agent lạ, chưa có khoá, `keyid` lạ (agent vừa xoay khoá) → như không có chữ ký, không `onError`.
+  - Endpoint beacon **khác domain** với site (`bd.collector.example`): chữ ký của agent ký cho host endpoint, không khớp `origins` → beacon xử lý như không ký, session không có `verifiedBot` (báo cáo theo session có thể thấy `suspicious` qua `behavior.click-teleport`). `req.bot` vẫn là `good-bot` nhờ chữ ký trên chính request tới site.
 - Môi trường chặn egress: `lists: false` và tự đặt file vào `cacheDir`, mỗi dòng một mục: `tor-exit.txt` (IP), `bot-ranges-<bot>.txt` (CIDR; `<bot>` ∈ `googlebot`, `bingbot`, `applebot`, `gptbot`, `oai-searchbot`, `chatgpt-user`, `perplexitybot`, `perplexity-user`), `cloud-ranges-<tên>.txt` (CIDR; `aws`, `gcp`, `oracle`, `digitalocean`, `linode`), `signature-agent-<host>.txt` (mỗi dòng một JWK), `private-relay.csv` (nguyên văn CSV của Apple), `geo-asn.mmdb` / `geo-country.mmdb`.
 - Múi giờ (beacon `load` của `bot-client` gửi `tz`, `tzo`): `client.tz-utc` (máy desktop để UTC) hoặc `client.tz-mismatch` (offset hiện tại không thuộc quốc gia của IP; so offset chứ không so tên zone). Chỉ tính một trong hai; có `ip.tor` thì không tính. [`data/country-zones.json`](data/country-zones.json) sinh lại bằng `node scripts/build-country-zones.js [zone.tab]` khi nâng Node / tzdata.
 

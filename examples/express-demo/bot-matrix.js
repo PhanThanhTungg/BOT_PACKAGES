@@ -102,8 +102,27 @@ async function library(tool, launch) {
   } finally { await close() }
 }
 
+// Ca 4 (mvp2.1/03 §1): page.click() ô email → ô mật khẩu → nút gửi trên login.html (protectForms('#login')) →
+// beacon form mang ck / tp / tr; kỳ vọng behavior.click-teleport trong reasons
+async function loginClick(tool, launch) {
+  const { page, close } = await launch()
+  try {
+    await page.goto(BASE + '/login.html')
+    const sid = await page.waitForFunction('self.__bd?.sessionId', { timeout: 5000 }).then((h) => h.jsonValue())
+    await sleep(1500) // protectForms() cài bẫy lúc rảnh
+    await page.click('[name=email]')
+    await page.keyboard.type('bot@example.com')
+    await page.click('[name=password]')
+    await page.keyboard.type('demo')
+    await page.click('button')
+    await sleep(1500)
+    await label(sid, tool + '-login-click')
+  } finally { await close() }
+}
+
 await fakeBeacon()
 if (CHROME) {
   for (const size of SIZES) await headless(size).catch((e) => console.error('raw-cdp', e.message))
   for (const [tool, launch] of Object.entries(LIBS)) await library(tool, launch).catch((e) => console.error(tool, e.message))
+  for (const [tool, launch] of Object.entries(LIBS)) await loginClick(tool, launch).catch((e) => console.error(tool + '-login-click', e.message))
 } else console.log('không tìm thấy Chrome — bỏ các ca trình duyệt')

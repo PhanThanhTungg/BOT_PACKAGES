@@ -15,6 +15,8 @@ const ANDROID_DESKTOP = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHT
 const IPAD_DESKTOP = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15'
 const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36'
 const KAIOS = 'Mozilla/5.0 (Mobile; LYF/F300B/LYF-F300B-001-01-15-130718-i; Android; rv:48.0) Gecko/48.0 Firefox/48.0 KAIOS/2.5'
+// 00 §3: TABLE để 0 tới bản minor của T21.9 — test chạy với trọng số thật qua weights
+const REAL = { weights: { 'client.touch-mismatch': 50, 'client.state-changed': 50 } }
 const touch = (ua, mtp) => loadSignals({ mtp }, { 'user-agent': ua }).includes('client.touch-mismatch')
 
 test('touch-mismatch: chỉ UA mobile (iPhone / iPad / Android Mobile, trừ KaiOS) với mtp = 0', () => {
@@ -33,9 +35,9 @@ test('touch-mismatch: chỉ UA mobile (iPhone / iPad / Android Mobile, trừ Kai
 test('extension đổi UA sang iPhone: platform-mismatch + touch-mismatch → họ ua 50, suspicious', () => {
   const ids = loadSignals({ mtp: 0, platform: 'Win32' }, { 'user-agent': IPHONE })
   assert.deepEqual(ids.sort(), ['client.platform-mismatch', 'client.touch-mismatch'])
-  const v = score({ signals: Object.fromEntries(ids.map((id) => [id, 1])) })
+  const v = score({ signals: Object.fromEntries(ids.map((id) => [id, 1])) }, REAL)
   assert.deepEqual([v.score, v.type], [50, 'suspicious'])
-  assert.equal(score({ signals: { 'client.touch-mismatch': 1, 'client.ua-mismatch': 1 } }).score, 60)
+  assert.equal(score({ signals: { 'client.touch-mismatch': 1, 'client.ua-mismatch': 1 } }, REAL).score, 60)
 })
 
 test('hwChanged: chỉ hc / dm / mtp, bỏ khi thiếu; Brave chỉ so mtp', () => {
@@ -48,8 +50,11 @@ test('hwChanged: chỉ hc / dm / mtp, bỏ khi thiếu; Brave chỉ so mtp', () 
 })
 
 test('state-changed + tampered-api: họ tamper chỉ tính 60; + touch-mismatch → bot', () => {
-  assert.equal(score({ signals: { 'client.state-changed': 1, 'client.tampered-api': 1 } }).score, 60)
-  assert.equal(score({ signals: { 'client.state-changed': 1, 'client.touch-mismatch': 1 } }).type, 'bot')
+  assert.equal(score({ signals: { 'client.state-changed': 1, 'client.tampered-api': 1 } }, REAL).score, 60)
+  assert.equal(score({ signals: { 'client.state-changed': 1, 'client.touch-mismatch': 1 } }, REAL).type, 'bot')
+  // Mặc định khi phát hành (trước T21.9): tín hiệu có trong reasons nhưng không đổi điểm
+  const v = score({ signals: { 'client.state-changed': 1, 'client.touch-mismatch': 1 } })
+  assert.deepEqual([v.score, v.type, v.reasons.length], [0, 'human', 2])
 })
 
 const HDR = { 'user-agent': WIN, 'accept-language': 'vi', 'accept-encoding': 'gzip', 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'empty', 'sec-ch-ua': '"Chromium";v="154"', 'sec-ch-ua-mobile': '?0', 'sec-ch-ua-platform': '"Windows"' }

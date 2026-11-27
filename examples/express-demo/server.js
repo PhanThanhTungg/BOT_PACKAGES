@@ -26,6 +26,8 @@ const bot = createBotServer({
   onNoScriptTraffic: (h) => console.log('noscript', h),
   onError: (err) => console.error('bot', err),
   extraSignals: { [CONTROL]: { weight: 0, group: 'env' } },
+  // mvp2.1/00 §3: package để 0 tới bản minor của T21.9; ma trận bot / người thật chạy với trọng số thật. Đo log-only: WEIGHTS=0
+  ...(process.env.WEIGHTS !== '0' && { weights: { 'client.touch-mismatch': 50, 'client.state-changed': 50, 'behavior.click-teleport': 50 } }),
   // mvp2/03: nhiều instance phải dùng chung khoá; mảng để xoay khoá (phần tử đầu ký)
   clearanceSecret: process.env.CLEARANCE_SECRET ?? randomBytes(32).toString('hex'),
   // Đo thời gian giải trên máy thật trước khi chốt độ khó: POW_HUMAN=500000 npm run demo

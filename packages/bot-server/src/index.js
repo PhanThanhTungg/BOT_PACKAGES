@@ -4,7 +4,7 @@ import { createHmac, hash, randomBytes, randomInt, timingSafeEqual } from 'node:
 import { Ajv } from 'ajv'
 import { LRUCache } from 'lru-cache'
 import { isBuiltin, score } from './scoring.js'
-import { formSignals, hwChanged, loadSignals, leaveSignals, sessionSignals, tzSignals } from './client-signals.js'
+import { clickCounters, formSignals, hwChanged, loadSignals, leaveSignals, sessionSignals, tzSignals } from './client-signals.js'
 import { serverSignals } from './server-signals.js'
 import { ipReputation, v6head } from './ip-reputation.js'
 import { sharedState } from './shared-state.js'
@@ -150,7 +150,7 @@ export function createBotServer(opts = {}) {
 
   const rep = ipReputation({ geoip, cacheDir, lists, report })
   // IP không đáng tin (`trust proxy` sai) → không tra uy tín IP
-  const signalsOf = serverSignals({ ranges: rep.ranges, agentKeys: rep.agentKeys })
+  const signalsOf = serverSignals({ ranges: rep.ranges, agentKeys: rep.agentKeys, report })
   // Một request tra 2–3 lần (tín hiệu, session, clearance); BlockList quét tuyến tính → nhớ 1 phút (dải IP cập nhật theo ngày)
   const ipCache = new LRUCache({ max: 10_000, ttl: 60_000 })
   const ipInfo = (ip, byIp) => {
@@ -233,7 +233,7 @@ export function createBotServer(opts = {}) {
   // waitDns = false: middleware không chờ DNS xác thực bot tốt (chỉ dùng kết quả đã cache).
   async function requestSignals({ siteId, ip, ua, headers, method, url, waitDns = true }) {
     const origins = typeof siteId == 'string' ? (await sites.fetch(siteId))?.origins : undefined
-    const s = await signalsOf({ ip, ua, headers, beacon: false, verifyIp: !ipOff, method, url, waitDns, origins: Array.isArray(origins) ? origins : undefined })
+    const s = await signalsOf({ ip, ua, headers, beacon: false, verifyIp: !ipOff, method, url, waitDns, origins: Array.isArray(origins) ? origins : undefined, siteId })
     return { ids: [...s.ids, ...ipInfo(ip, !ipOff).ids], verifiedBot: s.verifiedBot }
   }
 
@@ -301,13 +301,14 @@ export function createBotServer(opts = {}) {
     return next
   }
 
-  async function processBeacon({ beacon, headers, rawHeaders, ip, ipUa, byIp, mismatch, extra, url }) {
+  async function processBeacon({ beacon, headers, rawHeaders, ip, ipUa, byIp, mismatch, extra, url, origins }) {
     const now = Date.now()
     const raw = beacon.signals ?? {}
     const { siteId, sessionId, type } = beacon
     const ua = uaOf(headers['user-agent'])
     // Origin lạ không được dùng để né luật "thiếu Sec-Fetch / Client Hints" của trang HTTP
-    const server = await signalsOf({ ip, ua, headers: mismatch ? { ...headers, origin: undefined } : headers, verifyIp: byIp, method: 'POST', url })
+    // mvp2.1/03 §2: origins của site (cấu hình, client không sửa được) → @authority của chữ ký Web Bot Auth
+    const server = await signalsOf({ ip, ua, headers: mismatch ? { ...headers, origin: undefined } : headers, verifyIp: byIp, method: 'POST', url, origins, siteId })
     const net = ipInfo(ip, byIp)
     const relay = net.ids.includes('ip.private-relay') // mvp2.1/01 §1: IP chung của nhiều người → không cờ / bộ đếm theo IP
     const ids = [...extra, ...server.ids, ...net.ids]
@@ -332,12 +333,14 @@ export function createBotServer(opts = {}) {
       counters = l.counters
     }
     // mvp2/04 §5: báo cáo "form bị spam" theo formType (+ số lượt đã chặn) qua session.counters
+    // mvp2.1/03 §1: ck / tp / tr cộng cả khi form sạch — agent điền form không sinh form.* nào
     if (type === 'form') {
       const f = formSignals(raw)
       ids.push(...f)
+      counters = clickCounters(raw)
       if (f.length) {
         const ft = typeof raw.formType == 'string' && /^[\w-]{1,32}$/.test(raw.formType) ? raw.formType : 'other'
-        counters = { ['form:' + ft]: 1, ...(raw.blocked === true && { formBlocked: 1 }) }
+        Object.assign(counters, { ['form:' + ft]: 1, ...(raw.blocked === true && { formBlocked: 1 }) })
       }
     }
 
@@ -444,7 +447,7 @@ export function createBotServer(opts = {}) {
         // closing kiểm lại: close() có thể đã resolve trong lúc các await ở trên đang chờ
         if (closing) return
         if (queue.length >= maxQueue) { stats.dropped++; return }
-        queue.push({ beacon, headers, rawHeaders: Array.isArray(rawHeaders) ? rawHeaders : undefined, ip, ipUa, byIp, mismatch, extra, url })
+        queue.push({ beacon, headers, rawHeaders: Array.isArray(rawHeaders) ? rawHeaders : undefined, ip, ipUa, byIp, mismatch, extra, url, origins: Array.isArray(site.origins) ? site.origins : undefined })
         if (workers < WORKERS) { workers++; setImmediate(drain) }
       } catch (e) {
         report(e)
@@ -664,9 +667,11 @@ export function createBotServer(opts = {}) {
 
         // Bước 4: tín hiệu session + request, mỗi id một lần. Chỉ tính trong bộ nhớ, không ghi gì vào session.
         const sig = { ...s?.signals, ...toCounts(s ? sessionSignals(s, Date.now()) : []), ...toCounts(ids) }
-        const v = score({ signals: sig, verifiedBot: r.verifiedBot ?? s?.verifiedBot }, opts)
+        const vb = r.verifiedBot ?? s?.verifiedBot
+        const v = score({ signals: sig, verifiedBot: vb }, opts)
         const type = !s ? (v.type === 'bot' ? 'bot' : 'unknown') : s.typeRank > v.rank ? s.type : v.type // nhãn session chỉ nâng
-        return { type, score: v.score, reasons: Object.keys(sig), cleared }
+        // mvp2.1/03 §3: agent hành động thay một người (Web Bot Auth kind 'agent'); type vẫn là good-bot
+        return { type, score: v.score, reasons: Object.keys(sig), cleared, ...(type === 'good-bot' && rep.isAgent(vb) && { agent: true }) }
       }
       return async (req, res, next) => {
         if (html && !isPage(req)) { req.bot = SKIPPED(); return next() }

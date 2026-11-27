@@ -87,13 +87,20 @@ export function tzSignals(s, ua, offsets) {
 const INTERACTION = ['mousemove', 'touchstart', 'wheel', 'keydown', 'click']
 const FAKE = ['mousemove', 'pointerdown', 'keydown', 'touchstart']
 
+/** mvp2.1/03 §1: bộ đếm click dịch chuyển của beacon `leave` / `load-leave` / `form` → cộng vào session.counters. */
+export function clickCounters(s) {
+  const out = {}
+  for (const k of ['ck', 'tp', 'tr']) if (count(s?.[k])) out[k] = Math.round(count(s[k]))
+  return out
+}
+
 /** Beacon `leave` / `load-leave` (C5): tín hiệu cấp page view + bộ đếm cộng vào session. */
 export function leaveSignals(s) {
   const interactions = sum(s.trusted, INTERACTION)
   const signals = []
   if (!interactions && sum(s.untrusted, FAKE) > 0) signals.push('behavior.untrusted-events')
   if (!interactions && count(s.untrusted?.click) > 0) signals.push('behavior.click-without-pointer')
-  return { signals, counters: { interactions, longViews: count(s.visibleMs) >= 2000 ? 1 : 0, visibleMs: Math.round(count(s.visibleMs)) } }
+  return { signals, counters: { interactions, longViews: count(s.visibleMs) >= 2000 ? 1 : 0, visibleMs: Math.round(count(s.visibleMs)), ...clickCounters(s) } }
 }
 
 /** mvp2/04 §4: beacon `form`. Form đăng nhập chỉ xét honeypot — trình quản lý mật khẩu điền và gửi ngay. */
@@ -115,6 +122,9 @@ export function sessionSignals(session, now) {
   const c = session.counters ?? {}
   const out = []
   if ((c.longViews ?? 0) >= 3 && !c.interactions) out.push('behavior.no-interaction')
+  // mvp2.1/03 §1: tỷ lệ cộng dồn, hoặc một chuỗi ≥ 3 lần bấm dịch chuyển liên tiếp (agent trong tab người dùng, click pha loãng)
+  const ck = c.ck ?? 0
+  if ((ck >= 3 && (c.tp ?? 0) / ck >= 0.8) || (c.tr ?? 0) >= 1) out.push('behavior.click-teleport')
   // 60 giây: Ctrl+click chép sessionStorage sang tab mới → vài `load` cùng sessionId, chưa có `leave` ngay
   if (session.pageviews >= 3 && !session.leaves && now - session.lastSeen >= 60_000) out.push('behavior.no-leave')
   // mvp2/01 §3: Wi-Fi ↔ 4G chỉ 2 ASN. Chỉ xét khi session còn trẻ (≤ 30 phút): proxy xoay theo request đủ 3 ASN trong vài

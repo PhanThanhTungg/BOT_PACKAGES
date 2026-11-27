@@ -55,6 +55,8 @@ Vài tín hiệu khác nhau thật ra sinh ra từ **một** sự việc; cộng
 
 Đây là **nguồn chính**: file khác lệch với bảng này thì theo bảng này.
 
+Ba tín hiệu MVP2.1 `client.touch-mismatch`, `client.state-changed`, `behavior.click-teleport`: trọng số ghi ở đây là mức bật từ bản `1.1.0` (T21.9). Các bản `1.0.x` để 0 trong `TABLE` ([MVP2.1 00 §3](../mvp2.1/00-scope.md#3-tín-hiệu-mới)).
+
 | id | Trọng số | Nhóm | Nguồn |
 |---|---|---|---|
 | `client.webdriver` | 100 | trực tiếp | [02](02-client-signals.md) |
@@ -80,6 +82,7 @@ Vài tín hiệu khác nhau thật ra sinh ra từ **một** sự việc; cộng
 | `behavior.click-without-pointer` | 50 | trực tiếp | [02](02-client-signals.md) |
 | `behavior.no-interaction` | 40 | trực tiếp | [02](02-client-signals.md) |
 | `behavior.no-leave` | 40 | trực tiếp | [02](02-client-signals.md) |
+| `behavior.click-teleport` | 50 | trực tiếp, họ riêng | [MVP2.1 03 §1](../mvp2.1/03-ai-agents.md#1-click-dịch-chuyển-tức-thời-behaviorclick-teleport) |
 | `ua.empty` | 80 | trực tiếp | [04](04-server-signals.md) |
 | `ua.headless` | 100 | trực tiếp | [04](04-server-signals.md) |
 | `ua.http-library` | 100 | trực tiếp | [04](04-server-signals.md) |
@@ -87,6 +90,7 @@ Vài tín hiệu khác nhau thật ra sinh ra từ **một** sự việc; cộng
 | `ua.known-bot` | 0 | — | [04](04-server-signals.md) |
 | `ua.fake-good-bot` | 100 | trực tiếp | [04](04-server-signals.md) |
 | `verify.unknown` | 0 | — | [04](04-server-signals.md) |
+| `agent.signature-invalid` | 0 | môi trường | [MVP2.1 03 §2](../mvp2.1/03-ai-agents.md#2-chữ-ký-sai-không-gắn-bot-đổi-so-với-mvp2) |
 | `header.no-accept-language` | 30 | trực tiếp | [04](04-server-signals.md) |
 | `header.no-accept-encoding` | 30 | trực tiếp | [04](04-server-signals.md) |
 | `header.no-sec-fetch` | 40 | trực tiếp | [04](04-server-signals.md) |

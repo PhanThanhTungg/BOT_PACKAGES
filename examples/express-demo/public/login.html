@@ -19,7 +19,8 @@
   <p><label>Tìm kiếm <input id="q" autocomplete="off"></label> <span id="r"></span></p>
   <script>
     // Giải PoW sẵn (ngầm, Web Worker): cookie _bdk có ngay cho cả form POST thường, fetch không phải chờ lúc bấm
-    addEventListener('DOMContentLoaded', () => self.__bd?.challenge())
+    // mvp2.1/03 §1: protectForms() → beacon form mang bộ đếm click lúc submit, middleware() thấy trước beacon leave
+    addEventListener('DOMContentLoaded', () => { self.__bd?.challenge(); self.__bd?.protectForms('#login') })
     login.onsubmit = async (e) => {
       const bot = self.__bd
       if (!bot) return // script chưa chạy / bị chặn → để form POST thường

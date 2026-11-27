@@ -219,6 +219,47 @@ describe('protectForms() trong Chrome thật', { skip: !CHROME && 'không tìm t
     assert.equal(await b.evaluate('location.pathname'), '/block')
   })
 
+  // mvp2.1/03 §1: click dịch chuyển trên form login — sự kiện trusted thật của Chrome qua CDP Input.dispatchMouseEvent
+  const center = (sel) => b.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
+  const press = async ({ x, y }) => {
+    await b.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
+    await b.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
+  }
+  // last / run nằm trong sessionStorage của tab theo origin (pagehide của trang cũ còn ghi lại) → mỗi ca một origin loopback mới
+  let n = 10
+  const fresh = async () => { reset(); await b.goto(base.replace('127.0.0.1', `127.0.0.${n++}`) + '/login') }
+  const FIELDS = ['[name=email]', '[name=password]', 'button']
+
+  test('form login: page.click() email → mật khẩu → nút gửi (1 move thẳng tới đích) → beacon form ck 3, tp 3, tr 1', async () => {
+    await fresh()
+    for (const sel of FIELDS) await b.click(sel)
+    const f = await waitBeacon()
+    assert.deepEqual([f.formType, f.ck, f.tp, f.tr], ['login', 3, 3, 1])
+    await waitPost()
+  })
+
+  test('form login: mousePressed không kèm move → tp mỗi lần bấm', async () => {
+    await fresh()
+    for (const sel of FIELDS) await press(await center(sel))
+    const f = await waitBeacon()
+    assert.deepEqual([f.ck, f.tp, f.tr], [3, 3, 1])
+    await waitPost()
+  })
+
+  test('form login: di chuột nhiều bước tới từng ô rồi bấm → tp 0', async () => {
+    await fresh()
+    let at = { x: 5, y: 5 }
+    for (const sel of FIELDS) {
+      const to = await center(sel)
+      for (let i = 1; i <= 15; i++) await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x + ((to.x - at.x) * i) / 15, y: at.y + ((to.y - at.y) * i) / 15 })
+      await press(to)
+      at = to
+    }
+    const f = await waitBeacon()
+    assert.deepEqual([f.ck, f.tp, f.tr], [3, 0, 0])
+    await waitPost()
+  })
+
   test('trang không có form → không lỗi', async () => {
     await b.goto(base + '/empty', false)
     await sleep(300)

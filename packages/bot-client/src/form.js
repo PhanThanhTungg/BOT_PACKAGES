@@ -4,7 +4,8 @@ const EVENTS = ['keydown', 'input', 'change', 'paste', 'pointerdown', 'focusin']
 const NOT_TEXT = /^(hidden|submit|button|reset|image|checkbox|radio|file|color|range)$/
 
 /** Trả protect(selector, { mode }). Listener gắn một lần trên document (capture); form đã cài thì bỏ qua. */
-export function formTraps(send) {
+/** clicks(): ck / tp / tr tới lúc submit rồi đặt về 0 (mvp2.1/03 §1) — middleware() thấy click dịch chuyển trước beacon leave. */
+export function formTraps(send, clicks) {
   const doc = document
   const forms = new WeakMap() // form → { trap, mode, type, first, trusted }
   let last = -1e9 // cú bấm / phím trusted gần nhất ở bất kỳ đâu: nút gửi nằm ngoài <form> (sticky footer gọi requestSubmit)
@@ -24,7 +25,7 @@ export function formTraps(send) {
     const filled = [...f.elements].filter((el) => el !== st.trap && el.value && (el.tagName == 'TEXTAREA' || (el.tagName == 'INPUT' && !NOT_TEXT.test(el.type))) && el.getClientRects().length).length
     const block = hp && st.mode == 'block'
     // Không có tương tác trusted → tính từ lúc tải trang
-    send('form', { formType: st.type, hp, fillMs: Math.round(performance.now() - (st.first ?? 0)), trusted: st.trusted || +(performance.now() - last < 1000), filled, ...(block && { blocked: true }) })
+    send('form', { formType: st.type, hp, fillMs: Math.round(performance.now() - (st.first ?? 0)), trusted: st.trusted || +(performance.now() - last < 1000), filled, ...(block && { blocked: true }), ...clicks?.() })
     // Người thật không thấy ô bẫy nên chặn an toàn. stopPropagation: handler gửi AJAX của site trên form cũng không chạy.
     if (block) { e.preventDefault(); e.stopPropagation() }
   }, true)

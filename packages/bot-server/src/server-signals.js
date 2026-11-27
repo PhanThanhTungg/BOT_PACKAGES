@@ -65,6 +65,15 @@ function chMismatch(ua, major, h) {
 }
 
 const originOf = (u) => { try { return new URL(u).origin } catch {} }
+const str = (v) => (typeof v == 'string' ? v : undefined)
+
+/** mvp2.1/03 §2: `site.origins` → [{ host (kèm port nếu khác mặc định), scheme }], bỏ trùng. */
+export function authorities(origins) {
+  if (!Array.isArray(origins)) return []
+  const out = new Map()
+  for (const o of origins) try { const u = new URL(o); out.set(u.protocol + u.host, { host: u.host, scheme: u.protocol.slice(0, -1) }) } catch {}
+  return [...out.values()]
+}
 
 /**
  * §2, chỉ cho UA loại browser. `beacon = false` (checkRequest): request trang / API hợp lệ có Sec-Fetch khác beacon.
@@ -111,7 +120,7 @@ async function forwardConfirmed(resolver, ip, suffixes) {
  * `ranges(bot)` → BlockList dải IP công bố đã tải (mvp2/01 §5), xét trước DNS. `agentKeys(url)` → khoá Web Bot Auth (mvp2/01 §6),
  * xét trước cả UA. `method` / `url` của request để kiểm chữ ký phủ @method / @path. Trả `{ ids, verifiedBot? }`.
  */
-export function serverSignals({ ranges, agentKeys } = {}) {
+export function serverSignals({ ranges, agentKeys, report } = {}) {
   const resolver = new Resolver({ timeout: 1500, tries: 1 })
   // ip + tên bot → verified / failed (24 giờ) / unknown (1 phút). fetch() gộp các lượt tra trùng đang chạy.
   const dns = new LRUCache({
@@ -151,11 +160,36 @@ export function serverSignals({ ranges, agentKeys } = {}) {
     return v ?? 'unknown'
   }
 
-  return async ({ ip, ua, headers, beacon = true, verifyIp = true, method, url, waitDns = true, origins }) => {
+  // mvp2.1/03 §2: onError 1 lần / site khi site chưa khai origins, 1 lần / giờ / site khi chữ ký sai (đủ ba header)
+  const noOrigins = new LRUCache({ max: 10_000 }), invalidWarned = new LRUCache({ max: 10_000, ttl: 3_600_000 })
+  const warn = (cache, siteId, msg) => { const k = String(siteId); if (!cache.has(k)) { cache.set(k, true); report?.(new Error(msg)) } }
+
+  /** Chữ ký Web Bot Auth: mục agent, 'invalid' hoặc null. `beacon`: Host của endpoint khác domain → chữ ký sai coi như không ký. */
+  function signature(headers, { origins, beacon, method, url, siteId }) {
+    if (!headers || !agentKeys) return null
+    const full = !!(headers.signature && headers['signature-input'] && headers['signature-agent'])
+    const auth = authorities(origins)
+    if (!auth.length) {
+      if (full) warn(noOrigins, siteId, 'Site chưa khai `origins` nên Web Bot Auth bị tắt: khai mọi host của site trong `origins` để nhận diện agent có chữ ký')
+      return null
+    }
+    const w = webBotAuth(headers, agentKeys, { method, url }, undefined, auth)
+    if (w !== 'invalid') return w
+    if (beacon && !auth.some((a) => a.host === str(headers.host)?.toLowerCase())) return null
+    if (full) warn(invalidWarned, siteId, 'Chữ ký Web Bot Auth sai: kiểm tra proxy có giữ các header `Signature*` không, và host của site đã khai trong `origins` chưa')
+    return w
+  }
+
+  return async ({ ip, ua, headers, beacon = true, verifyIp = true, method, url, waitDns = true, origins, siteId }) => {
     // mvp2/01 §6: chữ ký → dải IP → DNS. Agent trình duyệt dùng UA Chrome bình thường nên xét trước luật UA.
-    const w = headers && agentKeys ? webBotAuth(headers, agentKeys, { method, url }) : null
-    if (w === 'invalid') return { ids: ['ua.fake-good-bot'] }
-    if (w) return { ids: [], verifiedBot: w }
+    // mvp2.1/03 §2: chữ ký sai không còn là ua.fake-good-bot — gắn agent.signature-invalid (0) rồi xét tiếp như không ký
+    const w = signature(headers, { origins, beacon, method, url, siteId })
+    if (w && w !== 'invalid') return { ids: [], verifiedBot: w.verifiedBot }
+    const r = await unsigned({ ip, ua, headers, beacon, verifyIp, waitDns, origins })
+    return w ? { ...r, ids: ['agent.signature-invalid', ...r.ids] } : r
+  }
+
+  async function unsigned({ ip, ua, headers, beacon, verifyIp, waitDns, origins }) {
     const u = uaInfo(ua)
     if (u.signal) return { ids: [u.signal] }
     if (!u.bot) return { ids: headers ? headerSignals(ua, headers, beacon, origins) : [] }

@@ -22,25 +22,28 @@ function agentDict(v) {
 
 /**
  * headers: header thường (chữ thường). req: { method?, url? } để tính @method / @path / @query / @target-uri.
- * agentKeys(url) → { keys: Map<keyid, KeyObject> | null, verifiedBot } | undefined (agent không có trong danh sách).
- * Trả verifiedBot (đúng chữ ký), 'invalid' (sai chữ ký / hết hạn) hoặc null (không có chữ ký xét được → như không ký).
+ * agentKeys(url) → { keys: Map<keyid, KeyObject> | null, verifiedBot, kind } | undefined (agent không có trong danh sách).
+ * authorities: [{ host, scheme }] lấy từ `site.origins` (mvp2.1/03 §2) — @authority / @target-uri chỉ thử các host này, không bao giờ
+ * dùng header `Host` (phát lại chữ ký sang site khác). Rỗng → không xét chữ ký nào (null).
+ * Trả mục agent ({ verifiedBot, kind }) khi đúng chữ ký, 'invalid' (sai / hết hạn / agent đã biết mà thiếu Signature*) hoặc null (như không ký).
  */
-export function webBotAuth(headers, agentKeys, req = {}, now = Date.now() / 1000) {
+export function webBotAuth(headers, agentKeys, req = {}, now = Date.now() / 1000, authorities = []) {
   const input = str(headers['signature-input']), sigHeader = str(headers.signature), agentHeader = str(headers['signature-agent'])
-  if (!input || !sigHeader || !agentHeader) return null
-  if (input.length > MAX_LEN || sigHeader.length > MAX_LEN || agentHeader.length > MAX_LEN) return null
+  if (!agentHeader || agentHeader.length > MAX_LEN || !authorities.length) return null
   const dict = agentDict(agentHeader)
+  // mvp2.1/03 §2: Signature-Agent của agent đã biết mà thiếu Signature / Signature-Input → sai (không gọi onError ở server)
+  if (!input || !sigHeader) return Object.values(dict).some((u) => agentKeys(u)) ? 'invalid' : null
+  if (input.length > MAX_LEN || sigHeader.length > MAX_LEN) return null
   const sigs = Object.fromEntries([...sigHeader.matchAll(SIG)].map((m) => [m[1], m[2]]))
-  const host = str(headers.host)?.toLowerCase()
   const url = typeof req.url == 'string' ? req.url : undefined
   const q = url?.indexOf('?') ?? -1
-  const derived = {
+  const derived = ({ host, scheme }) => ({
     '@authority': host,
     '@method': req.method?.toUpperCase(),
     '@path': url && (q < 0 ? url : url.slice(0, q)),
     '@query': url && (q < 0 ? '?' : url.slice(q)),
-    '@target-uri': host && url && `https://${host}${url}`,
-  }
+    '@target-uri': url && `${scheme}://${host}${url}`,
+  })
 
   let invalid = false
   for (const [, label, sigParams, list, rawParams] of input.matchAll(INPUT)) {
@@ -55,20 +58,26 @@ export function webBotAuth(headers, agentKeys, req = {}, now = Date.now() / 1000
     const key = agent?.keys?.get(p.keyid)
     if (!key || (p.alg && p.alg !== 'ed25519')) continue
 
-    const values = comps.map((c) => {
-      if (c.name.startsWith('@')) return c.raw ? undefined : derived[c.name]
-      if (c.raw && !c.p.key) return undefined // ;sf / ;bs / ;req… chưa hỗ trợ
-      if (c.p.key) return dict[c.p.key] === undefined ? undefined : `"${dict[c.p.key]}"`
-      return str(headers[c.name])?.trim()
-    })
-    if (values.some((v) => v === undefined)) continue // phủ thành phần không tính được → như không ký
-
     const created = Number(p.created), expires = Number(p.expires)
-    const base = comps.map((c, i) => `${c.id}: ${values[i]}`).concat(`"@signature-params": ${sigParams}`).join('\n')
-    let ok = false
-    try { ok = created <= now + SKEW && expires >= now - SKEW && !!sigs[label] && verify(null, Buffer.from(base), key, Buffer.from(sigs[label], 'base64')) } catch {}
-    if (ok) return agent.verifiedBot
-    invalid = true
+    const fresh = created <= now + SKEW && expires >= now - SKEW && !!sigs[label]
+    const sig = Buffer.from(sigs[label] ?? '', 'base64')
+    // Mỗi host trong origins một lần verify (~0,1 ms); khớp một host là đủ
+    let computable = false
+    for (const auth of authorities) {
+      const d = derived(auth)
+      const values = comps.map((c) => {
+        if (c.name.startsWith('@')) return c.raw ? undefined : d[c.name]
+        if (c.raw && !c.p.key) return undefined // ;sf / ;bs / ;req… chưa hỗ trợ
+        if (c.p.key) return dict[c.p.key] === undefined ? undefined : `"${dict[c.p.key]}"`
+        return str(headers[c.name])?.trim()
+      })
+      if (values.some((v) => v === undefined)) continue // phủ thành phần không tính được → như không ký
+      computable = true
+      if (!fresh) break
+      const base = comps.map((c, i) => `${c.id}: ${values[i]}`).concat(`"@signature-params": ${sigParams}`).join('\n')
+      try { if (verify(null, Buffer.from(base), key, sig)) return agent } catch {}
+    }
+    if (computable) invalid = true
   }
   return invalid ? 'invalid' : null
 }

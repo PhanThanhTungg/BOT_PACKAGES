@@ -18,8 +18,10 @@ const TABLE = {
   'client.worker-mismatch': [60, D],
   'client.worker-ua-mismatch': [50, D],
   'client.tampered-render': [0, E],
-  'client.touch-mismatch': [50, D], // mvp2.1/02
-  'client.state-changed': [50, D],
+  // mvp2.1 — 0 cho tới bản minor của T21.9 (00 §3: chạy log-only ≥ 2 tuần, qua ma trận người thật). Đo / thử: weights: { id: 50 }
+  'client.touch-mismatch': [0, D], // mvp2.1/02
+  'client.state-changed': [0, D],
+  'behavior.click-teleport': [0, D], // mvp2.1/03 §1, họ riêng
   'behavior.untrusted-events': [80, D],
   'behavior.click-without-pointer': [50, D],
   'behavior.no-interaction': [40, D],
@@ -31,6 +33,7 @@ const TABLE = {
   'ua.known-bot': [0, E],
   'ua.fake-good-bot': [100, D],
   'verify.unknown': [0, E],
+  'agent.signature-invalid': [0, E], // mvp2.1/03 §2 — chữ ký Web Bot Auth sai / thiếu, xét tiếp như không ký
   'header.no-accept-language': [30, D],
   'header.no-accept-encoding': [30, D],
   'header.no-sec-fetch': [40, D],

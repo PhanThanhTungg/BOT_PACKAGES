@@ -77,14 +77,14 @@ export const hwTable = (cur, minGroup = 200) =>
 export const CDP_TOOLS = ['puppeteer-default', 'playwright-default']
 
 /**
- * mvp2.1/02 §3: tỷ lệ mọi tín hiệu client.* (+ visitorHwChanged) trên nhãn synthetic theo `tool`. Nhãn cũ không có tool → '?'.
+ * mvp2.1/02 §3: tỷ lệ mọi tín hiệu client.* (+ behavior.click-teleport, visitorHwChanged) trên nhãn synthetic theo `tool`. Nhãn cũ không có tool → '?'.
  * Trả { rows: [{ id, [tool]: tỷ lệ }], warn: [chuỗi] }.
  */
 export function toolTable(features, labels) {
   const tool = new Map(labels.filter((l) => l.source === 'synthetic').map((l) => [key(l), l.tool ?? '?']))
   const by = {}
   for (const f of features) if (tool.has(key(f))) (by[tool.get(key(f))] ??= []).push(f)
-  const ids = new Set(['client.cdp'])
+  const ids = new Set(['client.cdp', 'behavior.click-teleport']) // mvp2.1/03 §1: ca *-login-click của bot-matrix
   for (const rows of Object.values(by)) for (const f of rows) for (const id in f.signals) if (id.startsWith('client.')) ids.add(id)
   const has = (f, id) => (id === 'visitorHwChanged' ? f.visitorHwChanged : f.signals?.[id])
   const rate = (t, id) => by[t].filter((f) => has(f, id)).length / by[t].length
