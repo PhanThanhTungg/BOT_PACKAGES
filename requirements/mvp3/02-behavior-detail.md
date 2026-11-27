@@ -19,7 +19,9 @@ Mọi số liệu cộng dồn online (thuật toán Welford cho trung bình / p
 **Kiểm tra ở server (ranh giới tin cậy).** `bx` được lưu 13 tháng và dùng để chọn ngưỡng, nên không để tự do như `signals`. Kiểm tra hai bước:
 
 1. **Schema chính của beacon** chỉ khai `bx: {}` (nhận mọi giá trị). **Không** đưa ràng buộc của `bx` vào schema chính: schema chính là một Ajv `compile` duy nhất, sai một trường là bỏ cả beacon ([index.js](../../packages/bot-server/src/index.js)), trái với yêu cầu bên dưới.
-2. **Validator riêng cho `bx`**, chạy sau khi beacon đã qua schema chính: object; chỉ nhận các khoá trong các bảng của §1, khoá lạ bị bỏ (`removeAdditional`); trường đếm (`mN`, `segN`, `jumpN`, `kN`, `kIntN`, `kHoldN`, `sN`, `scrEq`, `movZero`, `coalMax`) là số nguyên ≥ 0; trường còn lại là số hữu hạn ≥ 0; `segStraight`, `sUniform` trong [0, 1]. `bx` không phải object, có giá trị sai kiểu hoặc ngoài khoảng thì bỏ **cả `bx`** của beacon đó (không xét luật §2, không lưu), phần còn lại của beacon vẫn xử lý như thường.
+2. **Validator riêng cho `bx`**, chạy sau khi beacon đã qua schema chính: object; chỉ nhận các khoá trong các bảng của §1, khoá lạ bị bỏ (`removeAdditional`); mọi khoá đều tuỳ chọn; trường đếm (`mN`, `segN`, `jumpN`, `kN`, `kIntN`, `kHoldN`, `sN`, `scrEq`, `movZero`, `coalMax`) là số nguyên ≥ 0; trường còn lại là số hữu hạn ≥ 0; `segStraight`, `sUniform` trong [0, 1]. `bx` không phải object, có giá trị sai kiểu hoặc ngoài khoảng (kể cả `null`) thì bỏ **cả `bx`** của beacon đó (không xét luật §2, không lưu), phần còn lại của beacon vẫn xử lý như thường. Thiếu khoá thì luật §2 cần khoá đó không xét trên `bx` này.
+
+**Giá trị khi không đủ mẫu (client).** Trường thống kê (`segStraight`, `stepCv`, `kIntMean`, `kIntStd`, `kHoldStd`, `sUniform`) khi số mẫu tương ứng (`segN`, `kIntN`, `kHoldN`, `sN`) bằng 0 thì gửi **0**, không bao giờ gửi `NaN` / `Infinity` (qua JSON thành `null`, validator bỏ cả `bx`, mất luôn dữ liệu của các trường khác). An toàn vì mọi luật §2 đều có điều kiện số mẫu tối thiểu. Độ lệch chuẩn là độ lệch chuẩn **quần thể** (Welford, chia n): n = 1 cho 0, không chia cho 0.
 
 Bản `bot-server` chưa biết `bx` tự bỏ trường này nhờ `removeAdditional` của schema chính.
 
@@ -155,6 +157,9 @@ Spike ghi thêm `outerHeight` / `innerHeight` của Chrome headless (mới và c
 | Beacon có `bx` chứa khoá lạ | Khoá lạ bị bỏ, phần còn lại của `bx` được xét |
 | Beacon có `bx.kIntStd = "abc"`, hoặc `segStraight = 2`, hoặc `mN = -1`, hoặc `mN = 1,5` | Bỏ cả `bx` (không luật §2, không lưu); beacon vẫn được xử lý, tín hiệu và bộ đếm C5a của beacon vẫn ghi |
 | Beacon có `bx = "abc"` hoặc `bx = [1, 2]` | Như trên: bỏ `bx`, beacon vẫn được xử lý |
+| Page view chỉ cuộn, không có đoạn chuột, không gõ phím (`segN = kIntN = kHoldN = 0`, `sN > 0`) | Client gửi `segStraight = stepCv = kIntMean = kIntStd = kHoldStd = 0`; `bx` qua validator và được lưu |
+| Beacon có `bx.stepCv = null` | Bỏ cả `bx` (client đúng không bao giờ gửi giá trị này) |
+| Beacon có `bx` chỉ có `mN`, `kN`, `sN` (thiếu các khoá khác) | `bx` hợp lệ, được lưu; luật §2 cần khoá thiếu không xét |
 | `kN = 12`, chỉ 2 khoảng < 2 giây (180 ms, 185 ms), gõ bằng chuột thật | `kIntN = 2` → không `robotic-typing` |
 | Gõ form bằng Tor Browser (hoặc Firefox bật `resistFingerprinting`), có chuột | `kIntN = kHoldN = 0`, không `robotic-typing` |
 | Session có 12 page view có `bx` khác rỗng, xen 1 page view có `bx` rỗng | Server không chuyển `bx` rỗng cho store; `sessions.bx` có 10 phần tử đầu, không có phần tử rỗng (`memoryStore` và store mẫu MongoDB) |
