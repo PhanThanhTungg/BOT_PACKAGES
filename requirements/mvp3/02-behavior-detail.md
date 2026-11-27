@@ -30,7 +30,7 @@ Bản `bot-server` chưa biết `bx` tự bỏ trường này nhờ `removeAddit
 **Đơn vị là page view**, như các bộ đếm C5 hiện có: `bx` đặt về 0 khi bắt đầu page view mới (kể cả đổi route SPA), mỗi page view gửi một `bx`. Server **không gộp** `bx` giữa các page view:
 
 - Luật §2 xét trên **từng** `bx`. Một page view thoả → tín hiệu dính cho session (mỗi tín hiệu tối đa một lần, như mọi tín hiệu).
-- `sessions.bx` / `features.bx`: mảng các `bx` theo thứ tự nhận, giữ tối đa 10 phần tử đầu. Dùng để chọn lại ngưỡng sau shadow. **Server** bỏ `bx` rỗng (`mN = kN = sN = 0`) trước khi gọi `mergeSession`, nên store chỉ việc nối và cắt (MongoDB: `$push` với `$each` + `$slice: 10`). Việc nối mảng do store làm trong `mergeSession` ([packages.md §5](../packages.md)), như `asns`: store tự viết của bên dùng chưa xử lý `bx` thì mất `bx`, không lỗi.
+- `sessions.bx` / `features.bx`: mảng các `bx` theo thứ tự nhận, giữ tối đa 10 phần tử đầu. Dùng để chọn lại ngưỡng sau shadow. **Server** bỏ `bx` rỗng (`mN = kN = sN = 0`) trước khi gọi `mergeSession`, nên store chỉ việc nối và cắt (store mẫu MongoDB dùng pipeline update, không có `$push`: viết `bx: { $slice: [{ $concatArrays: [{ $ifNull: ['$bx', []] }, [<bx của delta>]] }, 10] }`, cùng kiểu với `asns`). Việc nối mảng do store làm trong `mergeSession` ([packages.md §5](../packages.md)), như `asns`: store tự viết của bên dùng chưa xử lý `bx` thì mất `bx`, không lỗi.
 
 ### Chuột (chỉ `pointerType = "mouse"`)
 
@@ -60,7 +60,7 @@ Click không có chuột tiến tới **không** đo lại ở đây: đã có `
 
 Gửi kèm số mẫu vì `kN` không đủ: `kN ≥ 10` mà người gõ ngắt quãng > 2 giây có thể chỉ còn 2–3 khoảng, độ lệch chuẩn của 2–3 số có thể < 10 ms do ngẫu nhiên (180 ms và 185 ms → 2,5 ms).
 
-**Đồng hồ thô.** Tor Browser, Mullvad Browser, Firefox bật `resistFingerprinting` làm tròn `event.timeStamp` (16–100 ms tuỳ phiên bản, **kiểm chứng khi làm T3.2**). Làm tròn 100 ms thì thời gian giữ phím của người (~80–150 ms) rơi gần hết vào cùng một nấc → `kHoldStd` ≈ 0. Client không tính thống kê thời gian phím khi **mọi** `timeStamp` của `keydown` / `keyup` trong page view đều là bội số của 10 ms: gửi `kIntN = kHoldN = 0` (đồng hồ chính xác cho ra ≥ 10 giá trị như vậy với xác suất gần 0).
+**Đồng hồ thô.** Tor Browser, Mullvad Browser, Firefox bật `resistFingerprinting` làm tròn `event.timeStamp` (16–100 ms tuỳ phiên bản, **kiểm chứng khi làm T3.2**). Làm tròn 100 ms thì thời gian giữ phím của người (~80–150 ms) rơi gần hết vào cùng một nấc → `kHoldStd` ≈ 0. Client không tính thống kê thời gian phím khi **mọi** `timeStamp` của `keydown` / `keyup` trong page view đều là bội số của 10 ms: gửi `kIntN = kHoldN = 0` (đồng hồ chính xác cho ra ≥ 10 giá trị như vậy với xác suất gần 0). Cách này **không** nhận ra mức làm tròn 16,67 ms (1/60 giây, không phải bội số của 10 ms). Chấp nhận: nấc 16,67 ms chia thời gian giữ phím ~80–150 ms của người ra nhiều nấc, `kHoldStd` không về gần 0. Khi kiểm chứng ở T3.2, ghi mức làm tròn đo được của từng trình duyệt; có trình duyệt làm tròn ≥ 30 ms mà không phải bội số của 10 ms thì đổi cách nhận ra (ví dụ: mọi khoảng `keydown` / `keyup` là bội số của cùng một nấc ≥ 10 ms).
 
 ### Cuộn
 
@@ -68,6 +68,8 @@ Gửi kèm số mẫu vì `kN` không đủ: `kN ≥ 10` mà người gõ ngắt
 |---|---|
 | `sN` | Số sự kiện `wheel` |
 | `sUniform` | **Đợt cuộn** là chuỗi `wheel` liên tiếp có cùng `deltaY` và cách nhau < 500 ms. Đợt **đều** khi có ≥ 5 sự kiện và độ lệch chuẩn khoảng thời gian trong đợt ≤ max(2 ms, 5% trung bình), tính bằng Welford theo từng đợt, O(1). `sUniform` = tỷ lệ sự kiện (trong `sN`) thuộc đợt đều. Xét cả đợt chứ không so từng cặp khoảng liền nhau: bánh cuộn tự do giảm tốc dần, mỗi khoảng chỉ lệch vài ms so với khoảng trước nhưng cả đợt thì dao động lớn |
+
+**Kiểm tra khi làm T3.2:** Chrome có thể gộp các `wheel` đến dồn dập (cộng dồn `deltaY`, căn theo khung hình). Đo Puppeteer / `patchright` `mouse.wheel` trong vòng lặp **không nghỉ** và **nghỉ cố định** (ví dụ 50 ms): số `wheel` trang nhận được, `deltaY` có giữ nguyên không, độ lệch chuẩn khoảng thời gian. Vòng lặp không nghỉ mà `deltaY` bị cộng dồn thì ca đó là giới hạn đã biết, không chỉnh luật cho nó. Ghi lại kết quả.
 
 ### Dấu vết input do CDP (C5c, cần spike)
 
@@ -109,6 +111,7 @@ Spike ghi thêm `outerHeight` / `innerHeight` của Chrome headless (mới và c
 | Nhóm | Ảnh hưởng | Xử lý |
 |---|---|---|
 | Gõ tiếng Việt bằng Unikey / EVKey (Telex, VNI) | Bộ gõ chèn backspace + ký tự bằng phím giả lập, khoảng cách ~0 ms xen giữa nhịp gõ của người → độ lệch chuẩn **cao**, không thấp | Có trong ma trận test; nếu vẫn dính thì bỏ khoảng < 5 ms khỏi thống kê |
+| Gõ tiếng Việt trên macOS: OpenKey / GoTiếngViệt (chèn phím giả lập như Unikey), bộ gõ tiếng Việt có sẵn của macOS (IME, `isComposing`) | OpenKey / GoTiếngViệt như dòng trên; bộ gõ có sẵn phần lớn là `keyCode 229` nên bị bỏ khỏi `kN`, ít khi đủ mẫu | Có trong ma trận test, xử lý như dòng trên |
 | Giữ phím (lặp phím tự động) | Khoảng cách đều tuyệt đối | Đã bỏ `event.repeat` |
 | Gõ trên bàn phím ảo của điện thoại (iOS, Android) | Thời gian giữ phím có thể gần 0 và đều | Nhánh `kHoldStd` chỉ xét khi có chuột (`mN > 0`); Android IME gửi `keyCode 229` đã bị bỏ |
 | Điều khiển bằng giọng nói, switch access, công cụ trợ năng, chuột "snap to button" | Click không có chuột tiến tới | Không có tín hiệu MVP3 nào xét việc này; đã xử lý ở `behavior.click-teleport` (MVP2.1) |
@@ -129,6 +132,7 @@ Spike ghi thêm `outerHeight` / `innerHeight` của Chrome headless (mới và c
 | Unit: chuỗi move của người (fixture ghi từ QA) | `segStraight < 0,8` |
 | Người thật dùng chuột / trackpad, gõ form | Không tín hiệu hành vi |
 | Gõ tiếng Việt bằng Unikey Telex, EVKey VNI | Không `robotic-typing` |
+| Gõ tiếng Việt trên macOS bằng OpenKey / GoTiếngViệt và bằng bộ gõ có sẵn của macOS | Không `robotic-typing` |
 | Giữ phím mũi tên để cuộn | Không `robotic-typing` |
 | Đăng nhập bằng KeePass auto-type / text expander | Ghi kết quả; tối đa `suspicious` (một họ trực tiếp) |
 | Ca ghép: đăng nhập bằng KeePass auto-type qua Remote Desktop / VDI, rồi click 5 nút | Tối đa `suspicious` |
@@ -142,7 +146,8 @@ Spike ghi thêm `outerHeight` / `innerHeight` của Chrome headless (mới và c
 | `patchright` `mouse.move` có `steps` dính cả `robotic-mouse` lẫn `synthetic-input`, không gõ phím | Điểm 50 (cùng họ `mouse`), `suspicious`. Dùng `patchright` vì Puppeteer mặc định đã dính `client.webdriver` (100) từ MVP1 |
 | Người dùng giọng nói / Remote Desktop click nhiều nút | Không tín hiệu MVP3 nào (chỉ có thể có `behavior.click-teleport` của MVP2.1) |
 | Puppeteer `page.type()` không delay | `robotic-typing` |
-| Bot cuộn bằng `mouse.wheel` đều đặn (vòng lặp nghỉ cố định, hoặc không nghỉ) | `uniform-scroll` |
+| Bot cuộn bằng `mouse.wheel` đều đặn, vòng lặp nghỉ cố định | `uniform-scroll` |
+| Bot cuộn bằng `mouse.wheel` trong vòng lặp không nghỉ | Ghi kết quả (§1, kiểm tra cuộn khi làm T3.2): kỳ vọng `uniform-scroll` nếu Chrome không gộp `wheel`, ngược lại là giới hạn đã biết |
 | Unit: một đợt 30 `wheel` cùng `deltaY`, khoảng thời gian tăng dần từ 8 lên 60 ms (bánh cuộn tự do) | Đợt không đều, `sUniform` thấp |
 | Người thật quay bánh cuộn tự do (MX MagSpeed) | Không `uniform-scroll` |
 | Playwright `keyboard.type(text, { delay })`, có click vào ô (`mN > 0`) | Ghi kết quả. Kỳ vọng: delay cố định mỗi lần gọi thì giữ phím và nhịp gõ đều → `robotic-typing`; delay ngẫu nhiên theo từng phím → giới hạn đã biết |
