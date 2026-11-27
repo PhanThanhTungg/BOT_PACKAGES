@@ -9,15 +9,15 @@ const lines = (path) => {
 }
 const key = (siteId, sessionId) => siteId + '\n' + sessionId
 
-/** { siteId, sessionId, label: 'bot' | 'human' | 'fraud', source, weight, createdAt }. has() → session đã có nhãn (lấy mẫu features 100%). */
+/** { siteId, sessionId, label: 'bot' | 'human' | 'fraud', source, weight, tool?, createdAt } (tool: ca của bot-matrix, mvp2.1/02 §3). has() → session đã có nhãn (lấy mẫu features 100%). */
 export function labelStore(path) {
   const write = jsonl(path)
   const seen = new Set(lines(path).map((l) => key(l.siteId, l.sessionId)))
   return {
     has: (siteId, sessionId) => seen.has(key(siteId, sessionId)),
-    async add({ siteId, sessionId, label, source, weight = 1 }) {
+    async add({ siteId, sessionId, label, source, weight = 1, tool }) {
       seen.add(key(siteId, sessionId))
-      await write({ siteId, sessionId, label, source, weight, createdAt: new Date().toISOString() })
+      await write({ siteId, sessionId, label, source, weight, ...(tool && { tool }), createdAt: new Date().toISOString() })
     },
   }
 }

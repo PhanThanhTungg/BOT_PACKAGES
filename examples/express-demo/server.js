@@ -105,8 +105,9 @@ const TOKEN = process.env.LABEL_TOKEN
 const sha = (s) => hash('sha256', String(s))
 const internal = (req, res, next) => (TOKEN && sha(req.get('authorization')) === sha(`Bearer ${TOKEN}`) ? next() : res.sendStatus(404))
 app.post('/internal/labels', internal, express.json({ limit: 1024 }), async (req, res) => {
-  if (!UUID.test(req.body?.sessionId)) return res.sendStatus(400)
-  await labels.add({ siteId: SITE, sessionId: req.body.sessionId, label: 'bot', source: 'synthetic' })
+  const { sessionId, tool } = req.body ?? {}
+  if (!UUID.test(sessionId) || (tool !== undefined && !(typeof tool == 'string' && /^[\w-]{1,32}$/.test(tool)))) return res.sendStatus(400)
+  await labels.add({ siteId: SITE, sessionId, label: 'bot', source: 'synthetic', tool }) // mvp2.1/02 §3: tool = ca của bot-matrix
   res.sendStatus(204)
 })
 app.post('/internal/qa', internal, express.json({ limit: 1024 }), async (req, res) => {

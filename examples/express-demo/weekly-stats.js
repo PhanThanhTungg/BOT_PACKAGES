@@ -1,4 +1,4 @@
-// mvp2/06 §4, 08 §3, mvp2.1/01 §3 — số liệu nội bộ hằng tuần từ data/features.jsonl + data/labels.jsonl của express-demo. In bảng, không dashboard.
+// mvp2/06 §4, 08 §3, mvp2.1/01 §3, mvp2.1/02 §2–3 — số liệu nội bộ hằng tuần từ data/features.jsonl + data/labels.jsonl của express-demo. In bảng, không dashboard.
 //   node weekly-stats.js [--days 7] [--dir data] [--control demo.login-ok]
 // Site dùng DB: cùng các phép tính bằng aggregate trên collection features / labels. Site thật: --control <tín hiệu đối chứng của site>.
 import { readFileSync } from 'node:fs'
@@ -32,15 +32,16 @@ export const GROUPS = {
   asn: (f) => f.asn, // chỉ 20 ASN nhiều session nhất: thấy CGNAT nhà mạng
 }
 
-/** Đếm theo nhóm trên **số bản ghi thật** (không nhân 1 / sampleRate): Map 'nhóm\ngiá trị' → { group, value, n, c: { id: số session } }. */
+/** Đếm theo nhóm trên **số bản ghi thật** (không nhân 1 / sampleRate): Map 'nhóm\ngiá trị' → { group, value, n, c: { id: số session }, hw }. */
 export function groupCounts(rows) {
   const out = new Map()
   for (const f of rows) {
     for (const [group, of] of Object.entries(GROUPS)) {
       const value = String(of(f) ?? '?'), k = group + '\n' + value
       let e = out.get(k)
-      if (!e) out.set(k, (e = { group, value, n: 0, c: {} }))
+      if (!e) out.set(k, (e = { group, value, n: 0, c: {}, hw: 0 }))
       e.n++
+      if (f.visitorHwChanged) e.hw++ // mvp2.1/02 §2: chỉ đo, không phải luật → không vào bảng cảnh báo
       for (const id in f.signals) e.c[id] = (e.c[id] ?? 0) + 1
     }
   }
@@ -68,6 +69,32 @@ export function controlTable(cur, prev = new Map(), { minGroup = 200, minCount =
   return rows.sort((a, b) => a.nhóm.localeCompare(b.nhóm) || a.giá_trị.localeCompare(b.giá_trị) || a.id.localeCompare(b.id))
 }
 
+/** mvp2.1/02 §2: tần suất visitorHwChanged trên nhóm đối chứng, nhóm ≥ minGroup bản ghi. */
+export const hwTable = (cur, minGroup = 200) =>
+  [...cur.values()].filter((e) => e.n >= minGroup).map((e) => ({ nhóm: e.group, giá_trị: e.value, session: e.n, visitorHwChanged: pct(e.hw, e.n) }))
+
+// Ca của bot-matrix mà client.cdp phải bắt được; < 90% → spike lại trên Chrome mới
+export const CDP_TOOLS = ['puppeteer-default', 'playwright-default']
+
+/**
+ * mvp2.1/02 §3: tỷ lệ mọi tín hiệu client.* (+ visitorHwChanged) trên nhãn synthetic theo `tool`. Nhãn cũ không có tool → '?'.
+ * Trả { rows: [{ id, [tool]: tỷ lệ }], warn: [chuỗi] }.
+ */
+export function toolTable(features, labels) {
+  const tool = new Map(labels.filter((l) => l.source === 'synthetic').map((l) => [key(l), l.tool ?? '?']))
+  const by = {}
+  for (const f of features) if (tool.has(key(f))) (by[tool.get(key(f))] ??= []).push(f)
+  const ids = new Set(['client.cdp'])
+  for (const rows of Object.values(by)) for (const f of rows) for (const id in f.signals) if (id.startsWith('client.')) ids.add(id)
+  const has = (f, id) => (id === 'visitorHwChanged' ? f.visitorHwChanged : f.signals?.[id])
+  const rate = (t, id) => by[t].filter((f) => has(f, id)).length / by[t].length
+  const tools = Object.keys(by).sort()
+  const rows = !tools.length ? [] : [...[...ids].sort(), 'visitorHwChanged'].map((id) => ({ id, ...Object.fromEntries(tools.map((t) => [t, pct(rate(t, id), 1)])) }))
+  const warn = CDP_TOOLS.filter((t) => by[t] && rate(t, 'client.cdp') < 0.9)
+    .map((t) => `⚠ client.cdp trên ${t} = ${pct(rate(t, 'client.cdp'), 1)} < 90% — kiểm lại trên Chrome mới; chết thật thì weights['client.cdp'] = 0 và ghi vào MVP1 06`)
+  return { rows, warn }
+}
+
 function main() {
   const { values: o } = parseArgs({ options: { days: { type: 'string', default: '7' }, dir: { type: 'string', default: fileURLToPath(new URL('data', import.meta.url)) }, control: { type: 'string', default: 'demo.login-ok' } } })
   const span = Number(o.days) * 864e5, since = Date.now() - span
@@ -86,6 +113,13 @@ function main() {
   if (table.length) console.table(table)
   const warn = table.filter((r) => r.cảnh_báo)
   console.log(warn.length ? `⚠ ${warn.length} cảnh báo theo nhóm — sửa luật trước khi bật trọng số; xem tay ck / tp / tr và ua của các session đó` : 'Không có cảnh báo theo nhóm.')
+  const hw = hwTable(groupCounts(ctl))
+  if (hw.length) { console.log('\nPhần cứng đổi xuyên session cùng visitorId (≤ 24 giờ) trên nhóm đối chứng — chỉ đo'); console.table(hw) }
+
+  // Tín hiệu client theo ca của bot-matrix: biết ngay khi một tín hiệu chết (Chrome / V8 vá)
+  const tools = toolTable(features, labels)
+  if (tools.rows.length) { console.log('\nNhãn synthetic theo tool'); console.table(tools.rows) }
+  for (const w of tools.warn) console.log(w)
 
   // Tham khảo (không dùng làm cổng): human có tương tác thật vs nhãn synthetic — lẫn cả bot bị bắt đúng lúc log-only
   const human = features.filter((f) => f.type === 'human' && f.behavior?.interactions > 0)

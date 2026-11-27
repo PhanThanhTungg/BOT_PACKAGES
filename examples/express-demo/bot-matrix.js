@@ -2,6 +2,7 @@
 // Chạy hằng ngày từ NHIỀU mạng (vài region cloud, proxy dân cư, 4G) để nhãn không gắn với một ASN, ví dụ cron:
 //   0 3 * * * cd examples/express-demo && BASE=https://demo.example LABEL_TOKEN=… PROXY=http://user:pass@proxy:port node bot-matrix.js
 // Không có Chrome → chỉ chạy ca beacon giả. CHROME=/path/to/chrome để chỉ đường dẫn khác.
+// mvp2.1/02 §3: mỗi nhãn kèm `tool` (tên ca) → weekly-stats.js in tỷ lệ tín hiệu client theo tool, cảnh báo khi client.cdp chết.
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
@@ -19,9 +20,9 @@ const SIZES = [[1366, 768], [1920, 1080], [1280, 800], [412, 915]]
 
 if (!TOKEN) { console.error('cần LABEL_TOKEN (cùng giá trị với express-demo)'); process.exit(1) }
 
-async function label(sessionId, bot) {
-  const r = await fetch(`${BASE}/internal/labels`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` }, body: JSON.stringify({ sessionId }) })
-  console.log(r.ok ? 'synthetic' : `lỗi ${r.status}`, bot, sessionId)
+async function label(sessionId, tool, note = '') {
+  const r = await fetch(`${BASE}/internal/labels`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` }, body: JSON.stringify({ sessionId, tool }) })
+  console.log(r.ok ? 'synthetic' : `lỗi ${r.status}`, tool, note, sessionId)
 }
 
 // Ca 1: beacon giả kiểu curl — đúng schema, UA Chrome, không chạy trình duyệt
@@ -36,7 +37,7 @@ async function fakeBeacon() {
   await label(sid, 'fake-beacon')
 }
 
-// Ca 2: Chrome headless điều khiển qua CDP (như Puppeteer), mỗi lượt một profile mới = một session mới
+// Ca 2 (raw-cdp): Chrome headless điều khiển qua CDP tự viết, mỗi lượt một profile mới = một session mới
 async function headless([w, h]) {
   const dir = mkdtempSync(join(tmpdir(), 'bd-matrix-'))
   const args = ['--headless=new', '--no-sandbox', '--remote-debugging-port=0', `--user-data-dir=${dir}`, `--window-size=${w},${h}`, '--no-first-run', ...(process.env.PROXY ? [`--proxy-server=${process.env.PROXY}`] : []), 'about:blank']
@@ -62,7 +63,7 @@ async function headless([w, h]) {
       await sleep(1500) // beacon load chạy lúc rảnh
     }
     ws.close()
-    if (sid) await label(sid, `headless ${w}x${h}`)
+    if (sid) await label(sid, 'raw-cdp', `${w}x${h}`)
   } finally {
     proc.kill()
     await sleep(200)
@@ -70,6 +71,39 @@ async function headless([w, h]) {
   }
 }
 
+// Ca 3: thư viện thật, cấu hình mặc định (mvp2.1/02 §3). Gói -core: không tự tải trình duyệt, dùng CHROME của máy.
+const PX = process.env.PROXY ? new URL(process.env.PROXY) : null
+const auth = PX?.username ? { username: decodeURIComponent(PX.username), password: decodeURIComponent(PX.password) } : null
+const playwright = (mod) => async () => {
+  const b = await (await import(mod)).chromium.launch({ executablePath: CHROME, ...(PX && { proxy: { server: `${PX.protocol}//${PX.host}`, ...auth } }) })
+  return { page: await b.newPage(), close: () => b.close() }
+}
+const LIBS = {
+  'puppeteer-default': async () => {
+    const b = await (await import('puppeteer-core')).default.launch({ executablePath: CHROME, args: PX ? [`--proxy-server=${PX.protocol}//${PX.host}`] : [] })
+    const page = await b.newPage()
+    if (auth) await page.authenticate(auth)
+    return { page, close: () => b.close() }
+  },
+  'playwright-default': playwright('playwright-core'),
+  patchright: playwright('patchright-core'),
+}
+
+async function library(tool, launch) {
+  const { page, close } = await launch()
+  try {
+    let sid
+    for (const path of ['/p/1', '/p/2', '/p/3']) {
+      await page.goto(BASE + path)
+      sid = await page.waitForFunction('self.__bd?.sessionId', { timeout: 5000 }).then((h) => h.jsonValue())
+      await sleep(1500) // beacon load chạy lúc rảnh
+    }
+    await label(sid, tool)
+  } finally { await close() }
+}
+
 await fakeBeacon()
-if (CHROME) for (const size of SIZES) await headless(size).catch((e) => console.error('headless', e.message))
-else console.log('không tìm thấy Chrome — bỏ ca headless')
+if (CHROME) {
+  for (const size of SIZES) await headless(size).catch((e) => console.error('raw-cdp', e.message))
+  for (const [tool, launch] of Object.entries(LIBS)) await library(tool, launch).catch((e) => console.error(tool, e.message))
+} else console.log('không tìm thấy Chrome — bỏ các ca trình duyệt')

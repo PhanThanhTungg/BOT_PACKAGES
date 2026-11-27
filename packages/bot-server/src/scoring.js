@@ -18,6 +18,8 @@ const TABLE = {
   'client.worker-mismatch': [60, D],
   'client.worker-ua-mismatch': [50, D],
   'client.tampered-render': [0, E],
+  'client.touch-mismatch': [50, D], // mvp2.1/02
+  'client.state-changed': [50, D],
   'behavior.untrusted-events': [80, D],
   'behavior.click-without-pointer': [50, D],
   'behavior.no-interaction': [40, D],
@@ -74,8 +76,8 @@ const TABLE = {
 // Họ: các tín hiệu cùng một sự việc, chỉ tính cái nặng nhất. Id khác là họ riêng.
 const FAMILY = {
   'client.ua-mismatch': 'ua', 'client.platform-mismatch': 'ua', 'client.uach-mismatch': 'ua',
-  'client.worker-ua-mismatch': 'ua', 'header.ch-mismatch': 'ua', 'header.ch-on-non-chromium': 'ua',
-  'client.tampered-api': 'tamper', 'client.worker-mismatch': 'tamper',
+  'client.worker-ua-mismatch': 'ua', 'header.ch-mismatch': 'ua', 'header.ch-on-non-chromium': 'ua', 'client.touch-mismatch': 'ua',
+  'client.tampered-api': 'tamper', 'client.worker-mismatch': 'tamper', 'client.state-changed': 'tamper',
   'rate.pageviews-high': 'pageviews', 'rate.pageviews-very-high': 'pageviews',
   'client.tz-utc': 'tz', 'client.tz-mismatch': 'tz',
 }

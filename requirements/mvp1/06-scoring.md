@@ -41,8 +41,8 @@ Vài tín hiệu khác nhau thật ra sinh ra từ **một** sự việc; cộng
 
 | Họ | Tín hiệu | Sự việc chung |
 |---|---|---|
-| `ua` | `client.ua-mismatch`, `client.platform-mismatch`, `client.uach-mismatch`, `client.worker-ua-mismatch`, `header.ch-mismatch`, `header.ch-on-non-chromium` | UA bị sửa. Extension đổi UA của dev / tester sinh ra 2–3 tín hiệu này cùng lúc |
-| `tamper` | `client.tampered-api`, `client.worker-mismatch` | Script của bot vá thuộc tính `navigator`: getter không còn native và Worker không được vá cùng lúc |
+| `ua` | `client.ua-mismatch`, `client.platform-mismatch`, `client.uach-mismatch`, `client.worker-ua-mismatch`, `header.ch-mismatch`, `header.ch-on-non-chromium`, `client.touch-mismatch` (MVP2.1) | UA bị sửa. Extension đổi UA của dev / tester sinh ra 2–3 tín hiệu này cùng lúc |
+| `tamper` | `client.tampered-api`, `client.worker-mismatch`, `client.state-changed` (MVP2.1) | Script của bot vá thuộc tính `navigator`: getter không còn native và Worker không được vá cùng lúc |
 | `pageviews` | `rate.pageviews-high`, `rate.pageviews-very-high` | Cùng một session lướt nhanh; vượt ngưỡng sau thay ngưỡng trước |
 | `tz` (MVP2) | `client.tz-utc`, `client.tz-mismatch` | Máy để múi giờ khác nơi truy cập |
 | `ml` (MVP3) | `ml.high`, `ml.very-high` | Cùng một dự đoán của mô hình |
@@ -74,6 +74,8 @@ Vài tín hiệu khác nhau thật ra sinh ra từ **một** sự việc; cộng
 | `client.worker-mismatch` | 60 | trực tiếp | [02](02-client-signals.md#c3d--api-bị-sửa--lệch-ngữ-cảnh-beacon-load) |
 | `client.worker-ua-mismatch` | 50 | trực tiếp | [02](02-client-signals.md#c3d--api-bị-sửa--lệch-ngữ-cảnh-beacon-load) |
 | `client.tampered-render` | 0 | — | [02](02-client-signals.md#c3d--api-bị-sửa--lệch-ngữ-cảnh-beacon-load) |
+| `client.touch-mismatch` | 50 | trực tiếp | [MVP2.1 02 §1](../mvp2.1/02-consistency-signals.md#1-cảm-ứng--ua-clienttouch-mismatch) |
+| `client.state-changed` | 50 | trực tiếp | [MVP2.1 02 §2](../mvp2.1/02-consistency-signals.md#2-phần-cứng-đổi-trong-session-clientstate-changed) |
 | `behavior.untrusted-events` | 80 | trực tiếp | [02](02-client-signals.md) |
 | `behavior.click-without-pointer` | 50 | trực tiếp | [02](02-client-signals.md) |
 | `behavior.no-interaction` | 40 | trực tiếp | [02](02-client-signals.md) |

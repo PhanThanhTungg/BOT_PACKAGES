@@ -40,12 +40,28 @@ export const rescoreWith = (bot, store) => async (s) => {
 }
 
 /**
+ * mvp2.1/02 §2 — chỉ đo, không chấm điểm: so hc / dm / mtp với session gần nhất đã xử lý của cùng visitorId (bắt đầu trong 24 giờ),
+ * rồi ghi đè mục. Brave làm nhiễu hc / dm theo seed → chỉ so mtp (như client.state-changed của package).
+ * ponytail: Map trong RAM, mất khi khởi động lại / không chung giữa các instance — đủ để đo tần suất
+ */
+function visitorHwChanged(visitors, s) {
+  const c = s.client
+  if (!s.visitorId || !c) return false
+  const prev = visitors.get(s.visitorId)
+  visitors.set(s.visitorId, { firstSeen: s.firstSeen, hc: c.hc, dm: c.dm, mtp: c.mtp, brave: c.brave })
+  if (!prev || Math.abs(s.firstSeen - prev.firstSeen) > DAY) return false
+  const keys = prev.brave || c.brave ? ['mtp'] : ['hc', 'dm', 'mtp']
+  return keys.some((k) => prev[k] != null && c[k] != null && prev[k] !== c[k])
+}
+
+/**
  * Trả hàm chạy một lượt (gọi mỗi phút). keep(s) chạy cho mọi session nghỉ (chỗ ghi nhãn tự động), trả true nếu có đơn / có nhãn.
  * Lấy mẫu 06 §3: type ≠ human, keep hoặc có tín hiệu đối chứng `control` (mvp2.1/01 §3) → 100%, human còn lại → humanRate.
- * Session không được chọn vẫn đánh dấu featuresLoggedAt.
+ * Session không được chọn vẫn đánh dấu featuresLoggedAt (và vẫn vào phép so visitorHwChanged).
  */
 export function featuresJob({ sessions, write, humanRate = 0.1, keep = async () => false, rescore = async (s) => s, random = Math.random, idleMs = IDLE_MS, control = 'demo.login-ok' }) {
   let running = false
+  const visitors = new Map() // visitorId → { firstSeen, hc, dm, mtp, brave } — visitorId không vào bản ghi
   return async (now = Date.now()) => {
     if (running) return 0
     running = true
@@ -53,10 +69,12 @@ export function featuresJob({ sessions, write, humanRate = 0.1, keep = async () 
     try {
       for (let s of await sessions.idle(now - idleMs)) {
         s = await rescore(s)
+        const hw = visitorHwChanged(visitors, s)
         const sampleRate = (await keep(s)) || s.type !== 'human' || s.signals?.[control] ? 1 : humanRate
-        if (random() < sampleRate) { await write({ ...toFeatures(s), sampleRate }); n++ }
+        if (random() < sampleRate) { await write({ ...toFeatures(s), sampleRate, ...(hw && { visitorHwChanged: true }) }); n++ }
         await sessions.markLogged(s, now)
       }
+      for (const [k, v] of visitors) if (v.firstSeen < now - DAY) visitors.delete(k)
     } finally { running = false }
     return n
   }

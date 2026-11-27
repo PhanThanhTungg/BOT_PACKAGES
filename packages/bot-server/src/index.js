@@ -4,7 +4,7 @@ import { createHmac, hash, randomBytes, randomInt, timingSafeEqual } from 'node:
 import { Ajv } from 'ajv'
 import { LRUCache } from 'lru-cache'
 import { isBuiltin, score } from './scoring.js'
-import { formSignals, loadSignals, leaveSignals, sessionSignals, tzSignals } from './client-signals.js'
+import { formSignals, hwChanged, loadSignals, leaveSignals, sessionSignals, tzSignals } from './client-signals.js'
 import { serverSignals } from './server-signals.js'
 import { ipReputation, v6head } from './ip-reputation.js'
 import { sharedState } from './shared-state.js'
@@ -352,11 +352,12 @@ export function createBotServer(opts = {}) {
       else if (pv > 30) ids.push('rate.pageviews-high')
     }
 
+    // mvp2/06 §3: giá trị thô của beacon load đầu tiên (store chỉ ghi khi session chưa có)
+    // mvp2.1/01 §3: Brave tự khai trong sec-ch-ua (chỉ qua HTTPS) — boolean trong client, không thêm trường session
+    const client = isLoad && { ...clientValues(raw), ...(/"Brave"/.test(headers['sec-ch-ua'] ?? '') && { brave: true }) }
     let session = await store.mergeSession({
       siteId, sessionId, visitorId: beacon.visitorId, ip, ua, v: beacon.v,
-      // mvp2/06 §3: giá trị thô + chữ ký header của beacon load đầu tiên (store chỉ ghi khi session chưa có)
-      // mvp2.1/01 §3: Brave tự khai trong sec-ch-ua (chỉ qua HTTPS) — boolean trong client, không thêm trường session
-      ...(isLoad && { headerSig: headerSig(rawHeaders ?? Object.keys(headers).flatMap((k) => [k, ''])), client: { ...clientValues(raw), ...(/"Brave"/.test(headers['sec-ch-ua'] ?? '') && { brave: true }) }, ...(typeof raw.tz == 'string' && raw.tz.length <= 64 && { tz: raw.tz }) }),
+      ...(isLoad && { headerSig: headerSig(rawHeaders ?? Object.keys(headers).flatMap((k) => [k, ''])), client, ...(typeof raw.tz == 'string' && raw.tz.length <= 64 && { tz: raw.tz }) }),
       asn: net.asn, asnOrg: net.asnOrg, country: net.country,
       signals: toCounts(ids), counters, verifiedBot: server.verifiedBot,
       pageviews: isLoad ? 1 : 0,
@@ -367,6 +368,8 @@ export function createBotServer(opts = {}) {
 
     // Session mới = beacon tải trang đầu tiên của nó. ponytail: hai cửa sổ cố định (session mới, leave) không thẳng hàng — đủ cho ngưỡng thô
     const more = []
+    // mvp2.1/02 §2: session trả về đã mang client của beacon load đầu → so ngay, không đọc thêm store
+    if (client && hwChanged(session.client, client)) more.push('client.state-changed')
     if (countIp && !relay && isLoad && session.pageviews === 1) {
       if ((await count(newPerIp, siteId + '\n' + ipBucket(ip))) > 50) more.push('rate.sessions-per-ip')
       if ((await count(newPerIpUa, ipUaKey)) > 20 && !(await leavesPerIpUa.get(ipUaKey))?.consumedPoints) more.push('rate.single-page-sessions')

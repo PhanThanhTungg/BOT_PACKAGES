@@ -27,6 +27,8 @@ export function cheap() {
     plugins: n.plugins?.length,
     hc: n.hardwareConcurrency,
     dm: n.deviceMemory,
+    mtp: n.maxTouchPoints, // mvp2.1/02 §1
+    sw: w.screen?.width, sh: w.screen?.height, dpr: Math.round(w.devicePixelRatio * 100) / 100,
     uach: u && { brands: u.brands?.map((b) => b.brand + ';' + b.version), platform: u.platform, mobile: u.mobile },
     tz: Intl.DateTimeFormat().resolvedOptions().timeZone, // mvp2/01 §4
     tzo: new Date().getTimezoneOffset(),

@@ -58,7 +58,18 @@ export function loadSignals(s, headers = {}) {
   add('client.worker-mismatch', !!w && WORKER_KEYS.some((k) => !same(w[k], s[k])))
   add('client.worker-ua-mismatch', !!w && ((str(w.ua) && str(s.ua) && w.ua !== s.ua) || (str(w.platform) && str(s.platform) && w.platform !== s.platform)))
   add('client.tampered-render', has(s.tamperedRender))
+  // mvp2.1/02 §1: chỉ chiều "UA mobile mà không cảm ứng". KaiOS (phím bấm, có Android Mobile trong UA) loại trừ
+  add('client.touch-mismatch', (/iPhone|iPad/.test(ua) || (/Android/.test(ua) && /Mobile/.test(ua))) && !/KAIOS/i.test(ua) && s.mtp === 0)
   return out
+}
+
+/**
+ * mvp2.1/02 §2: `first` = session.client (beacon load đầu), `cur` = clientValues của beacon load hiện tại. Bên nào thiếu thì bỏ qua.
+ * Brave làm nhiễu hc (và dm — JShelter chép farbling của Brave cho cả hai) theo seed, seed đổi khi tắt Shields / khởi động lại.
+ */
+export function hwChanged(first, cur) {
+  const keys = first?.brave || cur?.brave ? ['mtp'] : ['hc', 'dm', 'mtp']
+  return keys.some((k) => first?.[k] != null && cur?.[k] != null && first[k] !== cur[k])
 }
 
 const UTC = ['UTC', 'Etc/UTC', 'Etc/GMT', 'GMT']
