@@ -35,7 +35,8 @@
     "rate-limiter-flexible": "^11.4.1"
   },
   "scripts": {
-    "prepublishOnly": "node scripts/ai-robots.js"
+    "sync:ai-robots": "node scripts/ai-robots.js",
+    "prepublishOnly": "npm run sync:ai-robots"
   },
   "repository": {
     "type": "git",
