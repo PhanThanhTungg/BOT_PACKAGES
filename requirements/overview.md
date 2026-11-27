@@ -25,7 +25,7 @@ Chủ website dùng nhãn này để biết bao nhiêu phần trăm traffic là 
 | Nạp `bot-client` | Bundler hoặc thẻ `<script>` | App embed block (mặc định tắt, merchant phải bật) |
 | Beacon về | `bot-server` trong backend của site, thường cùng domain | `bot-server` trong server app, qua CORS |
 | Link bẫy | Route của site tại `trapPath` | App proxy `/apps/<subpath>/…`, kiểm tra chữ ký Shopify |
-| Chặn bot | Được, ở API của site (`bot.middleware()`, MVP2) | Chỉ ở checkout bằng Shopify Function (MVP3, cần đánh giá) |
+| Chặn bot | Được, ở API của site (`bot.middleware()`, MVP2) | Chỉ ở checkout bằng Shopify Function (lộ trình Shopify, cần đánh giá, [shopify/](shopify/01-roadmap.md)) |
 | Riêng có | Thấy request trang: A8, A9, B4 làm được (chưa lên kế hoạch) | Web pixel ở checkout, cờ rủi ro đơn hàng, Shopify Flow, dữ liệu xuyên nhiều shop |
 
 Chi tiết ràng buộc của Shopify (app proxy xoá cookie, pixel chạy trong web worker…): [shopify/00-integration.md](shopify/00-integration.md).
@@ -86,7 +86,7 @@ Cột "Chạy ở": **Client** = `bot-client` · **Server** = `bot-server` · **
 | E1 | Gắn cờ rủi ro lên đơn hàng (nối đơn ↔ session qua cart attribute + webhook `orders/create`; đơn không có session thì chạy `checkRequest()` trên IP / UA của đơn) | Shopify | Đơn do bot đặt, kể cả bot checkout qua API không tải script | — | MVP1. Site tự host tự làm bằng `getVerdict()` / `checkRequest()` |
 | E2 | Tốc độ thêm giỏ / checkout bất thường | Shopify | Bot gom hàng | Trung bình | MVP2 |
 | E3 | Trigger Shopify Flow ("phát hiện đơn bot") | Shopify | Để merchant tự động huỷ / tag đơn | — | MVP2 |
-| E4 | Chặn ở bước checkout bằng Shopify Function | Shopify | Bot đặt hàng | Bot tự sửa được cờ trong cart | MVP3, cần đánh giá |
+| E4 | Chặn ở bước checkout bằng Shopify Function | Shopify | Bot đặt hàng | Bot tự sửa được cờ trong cart | Lộ trình Shopify, cần đánh giá ([shopify/](shopify/01-roadmap.md)); không thuộc MVP3 của package |
 
 ## 5. Ghi chú kỹ thuật
 
@@ -146,7 +146,7 @@ Các kỹ thuật A1–A7, C1, C3, C5, D1, D2 áp lên **beacon** ở cả hai m
 |---|---|---|---|
 | **MVP1** | Client (C1, C2, C3, C3b, C3d, C5a) · Server (A1, A2, A3, A5, A7, D1) · Link bẫy (B1), bẫy robots.txt (B3) · Adapter Express, `memoryStore`, site demo | App embed, app proxy, dashboard, cờ đơn hàng (E1) qua cart attribute + webhook | [mvp1/](mvp1/00-scope.md) |
 | **MVP2** | A6 (+ dải IP cloud), C3c · A5 theo dải IP (gồm AI crawler) + Web Bot Auth · B2 · B4 PoW + clearance · M1 middleware (+ cookie, `skip`) · M2 tín hiệu theo tài khoản · A8 (route HTML) · gắn session với trình duyệt · Redis · hook dữ liệu cho MVP3 | Web pixel, E2, E3, uy tín IP trên đơn không có session | [mvp2/](mvp2/00-scope.md) |
-| **MVP3** | C5b, C5c (làm được ngay, không chờ pháp lý / nhãn) | E4 | [mvp3/](mvp3/00-scope.md) |
+| **MVP3** | C5b, C5c (làm được ngay, không chờ pháp lý / nhãn) | — (E4 theo lộ trình riêng ở [shopify/](shopify/01-roadmap.md)) | [mvp3/](mvp3/00-scope.md) |
 | **MVP4** | C4 xuyên site (bên vận hành nhiều site) · A11 WebRTC (tuỳ chọn) · hiệu chỉnh trọng số từ nhãn — cần pháp lý, ≥ 200 site hoặc ≥ 8 tuần nhãn | C4 xuyên shop | [mvp4/](mvp4/00-scope.md) |
 | **MVP5** | D2 mô hình ML (GBDT) · phát hiện bất thường không nhãn (nội bộ) | Mô hình riêng từ traffic Shopify | [mvp5/](mvp5/00-scope.md) |
 

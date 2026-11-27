@@ -26,6 +26,12 @@ Một tín hiệu MVP3 (và MVP4) chỉ được bật khi đạt **cả ba**:
 
 File [02](02-behavior-detail.md) và các file của [MVP4](../mvp4/00-scope.md) gọi chung ba điều này là "cổng bật".
 
+**Công cụ đo (T3.7):** số liệu tuần ([weekly-stats.js](../../examples/express-demo/weekly-stats.js)) in thêm, cho từng tín hiệu MVP3: số session `internal-human` xét được luật đó (tính từ `features.bx` theo điều kiện "có dữ liệu" ở điều 2), số session dính, tỷ lệ dính và cận trên 3 / n khi 0 ca dính. Điều 1 dùng lại bảng theo nhóm của MVP2.1.
+
+### Thêm id mới vào code
+
+Mỗi id ở §1 kèm các việc theo quy ước [MVP2.1 00 §3](../mvp2.1/00-scope.md#3-tín-hiệu-mới): thêm vào `TABLE` (trọng số 0 ở các bản patch) và thêm họ `mouse` vào `FAMILY` cho `behavior.robotic-mouse`, `behavior.synthetic-input` trong [scoring.js](../../packages/bot-server/src/scoring.js); câu mô tả ở §2 vào [reasons.js](../../examples/express-demo/reasons.js). Bảng §1 của file này là bảng điểm nguồn chính cho các id này.
+
 ## 2. Câu mô tả cho chủ website
 
 Package chỉ trả id. Câu mô tả do bên dùng giữ, ví dụ:
@@ -43,9 +49,9 @@ Package chỉ trả id. Câu mô tả do bên dùng giữ, ví dụ:
 |---|---|---|---|
 | `patchright` trên proxy dân cư, chỉ xem trang | — | 0 | `human` (giới hạn; mục tiêu của `ml.*` ở [MVP5](../mvp5/01-ml-model.md)) |
 | `patchright` + `page.type()` không delay | `behavior.robotic-typing` | 60 | `suspicious` |
-| `patchright` + `mouse.move` steps + `type()` | `behavior.robotic-mouse`, `behavior.robotic-typing` | 100 | `bot` |
-| `patchright` + `ghost-cursor`, gõ form bằng `type()` không delay | `behavior.synthetic-input`, `behavior.robotic-typing` | 100 | `bot` |
-| Puppeteer `mouse.move` có `steps`, không gõ phím | `behavior.robotic-mouse`, `behavior.synthetic-input` | 50 (cùng họ `mouse`) | `suspicious` |
+| `patchright` + 5 lần `mouse.move` steps kèm click (≥ 5 đoạn, [02 §1](02-behavior-detail.md#chuột-chỉ-pointertype--mouse)) + `type()` | `behavior.robotic-mouse`, `behavior.robotic-typing` | 100 | `bot` |
+| `patchright` + `ghost-cursor`, gõ form bằng `type()` không delay — **chỉ khi spike T3.3 đạt** trên Chromium | `behavior.synthetic-input`, `behavior.robotic-typing` | 100 | `bot`. Spike không đạt: chỉ `behavior.robotic-typing`, 60, `suspicious` |
+| `patchright` + 5 lần `mouse.move` steps kèm click, không gõ phím (Puppeteer mặc định đã dính `client.webdriver` 100 từ MVP1 nên không dùng ở đây) | `behavior.robotic-mouse`, `behavior.synthetic-input` | 50 (cùng họ `mouse`) | `suspicious` |
 | Bot cuộn đều + `page.type()` không delay | `behavior.uniform-scroll`, `behavior.robotic-typing` | 100 | `bot` |
 | Người gõ Telex bằng Unikey | — | 0 | `human` |
 | Người gõ form trên iPhone (bàn phím ảo) | — (`mN = 0`, không xét `kHoldStd`) | 0 | `human` |

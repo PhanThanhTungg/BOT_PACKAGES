@@ -12,26 +12,32 @@ Nguyên tắc riêng tư giữ nguyên MVP1: **không gửi toạ độ, không 
 
 **Bật bằng option client** `init({ behaviorDetail: true })`, mặc định `false`. Không có option thì không gắn listener nào của phần này và không gửi `bx`; bộ đếm C5a của MVP1 vẫn chạy như cũ. Tắt mặc định vì thống kê nhịp gõ phím có thể bị coi là sinh trắc hành vi: bên dùng bật khi pháp lý của mình đồng ý ([00 §2](00-scope.md#2-điều-kiện-bắt-đầu)). Server không cần option: có `bx` thì chấm, không có thì bỏ qua luật §2.
 
-Mọi số liệu cộng dồn online (thuật toán Welford cho trung bình / phương sai), bộ nhớ O(1), listener `passive`. Gửi trong object `bx` của beacon `leave` / `load-leave`.
+Mọi số liệu cộng dồn online (thuật toán Welford cho trung bình / phương sai), bộ nhớ O(1), listener `passive`. Gửi trong trường `bx` ở **cấp ngoài cùng** của beacon `leave` / `load-leave` (ngang hàng `signals`, không nằm trong `signals`).
+
+**Kiểm tra ở server (ranh giới tin cậy).** `bx` được lưu 13 tháng và dùng để chọn ngưỡng, nên không để tự do như `signals`. Schema beacon thêm `bx`: object, chỉ nhận các khoá trong các bảng của §1, mỗi giá trị là số hữu hạn ≥ 0; `segStraight`, `sUniform` trong [0, 1]; khoá lạ bị bỏ (như mọi trường lạ của beacon). Có giá trị sai kiểu hoặc ngoài khoảng thì bỏ **cả `bx`** của beacon đó (không xét luật §2, không lưu), phần còn lại của beacon vẫn xử lý như thường. Bản `bot-server` chưa biết `bx` tự bỏ trường này nhờ `removeAdditional`.
+
+**Thời điểm gửi.** `bx` đi cùng beacon `leave`, nên theo vòng đời beacon của MVP1: gửi ở lần đầu tab bị ẩn (hoặc `pagehide`, đổi route SPA). Tương tác sau khi người dùng quay lại tab (ví dụ sang email lấy OTP rồi quay lại gõ) **không** được gửi. Chấp nhận: việc này chỉ làm giảm số session xét được, không gây gắn nhầm. Xem lại khi shadow không đủ 600 session xét được ([06 §1](06-scoring.md#cổng-bật-trọng-số)) vì lý do này; cách sửa khi đó là gửi `bx` ở mỗi lần ẩn tab và server gộp theo `pageviewId`.
 
 **Đơn vị là page view**, như các bộ đếm C5 hiện có: `bx` đặt về 0 khi bắt đầu page view mới (kể cả đổi route SPA), mỗi page view gửi một `bx`. Server **không gộp** `bx` giữa các page view:
 
 - Luật §2 xét trên **từng** `bx`. Một page view thoả → tín hiệu dính cho session (mỗi tín hiệu tối đa một lần, như mọi tín hiệu).
-- `sessions.bx` / `features.bx`: mảng các `bx` theo thứ tự nhận, bỏ `bx` rỗng (không sự kiện nào), giữ tối đa 10 phần tử đầu. Dùng để chọn lại ngưỡng sau shadow.
+- `sessions.bx` / `features.bx`: mảng các `bx` theo thứ tự nhận, bỏ `bx` rỗng (không sự kiện nào), giữ tối đa 10 phần tử đầu. Dùng để chọn lại ngưỡng sau shadow. Việc nối mảng do store làm trong `mergeSession` ([packages.md §5](../packages.md)), như `asns`: store tự viết của bên dùng chưa xử lý `bx` thì mất `bx`, không lỗi.
 
 ### Chuột (chỉ `pointerType = "mouse"`)
 
 | Trường | Cách tính |
 |---|---|
 | `mN` | Số sự kiện `pointermove` |
-| `segN` | Số đoạn di chuyển (một đoạn kết thúc khi dừng > 100 ms) có độ dài ≥ 100 px **và** ≥ 5 sự kiện. Đoạn ít sự kiện hơn (vẩy chuột nhanh, trình duyệt gộp `pointermove` theo khung hình) luôn gần thẳng nên không tính |
+| `segN` | Số đoạn di chuyển có độ dài ≥ 100 px **và** ≥ 5 điểm. Một đoạn kết thúc khi dừng > 100 ms **hoặc** tại `pointerdown` / `pointerup` (bot thường đi một đoạn rồi click; không cắt ở click thì các lần di chuyển liền nhau gộp thành một đường gấp khúc). **Điểm** lấy cùng nguồn với `stepCv`: từ `getCoalescedEvents()` khi có API này, nếu không thì mỗi `pointermove` là một điểm. Đoạn ít điểm hơn (vẩy chuột nhanh) luôn gần thẳng nên không tính |
 | `segStraight` | Tỷ lệ đoạn (trong số `segN`) có (khoảng cách thẳng / độ dài đường đi) > 0,99 |
 | `stepCv` | Trung bình, trên các đoạn đã tính vào `segN`, của hệ số biến thiên (độ lệch chuẩn / trung bình) **độ dài bước** (khoảng cách giữa hai điểm liên tiếp) **trong đoạn**. Điểm lấy từ `getCoalescedEvents()` khi trình duyệt có API này, nếu không thì từ `pointermove`. **Không dùng thời gian:** `steps` của Puppeteer / Playwright nội suy tuyến tính nên các bước cách đều nhau, nhưng khoảng thời gian giữa các bước là độ trễ của từng lượt CDP cộng việc gộp theo khung hình, nên dao động. CV tốc độ vì vậy có thể cao dù quỹ đạo tăm tắp. Người thật tăng / giảm tốc trong một đoạn; chuột lấy mẫu theo tần số cố định nên độ dài bước đổi theo tốc độ, CV cao. Tính trong từng đoạn chứ không tính chung cả trang: bot đi các đoạn dài ngắn khác nhau với cùng số `steps` có độ dài bước khác nhau giữa các đoạn, nên CV chung sẽ cao dù từng đoạn đều tăm tắp |
 | `jumpN` | Số lần nhảy > 300 px giữa hai sự kiện liên tiếp (chỉ làm dữ liệu) |
 
 Click không có chuột tiến tới **không** đo lại ở đây: đã có `behavior.click-teleport` ([MVP2.1 03 §1](../mvp2.1/03-ai-agents.md#1-click-dịch-chuyển-tức-thời-behaviorclick-teleport)). Thêm một tín hiệu thứ hai cho cùng sự việc sẽ thành hai họ trực tiếp và đẩy nhóm hỗ trợ tiếp cận / Remote Desktop từ `suspicious` lên `bot`, ngược với quyết định của MVP2.1.
 
-**Kiểm tra khi làm T3.2:** Puppeteer `mouse.move(x, y, { steps: 20 })` cho ra bao nhiêu `pointermove` sau khi trình duyệt gộp theo khung hình, và khoảng thời gian giữa chúng. Ít hơn 5 sự kiện mỗi đoạn thì tính cả `segN` / `segStraight` trên `getCoalescedEvents()` (sự kiện bị gộp vẫn giữ đủ điểm); vẫn ít thì hạ ngưỡng sự kiện tối thiểu trước khi bật `robotic-mouse`. Đo thêm `stepCv` của Puppeteer `steps` trên đoạn ngắn (100 px / 20 bước = 5 px mỗi bước, toạ độ bị làm tròn có thể đẩy CV lên khoảng 0,1) và của người thật. Chọn lại ngưỡng `stepCv` theo kết quả. Ghi lại cách đã chọn.
+**Giới hạn đã biết:** bot gọi `mouse.move` liên tiếp không nghỉ và không click (A → B → C) vẫn bị gộp thành một đoạn gấp khúc, `segStraight` thấp, nên không dính `robotic-mouse`. Không cắt đoạn theo góc đổi hướng: quỹ đạo cong của người sẽ bị cắt thành nhiều đoạn gần thẳng, tăng gắn nhầm.
+
+**Kiểm tra khi làm T3.2:** Puppeteer `mouse.move(x, y, { steps: 20 })` cho ra bao nhiêu `pointermove` và bao nhiêu điểm (`getCoalescedEvents()`) sau khi trình duyệt gộp theo khung hình, và khoảng thời gian giữa chúng. Vẫn ít hơn 5 điểm mỗi đoạn thì hạ ngưỡng điểm tối thiểu trước khi bật `robotic-mouse`. Đo thêm `stepCv` của Puppeteer `steps` trên đoạn ngắn (100 px / 20 bước = 5 px mỗi bước, toạ độ bị làm tròn có thể đẩy CV lên khoảng 0,1) và của người thật. Chọn lại ngưỡng `stepCv` theo kết quả. Ghi lại cách đã chọn.
 
 ### Bàn phím (không lưu phím)
 
@@ -53,6 +59,8 @@ Click không có chuột tiến tới **không** đo lại ở đây: đã có `
 Puppeteer / Playwright / `ghost-cursor` tạo sự kiện chuột bằng `Input.dispatchMouseEvent` của CDP. `ghost-cursor` vẽ quỹ đạo giống người nên qua được `robotic-mouse`, nhưng sự kiện vẫn sinh ra qua đường CDP và có thể để lại dấu ở các trường mà quỹ đạo không che được. **Spike trước trên Chrome stable** với Puppeteer, `patchright`, `ghost-cursor`; trường nào không ổn định thì chỉ thu làm dữ liệu.
 
 Spike cả chiều người thật, chuột thật: Windows với `devicePixelRatio` 1,25 / 1,5 (toạ độ lẻ, `movementX` có thể bị làm tròn về 0 khi di chậm); thiết bị trỏ tuyệt đối (máy ảo dùng tablet input, bút Wacom ở chế độ chuột, Remote Desktop / VNC); cửa sổ trên màn hình phụ có toạ độ âm; Firefox và Safari. Luật chỉ áp cho **họ trình duyệt đã spike và đạt**; họ khác chỉ thu làm dữ liệu.
+
+Spike ghi thêm `outerHeight` / `innerHeight` của Chrome headless (mới và cũ) và của `patchright` / Puppeteer có giao diện. `scrEq` chỉ đếm khi `outerHeight > innerHeight`; headless thường có hai giá trị bằng nhau, khi đó `scrEq` không bao giờ được đếm và `synthetic-input` trên headless chỉ còn dựa vào `movZero`. Ghi rõ điều này vào bảng kết quả spike.
 
 | Trường | Cách tính |
 |---|---|
@@ -109,9 +117,11 @@ Spike cả chiều người thật, chuột thật: Windows với `devicePixelRa
 | Unit: bot đi 5 đoạn dài 100 / 300 / 800 px, mỗi đoạn 20 bước đều | `stepCv ≈ 0` (CV trong từng đoạn), dù độ dài bước giữa các đoạn khác nhau |
 | Session 3 page view, chỉ page view thứ 2 có `page.type()` không delay | `robotic-typing`; `sessions.bx` có 3 phần tử (hoặc ít hơn nếu có page view rỗng) |
 | Gõ form trên iPhone / Android bằng bàn phím ảo | Không `robotic-typing` |
-| Vẩy chuột nhanh qua màn hình (đoạn < 5 sự kiện) | Không tính vào `segN` |
-| Puppeteer `page.mouse.move(x, y, { steps: 20 })` + click | `robotic-mouse` |
-| Puppeteer `mouse.move` có `steps` dính cả `robotic-mouse` lẫn `synthetic-input` | Điểm 50 (cùng họ `mouse`), `suspicious` |
+| Vẩy chuột nhanh qua màn hình (đoạn < 5 điểm) | Không tính vào `segN` |
+| `patchright`: 5 lần `page.mouse.move(x, y, { steps: 20 })` tới các nút cách nhau ≥ 100 px, mỗi lần kèm click | `robotic-mouse` (5 đoạn, cắt tại `pointerdown`) |
+| Unit: hai đoạn thẳng nối liền không nghỉ, có `pointerdown` ở giữa | 2 đoạn, mỗi đoạn `segStraight` = 1 |
+| `patchright`: 5 lần `mouse.move` có `steps` nối liền, không nghỉ, không click | Ghi kết quả: giới hạn đã biết (§1, gộp thành một đoạn gấp khúc) |
+| `patchright` `mouse.move` có `steps` dính cả `robotic-mouse` lẫn `synthetic-input`, không gõ phím | Điểm 50 (cùng họ `mouse`), `suspicious`. Dùng `patchright` vì Puppeteer mặc định đã dính `client.webdriver` (100) từ MVP1 |
 | Người dùng giọng nói / Remote Desktop click nhiều nút | Không tín hiệu MVP3 nào (chỉ có thể có `behavior.click-teleport` của MVP2.1) |
 | Puppeteer `page.type()` không delay | `robotic-typing` |
 | Bot cuộn bằng `mouse.wheel` đều đặn (vòng lặp nghỉ cố định, hoặc không nghỉ) | `uniform-scroll` |
@@ -126,5 +136,10 @@ Spike cả chiều người thật, chuột thật: Windows với `devicePixelRa
 | Remote desktop / VNC, chuột thật | Không `behavior.synthetic-input` |
 | Thiết bị cảm ứng | Không xét tín hiệu chuột |
 | Payload `bx` | Không có toạ độ, không có ký tự |
+| Beacon có `bx` chứa khoá lạ | Khoá lạ bị bỏ, phần còn lại của `bx` được xét |
+| Beacon có `bx.kIntStd = "abc"`, hoặc `segStraight = 2`, hoặc `mN = -1` | Bỏ cả `bx` (không luật §2, không lưu); beacon vẫn được xử lý |
+| Session có 12 page view, mỗi page view có `bx` khác rỗng; 1 page view có `bx` rỗng | `sessions.bx` có 10 phần tử đầu, không có phần tử rỗng (`memoryStore` và store mẫu MongoDB) |
+| Người dùng gõ một nửa form, chuyển tab, quay lại gõ tiếp rồi gửi | `bx` chỉ có phần trước khi chuyển tab (§1, thời điểm gửi) |
+| Chrome headless (Puppeteer) có `outerHeight === innerHeight` | Không đếm `scrEq` |
 | `init()` không có `behaviorDetail` | Không gắn listener `pointermove` / `keydown` / `wheel` của phần này, beacon không có `bx`; bộ đếm C5a vẫn gửi |
 | Beacon không có `bx` (client cũ, hoặc không bật option) | Không xét luật §2, không lỗi |
