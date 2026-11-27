@@ -12,16 +12,23 @@ Nguyên tắc riêng tư giữ nguyên MVP1: **không gửi toạ độ, không 
 
 **Bật bằng option client** `init({ behaviorDetail: true })`, mặc định `false`. Không có option thì không gắn listener nào của phần này và không gửi `bx`; bộ đếm C5a của MVP1 vẫn chạy như cũ. Tắt mặc định vì thống kê nhịp gõ phím có thể bị coi là sinh trắc hành vi: bên dùng bật khi pháp lý của mình đồng ý ([00 §2](00-scope.md#2-điều-kiện-bắt-đầu)). Server không cần option: có `bx` thì chấm, không có thì bỏ qua luật §2.
 
+**Giới hạn đã biết: bot gỡ `bx`.** Server không phân biệt được "site không bật `behaviorDetail`" với "bot đã bỏ `bx` khỏi beacon". Bot stealth chặn request beacon (ví dụ `page.route`) và xoá `bx` là né được cả C5b lẫn C5c, rẻ hơn nhiều so với giả chuột / phím. Cùng loại với giới hạn beacon giả của [MVP2 00 §4](../mvp2/00-scope.md#botmiddleware); C5b chỉ bắt bot không can thiệp vào beacon. Xem lại khi số liệu cho thấy nhiều session có tương tác mà thiếu `bx` trên site đã bật option; cách sửa khi đó là option server theo site (`behaviorDetail: true`) để beacon `leave` có tương tác mà thiếu `bx` thành dữ liệu / tín hiệu shadow.
+
 Mọi số liệu cộng dồn online (thuật toán Welford cho trung bình / phương sai), bộ nhớ O(1), listener `passive`. Gửi trong trường `bx` ở **cấp ngoài cùng** của beacon `leave` / `load-leave` (ngang hàng `signals`, không nằm trong `signals`).
 
-**Kiểm tra ở server (ranh giới tin cậy).** `bx` được lưu 13 tháng và dùng để chọn ngưỡng, nên không để tự do như `signals`. Schema beacon thêm `bx`: object, chỉ nhận các khoá trong các bảng của §1, mỗi giá trị là số hữu hạn ≥ 0; `segStraight`, `sUniform` trong [0, 1]; khoá lạ bị bỏ (như mọi trường lạ của beacon). Có giá trị sai kiểu hoặc ngoài khoảng thì bỏ **cả `bx`** của beacon đó (không xét luật §2, không lưu), phần còn lại của beacon vẫn xử lý như thường. Bản `bot-server` chưa biết `bx` tự bỏ trường này nhờ `removeAdditional`.
+**Kiểm tra ở server (ranh giới tin cậy).** `bx` được lưu 13 tháng và dùng để chọn ngưỡng, nên không để tự do như `signals`. Kiểm tra hai bước:
+
+1. **Schema chính của beacon** chỉ khai `bx: {}` (nhận mọi giá trị). **Không** đưa ràng buộc của `bx` vào schema chính: schema chính là một Ajv `compile` duy nhất, sai một trường là bỏ cả beacon ([index.js](../../packages/bot-server/src/index.js)), trái với yêu cầu bên dưới.
+2. **Validator riêng cho `bx`**, chạy sau khi beacon đã qua schema chính: object; chỉ nhận các khoá trong các bảng của §1, khoá lạ bị bỏ (`removeAdditional`); trường đếm (`mN`, `segN`, `jumpN`, `kN`, `kIntN`, `kHoldN`, `sN`, `scrEq`, `movZero`, `coalMax`) là số nguyên ≥ 0; trường còn lại là số hữu hạn ≥ 0; `segStraight`, `sUniform` trong [0, 1]. `bx` không phải object, có giá trị sai kiểu hoặc ngoài khoảng thì bỏ **cả `bx`** của beacon đó (không xét luật §2, không lưu), phần còn lại của beacon vẫn xử lý như thường.
+
+Bản `bot-server` chưa biết `bx` tự bỏ trường này nhờ `removeAdditional` của schema chính.
 
 **Thời điểm gửi.** `bx` đi cùng beacon `leave`, nên theo vòng đời beacon của MVP1: gửi ở lần đầu tab bị ẩn (hoặc `pagehide`, đổi route SPA). Tương tác sau khi người dùng quay lại tab (ví dụ sang email lấy OTP rồi quay lại gõ) **không** được gửi. Chấp nhận: việc này chỉ làm giảm số session xét được, không gây gắn nhầm. Xem lại khi shadow không đủ 600 session xét được ([06 §1](06-scoring.md#cổng-bật-trọng-số)) vì lý do này; cách sửa khi đó là gửi `bx` ở mỗi lần ẩn tab và server gộp theo `pageviewId`.
 
 **Đơn vị là page view**, như các bộ đếm C5 hiện có: `bx` đặt về 0 khi bắt đầu page view mới (kể cả đổi route SPA), mỗi page view gửi một `bx`. Server **không gộp** `bx` giữa các page view:
 
 - Luật §2 xét trên **từng** `bx`. Một page view thoả → tín hiệu dính cho session (mỗi tín hiệu tối đa một lần, như mọi tín hiệu).
-- `sessions.bx` / `features.bx`: mảng các `bx` theo thứ tự nhận, bỏ `bx` rỗng (không sự kiện nào), giữ tối đa 10 phần tử đầu. Dùng để chọn lại ngưỡng sau shadow. Việc nối mảng do store làm trong `mergeSession` ([packages.md §5](../packages.md)), như `asns`: store tự viết của bên dùng chưa xử lý `bx` thì mất `bx`, không lỗi.
+- `sessions.bx` / `features.bx`: mảng các `bx` theo thứ tự nhận, giữ tối đa 10 phần tử đầu. Dùng để chọn lại ngưỡng sau shadow. **Server** bỏ `bx` rỗng (`mN = kN = sN = 0`) trước khi gọi `mergeSession`, nên store chỉ việc nối và cắt (MongoDB: `$push` với `$each` + `$slice: 10`). Việc nối mảng do store làm trong `mergeSession` ([packages.md §5](../packages.md)), như `asns`: store tự viết của bên dùng chưa xử lý `bx` thì mất `bx`, không lỗi.
 
 ### Chuột (chỉ `pointerType = "mouse"`)
 
@@ -44,8 +51,14 @@ Click không có chuột tiến tới **không** đo lại ở đây: đã có `
 | Trường | Cách tính |
 |---|---|
 | `kN` | Số `keydown`, **bỏ** `event.repeat === true` (giữ phím) và `isComposing` / `keyCode 229` (IME) |
+| `kIntN` | Số khoảng đã tính vào `kIntMean` / `kIntStd` |
 | `kIntMean`, `kIntStd` | Trung bình / độ lệch chuẩn khoảng cách giữa hai `keydown` liên tiếp, chỉ tính khoảng < 2 giây |
+| `kHoldN` | Số lần giữ phím đã tính vào `kHoldStd` |
 | `kHoldStd` | Độ lệch chuẩn thời gian giữ phím (`keydown` → `keyup` cùng `code`) |
+
+Gửi kèm số mẫu vì `kN` không đủ: `kN ≥ 10` mà người gõ ngắt quãng > 2 giây có thể chỉ còn 2–3 khoảng, độ lệch chuẩn của 2–3 số có thể < 10 ms do ngẫu nhiên (180 ms và 185 ms → 2,5 ms).
+
+**Đồng hồ thô.** Tor Browser, Mullvad Browser, Firefox bật `resistFingerprinting` làm tròn `event.timeStamp` (16–100 ms tuỳ phiên bản, **kiểm chứng khi làm T3.2**). Làm tròn 100 ms thì thời gian giữ phím của người (~80–150 ms) rơi gần hết vào cùng một nấc → `kHoldStd` ≈ 0. Client không tính thống kê thời gian phím khi **mọi** `timeStamp` của `keydown` / `keyup` trong page view đều là bội số của 10 ms: gửi `kIntN = kHoldN = 0` (đồng hồ chính xác cho ra ≥ 10 giá trị như vậy với xác suất gần 0).
 
 ### Cuộn
 
@@ -57,6 +70,8 @@ Click không có chuột tiến tới **không** đo lại ở đây: đã có `
 ### Dấu vết input do CDP (C5c, cần spike)
 
 Puppeteer / Playwright / `ghost-cursor` tạo sự kiện chuột bằng `Input.dispatchMouseEvent` của CDP. `ghost-cursor` vẽ quỹ đạo giống người nên qua được `robotic-mouse`, nhưng sự kiện vẫn sinh ra qua đường CDP và có thể để lại dấu ở các trường mà quỹ đạo không che được. **Spike trước trên Chrome stable** với Puppeteer, `patchright`, `ghost-cursor`; trường nào không ổn định thì chỉ thu làm dữ liệu.
+
+Ba trường ở bảng dưới **thu ngay từ T3.2** (cùng listener `pointermove` với phần chuột, gần như không tốn thêm), để shadow của `synthetic-input` chạy cùng đợt 2 tuần với C5b và không cần thêm một bản client. Spike T3.3 chỉ quyết định trường nào và họ trình duyệt nào được dùng làm luật.
 
 Spike cả chiều người thật, chuột thật: Windows với `devicePixelRatio` 1,25 / 1,5 (toạ độ lẻ, `movementX` có thể bị làm tròn về 0 khi di chậm); thiết bị trỏ tuyệt đối (máy ảo dùng tablet input, bút Wacom ở chế độ chuột, Remote Desktop / VNC); cửa sổ trên màn hình phụ có toạ độ âm; Firefox và Safari. Luật chỉ áp cho **họ trình duyệt đã spike và đạt**; họ khác chỉ thu làm dữ liệu.
 
@@ -79,7 +94,7 @@ Spike ghi thêm `outerHeight` / `innerHeight` của Chrome headless (mới và c
 |---|---|---|---|
 | `behavior.robotic-mouse` | `segN ≥ 5` và `segStraight ≥ 0,8` và `stepCv < 0,1` | 50 | `mouse` |
 | `behavior.synthetic-input` | `mN ≥ 50` và (`scrEq / mN ≥ 0,9` hoặc `movZero / mN ≥ 0,9`); chỉ dùng trường đã qua spike, chỉ trên họ trình duyệt đã qua spike (§1) | 50 | `mouse` |
-| `behavior.robotic-typing` | `kN ≥ 10` và (`kIntStd < 10 ms` hoặc (`mN > 0` và `kHoldStd < 2 ms`)) | 60 | riêng |
+| `behavior.robotic-typing` | (`kIntN ≥ 9` và `kIntStd < 10 ms`) hoặc (`mN > 0` và `kHoldN ≥ 9` và `kHoldStd < 2 ms`) | 60 | riêng |
 | `behavior.uniform-scroll` | `sN ≥ 20` và `sUniform ≥ 0,9` | 40 | riêng |
 
 - Mọi trọng số đều < 70 → một mình chỉ ra `suspicious`. Hai tín hiệu hành vi **khác họ** cùng lúc mới thành `bot`.
@@ -96,6 +111,7 @@ Spike ghi thêm `outerHeight` / `innerHeight` của Chrome headless (mới và c
 | Gõ trên bàn phím ảo của điện thoại (iOS, Android) | Thời gian giữ phím có thể gần 0 và đều | Nhánh `kHoldStd` chỉ xét khi có chuột (`mN > 0`); Android IME gửi `keyCode 229` đã bị bỏ |
 | Điều khiển bằng giọng nói, switch access, công cụ trợ năng, chuột "snap to button" | Click không có chuột tiến tới | Không có tín hiệu MVP3 nào xét việc này; đã xử lý ở `behavior.click-teleport` (MVP2.1) |
 | Password manager tự gõ (KeePass auto-type, mặc định cách đều ~10 ms), text expander / AutoHotkey, máy quét mã vạch dạng bàn phím | Phím giả lập ở mức hệ điều hành, khoảng cách đều → `kIntStd` thấp, sự kiện vẫn trusted | Có trong ma trận người thật, kể cả ca ghép bên dưới. Nếu dính: chỉ tính `kIntStd` khi có ≥ 2 cụm gõ tách nhau > 2 giây (auto-type thường là một cụm liền). **Không** dùng cách hạ trọng số: `robotic-typing` 40 + `behavior.click-teleport` 50 vẫn là hai họ trực tiếp, tổng 90 → `bot` |
+| Tor Browser, Mullvad Browser, Firefox bật `resistFingerprinting` | `event.timeStamp` bị làm tròn → thời gian giữ phím rơi vào cùng một nấc, `kHoldStd` ≈ 0 | Client gửi `kIntN = kHoldN = 0` khi đồng hồ thô (§1); có trong ma trận người thật |
 | Remote desktop / VNC | Chuột nhảy | Chỉ `jumpN` (không phải tín hiệu) |
 | Trackpad / chuột cuộn mượt | `deltaY` thay đổi liên tục → `sUniform` thấp | Không cần xử lý |
 | Bàn phím cơ cuộn từng nấc | `deltaY` giống nhau nhưng thời gian không đều | Điều kiện thời gian loại ra |
@@ -137,8 +153,11 @@ Spike ghi thêm `outerHeight` / `innerHeight` của Chrome headless (mới và c
 | Thiết bị cảm ứng | Không xét tín hiệu chuột |
 | Payload `bx` | Không có toạ độ, không có ký tự |
 | Beacon có `bx` chứa khoá lạ | Khoá lạ bị bỏ, phần còn lại của `bx` được xét |
-| Beacon có `bx.kIntStd = "abc"`, hoặc `segStraight = 2`, hoặc `mN = -1` | Bỏ cả `bx` (không luật §2, không lưu); beacon vẫn được xử lý |
-| Session có 12 page view, mỗi page view có `bx` khác rỗng; 1 page view có `bx` rỗng | `sessions.bx` có 10 phần tử đầu, không có phần tử rỗng (`memoryStore` và store mẫu MongoDB) |
+| Beacon có `bx.kIntStd = "abc"`, hoặc `segStraight = 2`, hoặc `mN = -1`, hoặc `mN = 1,5` | Bỏ cả `bx` (không luật §2, không lưu); beacon vẫn được xử lý, tín hiệu và bộ đếm C5a của beacon vẫn ghi |
+| Beacon có `bx = "abc"` hoặc `bx = [1, 2]` | Như trên: bỏ `bx`, beacon vẫn được xử lý |
+| `kN = 12`, chỉ 2 khoảng < 2 giây (180 ms, 185 ms), gõ bằng chuột thật | `kIntN = 2` → không `robotic-typing` |
+| Gõ form bằng Tor Browser (hoặc Firefox bật `resistFingerprinting`), có chuột | `kIntN = kHoldN = 0`, không `robotic-typing` |
+| Session có 12 page view có `bx` khác rỗng, xen 1 page view có `bx` rỗng | Server không chuyển `bx` rỗng cho store; `sessions.bx` có 10 phần tử đầu, không có phần tử rỗng (`memoryStore` và store mẫu MongoDB) |
 | Người dùng gõ một nửa form, chuyển tab, quay lại gõ tiếp rồi gửi | `bx` chỉ có phần trước khi chuyển tab (§1, thời điểm gửi) |
 | Chrome headless (Puppeteer) có `outerHeight === innerHeight` | Không đếm `scrEq` |
 | `init()` không có `behaviorDetail` | Không gắn listener `pointermove` / `keydown` / `wheel` của phần này, beacon không có `bx`; bộ đếm C5a vẫn gửi |

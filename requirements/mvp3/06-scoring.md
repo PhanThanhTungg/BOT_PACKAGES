@@ -18,15 +18,21 @@ Mọi tín hiệu trên chạy shadow (trọng số 0) trước khi bật, theo 
 
 ### Cổng bật trọng số
 
-Một tín hiệu MVP3 (và MVP4) chỉ được bật khi đạt **cả ba**:
+Một tín hiệu MVP3 (và MVP4) chỉ được bật khi đạt **cả bốn**:
 
 1. **Shadow ≥ 2 tuần**, cổng theo nhóm của MVP2.1: không nhóm nào có ≥ 200 session đối chứng mà tín hiệu dính > 1% **và** ≥ 5 session ([MVP2.1 01 §3](../mvp2.1/01-reduce-false-positives.md#3-đo-gắn-nhầm-theo-nhóm)).
-2. **`internal-human`:** tỷ lệ dính < 0,5%, tính trên **≥ 600 session xét được** luật đó (có dữ liệu cho luật: ví dụ có `kN ≥ 10` với `robotic-typing`, `segN ≥ 5` với `robotic-mouse`, `sN ≥ 20` với `uniform-scroll`). Lý do của 600: theo quy tắc "3 / n", 0 ca dính trên n session cho cận trên 95% của tỷ lệ dính là ~3 / n; 600 session cho 0,5%, ít hơn thì con số "< 0,5%" không có ý nghĩa. Chưa đủ 600 thì kéo dài shadow, hoặc người duyệt bật với ghi chú "chưa đủ mẫu `internal-human`" khi điều 1 và 3 đã đạt.
+2. **`internal-human`:** tỷ lệ dính < 0,5%, tính trên **≥ 600 session xét được** luật đó (có dữ liệu cho luật: ví dụ có `kIntN ≥ 9` hoặc (`mN > 0` và `kHoldN ≥ 9`) với `robotic-typing`, `segN ≥ 5` với `robotic-mouse`, `sN ≥ 20` với `uniform-scroll`, `mN ≥ 50` với `synthetic-input`). Lý do của 600: theo quy tắc "3 / n", 0 ca dính trên n session cho cận trên 95% của tỷ lệ dính là ~3 / n; 600 session cho 0,5%, ít hơn thì con số "< 0,5%" không có ý nghĩa. Chưa đủ 600 thì kéo dài shadow, hoặc người duyệt bật với ghi chú "chưa đủ mẫu `internal-human`" khi điều 1, 3 và 4 đã đạt.
 3. **Ma trận người thật** của [00 §8](00-scope.md#8-kiểm-thử--definition-of-done) không có ca nào thành `bot` vì tín hiệu đó. Đây là cổng duy nhất cho các nhóm không đủ mẫu trong số liệu tuần (nhóm hỗ trợ tiếp cận, Unikey / EVKey, auto-type).
+4. **Chấm thử với trọng số dự kiến:** chấm lại các session shadow (nhóm đối chứng và `internal-human`) với trọng số định bật, không session `internal-human` nào đổi sang `bot`; mọi session đối chứng đổi sang `bot` đều đã được xem tay và ghi kết luận. Điều 1–2 chỉ đo tỷ lệ dính, còn rủi ro thật là tín hiệu mới cộng với một họ trực tiếp khác đã có (`behavior.click-teleport`, `header.*`, `form.untrusted-fill`…) đẩy người thật lên `bot`; ca ghép KeePass + Remote Desktop ([02 §3](02-behavior-detail.md#3-nhóm-người-dùng-dễ-bị-gắn-nhầm)) là một trường hợp.
 
-File [02](02-behavior-detail.md) và các file của [MVP4](../mvp4/00-scope.md) gọi chung ba điều này là "cổng bật".
+File [02](02-behavior-detail.md) và các file của [MVP4](../mvp4/00-scope.md) gọi chung bốn điều này là "cổng bật".
 
-**Công cụ đo (T3.7):** số liệu tuần ([weekly-stats.js](../../examples/express-demo/weekly-stats.js)) in thêm, cho từng tín hiệu MVP3: số session `internal-human` xét được luật đó (tính từ `features.bx` theo điều kiện "có dữ liệu" ở điều 2), số session dính, tỷ lệ dính và cận trên 3 / n khi 0 ca dính. Điều 1 dùng lại bảng theo nhóm của MVP2.1.
+**Công cụ đo (T3.7):** số liệu tuần ([weekly-stats.js](../../examples/express-demo/weekly-stats.js)) in thêm, cho từng tín hiệu MVP3:
+
+- Điều 2: số session `internal-human` xét được luật đó (tính từ `features.bx` theo điều kiện "có dữ liệu" ở điều 2), số session dính, tỷ lệ dính và cận trên 3 / n khi 0 ca dính.
+- Điều 4: với mỗi bản ghi `features` của nhóm đối chứng và `internal-human`, xét luật trên `features.bx` với **ngưỡng đang cân nhắc** (ngưỡng có thể đã khác ngưỡng xuất phát của bản shadow); bản ghi dính thì so `score({ signals: f.signals })` với `score({ signals: { ...f.signals, [id]: 1 } }, { weights: { [id]: trọng_số_dự_kiến } })` ([scoring.js](../../packages/bot-server/src/scoring.js)). In số session đổi sang `bot` theo nhóm và `sessionId` của từng session để xem tay.
+
+Điều 1 dùng lại bảng theo nhóm của MVP2.1.
 
 ### Thêm id mới vào code
 

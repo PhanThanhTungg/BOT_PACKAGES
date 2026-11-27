@@ -8,7 +8,7 @@ MVP1–2 bắt tốt bot "lộ dấu vết". MVP3 nhắm vào **bot tinh vi**: b
 
 MVP3 coi là thành công khi:
 
-- Trên ma trận bot stealth (`patchright`, `rebrowser-patches`, Puppeteer stealth + `ghost-cursor`), tỷ lệ `bot` + `suspicious` tăng rõ rệt so với cuối MVP2.1, trên `express-demo`. Đặt mục tiêu bằng số ngay sau khi đo nền ở T3.1, ghi vào §8 trước khi bắt đầu T3.4.
+- Trên ma trận bot stealth (`patchright`, `rebrowser-patches`, Puppeteer stealth + `ghost-cursor`), tỷ lệ `bot` + `suspicious` tăng rõ rệt so với cuối MVP2.1, trên `express-demo`. Đặt mục tiêu bằng số ngay sau khi đo nền ở T3.1, ghi vào bảng "Số liệu nền & mục tiêu" ở §8 trước khi bắt đầu T3.4.
 - Tỷ lệ "Không phải bot" do chủ site đánh dấu trên các site pilot có thu phản hồi ([MVP2 06 §2](../mvp2/06-labels-and-data.md#2-phản-hồi-của-chủ-site)) **không tăng** so với cuối MVP2.1. Chưa có site pilot thu phản hồi thì thay bằng: tỷ lệ `bot` trên nhóm đối chứng ([MVP2.1 01 §3](../mvp2.1/01-reduce-false-positives.md#3-đo-gắn-nhầm-theo-nhóm)) của các site đang chạy không tăng; ghi rõ đã dùng thước đo nào trong kết quả T3.6.
 - Mọi phần mới chạy shadow / log-only trước rồi mới bật, có số liệu chứng minh.
 - Phần mới mặc định tắt: client chỉ thu `bx` khi `init({ behaviorDetail: true })` ([02 §1](02-behavior-detail.md#1-script-thu-đặc-trưng-beacon-leave)).
@@ -49,7 +49,7 @@ bot-client
 
 | Nơi lưu | Thay đổi | Giữ trong |
 |---|---|---|
-| `Session` (package) / `sessions` (bên dùng) | + `bx` (mảng theo page view, [02 §1](02-behavior-detail.md#1-script-thu-đặc-trưng-beacon-leave)). **Đổi hợp đồng store:** `mergeSession` nối `bx` của delta vào mảng, bỏ phần tử rỗng, giữ tối đa 10 phần tử đầu ([packages.md §5](../packages.md)); sửa `memoryStore` và store mẫu MongoDB. Store tự viết chưa sửa thì mất `bx`, không lỗi: ghi trong CHANGELOG | 30 ngày |
+| `Session` (package) / `sessions` (bên dùng) | + `bx` (mảng theo page view, [02 §1](02-behavior-detail.md#1-script-thu-đặc-trưng-beacon-leave)). **Đổi hợp đồng store:** `mergeSession` nối `bx` của delta vào mảng, giữ tối đa 10 phần tử đầu ([packages.md §5](../packages.md)); server đã bỏ `bx` rỗng trước khi gọi store; sửa `memoryStore` và store mẫu MongoDB. Store tự viết chưa sửa thì mất `bx`, không lỗi: ghi trong CHANGELOG | 30 ngày |
 | `features` (bên dùng) | + `bx` (mảng như session); tăng `featureVersion` (2 → 3) **cùng bản thu `bx` đầu tiên** để dữ liệu shadow có trong `features` | 13 tháng |
 
 ## 6. Yêu cầu phi chức năng (bổ sung)
@@ -78,17 +78,18 @@ bot-client
 | # | Task | File | Phụ thuộc | Ước lượng | Xong khi |
 |---|---|---|---|---|---|
 | T3.1 | Đo nền: chạy ma trận bot bổ sung (§8, gồm cloud browser và AI agent) trên code cuối MVP2.1, trên `express-demo`, ghi tỷ lệ theo `type`; đặt mục tiêu bằng số cho DoD | §1, §8 | Nguồn lực (bảng dưới) | 2 | Có bảng số liệu nền và mục tiêu trong tài liệu này |
-| T3.2 | Thu đặc trưng hành vi chi tiết trong `bot-client` (shadow, option `behaviorDetail`), gồm các mục "kiểm tra khi làm T3.2" của 02. Phía server: schema `bx` ([02 §1](02-behavior-detail.md#1-script-thu-đặc-trưng-beacon-leave), kiểm tra ở server); `mergeSession` nối `bx` (§5, sửa [packages.md §5](../packages.md), `memoryStore`, store mẫu MongoDB); `toFeatures()` thêm `bx`, `featureVersion` 2 → 3 | [02 §1](02-behavior-detail.md#1-script-thu-đặc-trưng-beacon-leave), §5 | — | 5,5 | `sessions.bx` và `features.bx` có giá trị trên `express-demo`; không có option thì không gắn listener, không gửi `bx`; test case schema / store của 02 đạt; kích thước đạt §6; có kết quả kiểm tra `steps` của Puppeteer (số sự kiện, số điểm, `stepCv`) và bàn phím ảo |
-| T3.3 | Spike + thu dấu vết input CDP (shadow) → `behavior.synthetic-input` | [02 §1](02-behavior-detail.md#dấu-vết-input-do-cdp-c5c-cần-spike) | T3.2 | 2 | Có bảng kết quả spike trên Puppeteer / `patchright` / `ghost-cursor` và các ca người thật của 02 §1 (DPR lẻ, thiết bị trỏ tuyệt đối, Firefox, Safari), gồm `outerHeight` / `innerHeight` của headless; ghi họ trình duyệt nào được áp luật; trường nào giữ làm luật thì luật đó qua cổng bật ([06 §1](06-scoring.md#cổng-bật-trọng-số)) |
-| T3.7 | Công cụ đo cổng bật: số liệu tuần in tỷ lệ dính trên `internal-human` theo số session xét được của từng luật ([06 §1](06-scoring.md#cổng-bật-trọng-số), công cụ đo) | [06 §1](06-scoring.md#cổng-bật-trọng-số) | T3.2 | 1 | Chạy được trên dữ liệu shadow, in đủ ba điều của cổng bật cho mỗi tín hiệu MVP3. Xong trước khi hết 2 tuần shadow |
-| T3.4 | Luật C5b + chọn lại ngưỡng + bật trọng số; thêm id vào `TABLE` / `FAMILY` (họ `mouse`) và `reasons.js` ([06 §1](06-scoring.md#thêm-id-mới-vào-code)) | [02 §2](02-behavior-detail.md#2-tín-hiệu) | T3.2, T3.7 + 2 tuần dữ liệu | 2 | Test case 02 đạt; mọi tín hiệu C5b qua cổng bật ([06 §1](06-scoring.md#cổng-bật-trọng-số)) |
-| T3.5 | Phát hành: `bot-server` lên npm **trước** `bot-client` (quy tắc `okVersion` của [MVP2.1 00 §3](../mvp2.1/00-scope.md#3-tín-hiệu-mới)); tín hiệu mới để 0 trong `TABLE` ở các bản patch, bản minor mới đặt trọng số thật; `express-demo` bật `behaviorDetail` và lưu `bx`; README (option `behaviorDetail`, họ `mouse`, câu mô tả), `Session` trong [packages.md](../packages.md) và CHANGELOG (gồm mục đổi hợp đồng `mergeSession`) | §5, [06](06-scoring.md) | T3.2–T3.4 | 2 | Bản `bot-server` cũ nhận beacon có `bx` không lỗi (trường lạ bị bỏ); `express-demo` ghi `bx` |
-| T3.6 | Bảng điểm; mở rộng ma trận, chạy ma trận người thật trên thiết bị thật (Unikey / EVKey, auto-type, ca ghép KeePass + Remote Desktop, trợ năng, iPhone / Android, chuột cuộn tự do) và ma trận bot; DoD | [06](06-scoring.md), §8 | T3.1–T3.5 | 5 | DoD đạt |
-| | **Tổng** (chưa tính thời gian chờ dữ liệu) | | | **~19,5** | |
+| T3.2 | Thu đặc trưng hành vi chi tiết trong `bot-client` (shadow, option `behaviorDetail`), gồm cả trường C5c (`scrEq`, `movZero`, `coalMax`, [02 §1](02-behavior-detail.md#dấu-vết-input-do-cdp-c5c-cần-spike)), số mẫu `kIntN` / `kHoldN`, xử lý đồng hồ thô và các mục "kiểm tra khi làm T3.2" của 02. Phía server: validator riêng cho `bx` ([02 §1](02-behavior-detail.md#1-script-thu-đặc-trưng-beacon-leave), kiểm tra ở server); bỏ `bx` rỗng; luật [02 §2](02-behavior-detail.md#2-tín-hiệu) với ngưỡng xuất phát, id vào `TABLE` với trọng số 0 và họ `mouse` vào `FAMILY` ([06 §1](06-scoring.md#thêm-id-mới-vào-code)), để shadow đo được tỷ lệ dính; `mergeSession` nối `bx` (§5, sửa [packages.md §5](../packages.md), `memoryStore`, store mẫu MongoDB); `toFeatures()` thêm `bx`, `featureVersion` 2 → 3 | [02 §1](02-behavior-detail.md#1-script-thu-đặc-trưng-beacon-leave), §5 | — | 6 | `sessions.bx` và `features.bx` có giá trị trên `express-demo`; không có option thì không gắn listener, không gửi `bx`; test case schema / store của 02 đạt; kích thước đạt §6; có kết quả kiểm tra `steps` của Puppeteer (số sự kiện, số điểm, `stepCv`), bàn phím ảo và độ chính xác `event.timeStamp` trên Tor Browser / Firefox `resistFingerprinting` |
+| T3.5a | Phát hành bản **shadow** `1.1.x`: `bot-server` lên npm **trước** `bot-client` (quy tắc `okVersion` của [MVP2.1 00 §3](../mvp2.1/00-scope.md#3-tín-hiệu-mới)); id MVP3 có trong `TABLE` với trọng số 0; `express-demo` và site của bên vận hành bật `behaviorDetail` và lưu `bx`; README (option `behaviorDetail`), `Session` trong [packages.md](../packages.md) và CHANGELOG (gồm mục đổi hợp đồng `mergeSession`) | §5, [06](06-scoring.md) | T3.2; MVP2.1 đã có `1.1.0` (§2) | 1 | Bản `bot-server` cũ nhận beacon có `bx` không lỗi (trường lạ bị bỏ); `express-demo` và site của bên vận hành ghi `bx`. **Ngày phát hành là ngày bắt đầu đếm 2 tuần shadow** |
+| T3.3 | Spike dấu vết input CDP → chọn trường và họ trình duyệt cho `behavior.synthetic-input` (dữ liệu shadow đã thu từ T3.2) | [02 §1](02-behavior-detail.md#dấu-vết-input-do-cdp-c5c-cần-spike) | T3.2 | 1,5 | Có bảng kết quả spike trên Puppeteer / `patchright` / `ghost-cursor` và các ca người thật của 02 §1 (DPR lẻ, thiết bị trỏ tuyệt đối, Firefox, Safari), gồm `outerHeight` / `innerHeight` của headless; ghi họ trình duyệt nào được áp luật và trường nào giữ làm luật |
+| T3.7 | Công cụ đo cổng bật: số liệu tuần in tỷ lệ dính trên `internal-human` theo số session xét được của từng luật, và chấm thử với trọng số dự kiến ([06 §1](06-scoring.md#cổng-bật-trọng-số), công cụ đo) | [06 §1](06-scoring.md#cổng-bật-trọng-số) | T3.2 | 1,5 | Chạy được trên dữ liệu shadow, in đủ bốn điều của cổng bật cho mỗi tín hiệu MVP3. Xong trước khi hết 2 tuần shadow |
+| T3.4 | Chọn lại ngưỡng C5b theo dữ liệu shadow; giới hạn `synthetic-input` theo trường và họ trình duyệt đã qua spike T3.3; câu mô tả vào `reasons.js` ([06 §1](06-scoring.md#thêm-id-mới-vào-code)) | [02 §2](02-behavior-detail.md#2-tín-hiệu) | T3.3, T3.7 + 2 tuần shadow từ T3.5a | 2 | Test case 02 đạt; mọi tín hiệu định bật qua cổng bật ([06 §1](06-scoring.md#cổng-bật-trọng-số)), ghi lại ngưỡng đã chọn |
+| T3.5b | Phát hành bản minor `1.2.0`: trọng số thật cho tín hiệu đã qua cổng bật (tín hiệu chưa qua giữ 0); server trước client; README (họ `mouse`, câu mô tả) và CHANGELOG | [06](06-scoring.md) | T3.4 | 1 | `express-demo` chạy `1.2.0`, tín hiệu đã bật có trọng số trong `TABLE` |
+| T3.6 | Bảng điểm; mở rộng ma trận, chạy ma trận người thật trên thiết bị thật (Unikey / EVKey, auto-type, ca ghép KeePass + Remote Desktop, trợ năng, iPhone / Android, chuột cuộn tự do, Tor Browser) và ma trận bot; DoD | [06](06-scoring.md), §8 | T3.1–T3.5b | 5 | DoD đạt |
+| | **Tổng** (chưa tính thời gian chờ dữ liệu) | | | **~20** | |
 
-Thứ tự gợi ý: T3.1 và T3.2 song song (không chờ dữ liệu). T3.3 và T3.7 sau T3.2. T3.4 khi đủ 2 tuần `bx`.
+Thứ tự gợi ý: T3.1 và T3.2 song song (không chờ dữ liệu). T3.5a ngay sau T3.2 (khi MVP2.1 đã có `1.1.0`). T3.3 và T3.7 trong lúc chờ shadow. T3.4 khi đủ 2 tuần `bx` tính từ T3.5a, rồi T3.5b, T3.6.
 
-**Lịch thực tế:** ~19,5 ngày công, cộng ≥ 2 tuần shadow `bx` trước T3.4 (chạy song song với T3.3, T3.7). Nếu shadow chưa đủ 600 session `internal-human` thì kéo dài theo cổng bật ([06 §1](06-scoring.md#cổng-bật-trọng-số)).
+**Lịch thực tế:** ~20 ngày công, cộng ≥ 2 tuần shadow `bx` giữa T3.5a và T3.4 (chạy song song với T3.3, T3.7). Nếu shadow chưa đủ 600 session `internal-human` thì kéo dài theo cổng bật ([06 §1](06-scoring.md#cổng-bật-trọng-số)). MVP2.1 chậm phát hành `1.1.0` thì T3.5a và cả lịch shadow chậm theo.
 
 ### Nguồn lực cần chốt
 
@@ -99,7 +100,7 @@ Cột "Người phụ trách" phải có tên trước khi giao task ở cột "
 | Người phụ trách pháp lý xác nhận việc thu `bx` | Giai đoạn 3.0 | **chưa chốt** | `behaviorDetail` chỉ bật trên `express-demo` và site của chính bên vận hành; MVP3 vẫn đóng được |
 | Tài khoản cloud browser có stealth + proxy dân cư (Browserbase, Steel) và AI agent (Stagehand, Browser Use); dùng lại tài khoản agent của MVP2.1 nếu còn | T3.1 | **chưa chốt** | Bỏ các ca đó khỏi mốc và DoD, ghi rõ lý do |
 | iPhone và Android thật cho kiểm tra bàn phím ảo | T3.2 | **chưa chốt** | Giữ điều kiện `mN > 0` của `robotic-typing` |
-| Lượng session `internal-human`: cổng bật cần ≥ 600 session **xét được** mỗi luật trong shadow ([06 §1](06-scoring.md#cổng-bật-trọng-số)), ví dụ ≥ 600 session có `kN ≥ 10` cho `robotic-typing`, tức ~43 session mỗi ngày trong 2 tuần. Ước tính trước khả năng của QA; nếu thiếu, giao QA chạy kịch bản hằng ngày (gõ form, di chuột, cuộn) trên `express-demo` và site pilot | T3.2 (bắt đầu shadow) | **chưa chốt** | Shadow kéo dài, hoặc bật với ghi chú "chưa đủ mẫu `internal-human`" ([06 §1](06-scoring.md#cổng-bật-trọng-số)) |
+| Lượng session `internal-human`: cổng bật cần ≥ 600 session **xét được** mỗi luật trong shadow ([06 §1](06-scoring.md#cổng-bật-trọng-số)), ví dụ ≥ 600 session có `kIntN ≥ 9` cho `robotic-typing`, tức ~43 session mỗi ngày trong 2 tuần. Ước tính trước khả năng của QA; nếu thiếu, giao QA chạy kịch bản hằng ngày (gõ form, di chuột, cuộn) trên `express-demo` và site pilot | T3.5a (bắt đầu shadow) | **chưa chốt** | Shadow kéo dài, hoặc bật với ghi chú "chưa đủ mẫu `internal-human`" ([06 §1](06-scoring.md#cổng-bật-trọng-số)) |
 | Máy Windows có Unikey / EVKey (Telex, VNI) | T3.4 | **chưa chốt** | Không được bật `robotic-typing` (nhóm này là rủi ro gắn nhầm lớn nhất với người dùng Việt Nam) |
 | Máy Remote Desktop / VDI có KeePass (ca ghép, [02 §3](02-behavior-detail.md#3-nhóm-người-dùng-dễ-bị-gắn-nhầm)) | T3.4 | **chưa chốt** | Không được bật `robotic-typing` khi `behavior.click-teleport` còn ở nhóm trực tiếp |
 | Thiết bị nhóm hỗ trợ tiếp cận (dùng lại danh sách của MVP2.1, gồm bút Wacom); máy Windows DPR 1,25 / 1,5 cho spike T3.3 | T3.3, T3.4 | **chưa chốt** | Như dự phòng của MVP2.1; `synthetic-input` chỉ dùng `scrEq` (không dùng `movZero`) |
@@ -108,8 +109,21 @@ Cột "Người phụ trách" phải có tên trước khi giao task ở cột "
 ## 8. Kiểm thử & Definition of Done
 
 - **Unit test:** đặc trưng hành vi (chuỗi sự kiện giả lập → giá trị kỳ vọng); không có `behaviorDetail` thì không gắn listener, không có `bx`.
-- **Ma trận người thật (bổ sung):** người gõ tiếng Việt bằng Unikey / EVKey (Telex, VNI); người dùng trackpad / chuột / bàn phím thuần; chuột có bánh cuộn tự do (MX MagSpeed); password manager auto-type (KeePass) / text expander; ca ghép KeePass auto-type qua Remote Desktop / VDI ([02 §3](02-behavior-detail.md#3-nhóm-người-dùng-dễ-bị-gắn-nhầm)); điều khiển bằng giọng nói / switch access; remote desktop; gõ form trên iPhone / Android. Không được thành `bot`.
+- **Ma trận người thật (bổ sung):** người gõ tiếng Việt bằng Unikey / EVKey (Telex, VNI); người dùng trackpad / chuột / bàn phím thuần; chuột có bánh cuộn tự do (MX MagSpeed); password manager auto-type (KeePass) / text expander; ca ghép KeePass auto-type qua Remote Desktop / VDI ([02 §3](02-behavior-detail.md#3-nhóm-người-dùng-dễ-bị-gắn-nhầm)); điều khiển bằng giọng nói / switch access; remote desktop; gõ form trên iPhone / Android; gõ form bằng Tor Browser và Firefox bật `resistFingerprinting` (đồng hồ thô, [02 §3](02-behavior-detail.md#3-nhóm-người-dùng-dễ-bị-gắn-nhầm)). Không được thành `bot`.
 - **Ma trận bot (bổ sung):** `patchright`, `rebrowser-patches`, Puppeteer stealth + `ghost-cursor`, Playwright `type` có delay ngẫu nhiên, `zendriver`, `botasaurus`, AI agent (Stagehand, Browser Use) chạy trên cloud browser có stealth + proxy dân cư (Browserbase, Steel). So với số liệu nền T3.1. Ít nhất 3 kịch bản trong đó **không** nằm trong ma trận `synthetic` hằng ngày (nhóm giữ riêng); tỷ lệ phát hiện trên nhóm này báo cáo riêng. Nhóm này được dùng lại khi hiệu chỉnh trọng số ở [MVP4 03 §2](../mvp4/03-weight-calibration.md#2-dữ-liệu-đầu-vào).
+
+**Số liệu nền & mục tiêu** (điền ở T3.1, trước khi bắt đầu T3.4; tỷ lệ = `bot` + `suspicious`, trên `express-demo`)
+
+| Kịch bản bot | Nền (cuối MVP2.1) | Mục tiêu | Kết quả (T3.6) |
+|---|---|---|---|
+| `patchright` | | | |
+| `rebrowser-patches` | | | |
+| Puppeteer stealth + `ghost-cursor` | | | |
+| Playwright `type` có delay ngẫu nhiên | | | |
+| `zendriver` | | | |
+| `botasaurus` | | | |
+| AI agent (Stagehand, Browser Use) trên cloud browser | | | |
+| Nhóm giữ riêng (≥ 3 kịch bản, báo cáo riêng) | | | |
 
 **Definition of Done**
 
@@ -139,6 +153,8 @@ Cột "Người phụ trách" phải có tên trước khi giao task ở cột "
 | Gắn nhầm người gõ tiếng Việt (Unikey / EVKey), auto-type, nhóm hỗ trợ tiếp cận | Ma trận người thật là cổng bắt buộc; điều kiện dự phòng ở [02 §3](02-behavior-detail.md#3-nhóm-người-dùng-dễ-bị-gắn-nhầm) |
 | Pháp lý coi `bx` là sinh trắc hành vi | Tắt mặc định; không gửi phím, không gửi toạ độ; C5b bỏ được mà không ảnh hưởng luật MVP1–2.1 |
 | Không đủ 600 session `internal-human` trong 2 tuần | Kéo dài shadow, hoặc bật kèm ghi chú ([06 §1](06-scoring.md#cổng-bật-trọng-số)) |
+| Bot stealth chặn beacon và gỡ `bx` (một dòng `page.route`) là né cả C5b lẫn C5c | Giới hạn đã biết ([02 §1](02-behavior-detail.md#1-script-thu-đặc-trưng-beacon-leave)): server không biết site có bật option. Theo dõi tỷ lệ session có tương tác mà thiếu `bx` trên site đã bật; cao thì thêm option server theo site |
+| MVP2.1 chậm phát hành `1.1.0` | Code T3.2 làm trước trên nhánh riêng (§2); chỉ T3.5a và lịch shadow phải chờ |
 
 ## 11. Còn để ngỏ
 
