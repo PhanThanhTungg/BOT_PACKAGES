@@ -64,7 +64,7 @@ Cột "Chạy ở": **Client** = `bot-client` · **Server** = `bot-server` · **
 | A8 | Không giữ cookie | Server | Scraper HTTP không giữ cookie (chỉ báo cáo) | Dễ | MVP2, chỉ tự host: `middleware({ html: { cookie: true } })` ([mvp2/00](mvp2/00-scope.md#middleware-trên-route-html)). Shopify: không làm được. ID chính vẫn nằm trong `localStorage` |
 | A9 | Không tải tài nguyên | — | — | — | Shopify: không làm được. Tự host: làm được, chưa lên kế hoạch |
 | A10 | Fingerprint TLS / HTTP2 | — | — | — | Không làm: TLS thường do CDN / load balancer terminate |
-| A11 | Lộ IP thật qua WebRTC (STUN) | Client + Server | Proxy dân cư giữ cố định IP | Trung bình (anti-detect browser giả được) | MVP3, tuỳ chọn, cần pháp lý ([mvp3/05](mvp3/05-webrtc-proxy.md)) |
+| A11 | Lộ IP thật qua WebRTC (STUN) | Client + Server | Proxy dân cư giữ cố định IP | Trung bình (anti-detect browser giả được) | MVP4, tuỳ chọn, cần pháp lý ([mvp4/02](mvp4/02-webrtc-proxy.md)) |
 | B1 | Link bẫy | Client + Server | Crawler đi theo link (kể cả không chạy JS) | Khó | MVP1 |
 | B3 | Bẫy robots.txt (đường dẫn chỉ khai trong `Disallow`, không trang nào trỏ tới) | Server | Bot đọc robots.txt rồi cố tình vi phạm | Khó | MVP1 ([mvp1/05](mvp1/05-honeypot.md#bẫy-robotstxt)) |
 | B2 | Field bẫy trong form | Client | Bot spam form | Trung bình | MVP2 |
@@ -75,7 +75,7 @@ Cột "Chạy ở": **Client** = `bot-client` · **Server** = `bot-server` · **
 | C3b | UA trong JS khác UA trong header | Client + Server | Bot sửa UA không đồng bộ | Trung bình | MVP1 |
 | C3c | Timezone lệch quốc gia của IP | Client + Server | Bot dùng proxy nước khác | Trung bình | MVP2 |
 | C3d | API bị sửa (getter không native) & lệch giữa window / Web Worker | Client | Stealth plugin, script vá thuộc tính `navigator` | Khó | MVP1 ([mvp1/02](mvp1/02-client-signals.md#c3d--api-bị-sửa--lệch-ngữ-cảnh-beacon-load)) |
-| C4 | Fingerprint nhất quán — **xuyên nhiều site** | Client + Server | Bot farm, bot đi càn nhiều site | Khó | MVP3, chỉ có nghĩa với bên vận hành nhiều site (app Shopify) |
+| C4 | Fingerprint nhất quán — **xuyên nhiều site** | Client + Server | Bot farm, bot đi càn nhiều site | Khó | MVP4, chỉ có nghĩa với bên vận hành nhiều site (app Shopify), cần pháp lý ([mvp4/01](mvp4/01-cross-shop.md)) |
 | C5a | Hành vi tóm tắt (có / không tương tác, event `isTrusted = false`) | Client | Bot không giả tương tác | Trung bình | MVP1 |
 | C5b | Hành vi chi tiết (quỹ đạo chuột, nhịp phím) | Client | Bot tinh vi | Rất khó | MVP3 |
 | C5c | Dấu vết input do CDP tạo (toạ độ màn hình, `movementX/Y`) | Client | Bot dùng `ghost-cursor` / chuột giả lập qua CDP | Khó | MVP3, cần spike ([mvp3/02](mvp3/02-behavior-detail.md)) |
@@ -133,7 +133,7 @@ Các kỹ thuật A1–A7, C1, C3, C5, D1, D2 áp lên **beacon** ở cả hai m
 | ALTCHA | MIT | B4 — tham chiếu giao thức PoW; package tự cài bằng `node:crypto` (MVP2) |
 | `web-bot-auth` (Cloudflare) | Kiểm tra khi dùng; chỉ tham chiếu, kiểm chữ ký bằng `node:crypto` | A5 (MVP2) |
 | HIBP Pwned Passwords (range API) | Miễn phí | README gợi ý cho login, bên dùng tự làm (MVP2) |
-| scikit-learn `IsolationForest` | BSD-3 | Nội bộ, tìm bot luật bỏ sót (MVP4) |
+| scikit-learn `IsolationForest` | BSD-3 | Nội bộ, tìm bot luật bỏ sót (MVP5) |
 | `@fingerprintjs/fingerprintjs` | MIT (bản 5.x; license từng đổi giữa các bản lớn — kiểm tra lại khi dùng) | C4 |
 
 **Công cụ test bot:** Puppeteer, Playwright, Selenium, `puppeteer-extra-plugin-stealth` (MIT, không cập nhật từ 2023), `rebrowser-patches` (MIT) và `patchright` (Apache-2.0) — hai công cụ sau vá đúng lỗ hổng CDP mà C2 dựa vào. Thêm: `nodriver`, SeleniumBase UC, `undetected-chromedriver`; Camoufox (anti-detect nhân Firefox, C2 không áp dụng); anti-detect browser (Multilogin, GoLogin, AdsPower — bot gom hàng dùng nhiều); `curl_cffi` (giả request với header và TLS giống Chrome); AI agent (Browser Use, Stagehand…); `zendriver`, `botasaurus`; cloud browser có sẵn stealth + proxy dân cư (Browserbase, Steel).
@@ -146,7 +146,8 @@ Các kỹ thuật A1–A7, C1, C3, C5, D1, D2 áp lên **beacon** ở cả hai m
 |---|---|---|---|
 | **MVP1** | Client (C1, C2, C3, C3b, C3d, C5a) · Server (A1, A2, A3, A5, A7, D1) · Link bẫy (B1), bẫy robots.txt (B3) · Adapter Express, `memoryStore`, site demo | App embed, app proxy, dashboard, cờ đơn hàng (E1) qua cart attribute + webhook | [mvp1/](mvp1/00-scope.md) |
 | **MVP2** | A6 (+ dải IP cloud), C3c · A5 theo dải IP (gồm AI crawler) + Web Bot Auth · B2 · B4 PoW + clearance · M1 middleware (+ cookie, `skip`) · M2 tín hiệu theo tài khoản · A8 (route HTML) · gắn session với trình duyệt · Redis · hook dữ liệu cho MVP3 | Web pixel, E2, E3, uy tín IP trên đơn không có session | [mvp2/](mvp2/00-scope.md) |
-| **MVP3** | C5b, C5c · A11 WebRTC (tuỳ chọn) · hiệu chỉnh trọng số từ nhãn · C4 xuyên site (bên vận hành nhiều site) | C4 xuyên shop · E4 | [mvp3/](mvp3/00-scope.md) |
-| **MVP4** | D2 mô hình ML (GBDT) · phát hiện bất thường không nhãn (nội bộ) | Mô hình riêng từ traffic Shopify | [mvp4/](mvp4/00-scope.md) |
+| **MVP3** | C5b, C5c (làm được ngay, không chờ pháp lý / nhãn) | E4 | [mvp3/](mvp3/00-scope.md) |
+| **MVP4** | C4 xuyên site (bên vận hành nhiều site) · A11 WebRTC (tuỳ chọn) · hiệu chỉnh trọng số từ nhãn — cần pháp lý, ≥ 200 site hoặc ≥ 8 tuần nhãn | C4 xuyên shop | [mvp4/](mvp4/00-scope.md) |
+| **MVP5** | D2 mô hình ML (GBDT) · phát hiện bất thường không nhãn (nội bộ) | Mô hình riêng từ traffic Shopify | [mvp5/](mvp5/00-scope.md) |
 
-MVP1–4 chỉ gồm cột **Package**, kiểm thử trên `express-demo`. Cột **Shopify** triển khai sau, theo [shopify/01-roadmap.md](shopify/01-roadmap.md), không nằm trong DoD của MVP nào.
+MVP1–5 chỉ gồm cột **Package**, kiểm thử trên `express-demo`. Cột **Shopify** triển khai sau, theo [shopify/01-roadmap.md](shopify/01-roadmap.md), không nằm trong DoD của MVP nào.

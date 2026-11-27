@@ -38,7 +38,7 @@ Khi `bot-server` không thấy request trang (site tĩnh trên CDN, nền tảng
 
 6. Trả `404` với body rỗng (như trang không tồn tại), `Cache-Control: no-store`, không đặt cookie.
 
-Cờ chỉ có hiệu lực **trong cùng site**. Dùng cờ bẫy của site này cho site khác là chuyện xuyên site (MVP3, C4).
+Cờ chỉ có hiệu lực **trong cùng site**. Dùng cờ bẫy của site này cho site khác là chuyện xuyên site (MVP4, C4).
 
 **Vì sao cờ IP + UA chỉ 40:** scraper luôn dùng UA phổ biến nhất (Chrome Windows bản mới). Người thật chung IP với nó (CGNAT di động, văn phòng, máy đang bị dùng làm proxy dân cư) và chung UA đó sẽ dính. Để 100 thì kẻ xấu chỉ cần gọi link bẫy từ một IP CGNAT là biến cả dải người dùng thành `bot` trong 24 giờ.
 

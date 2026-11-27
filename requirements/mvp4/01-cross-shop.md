@@ -18,7 +18,7 @@ Lợi thế riêng của bên vận hành **một `bot-server` cho nhiều site*
 
 ### Script thu (beacon `load`, lúc rảnh, ≤ 50 ms CPU)
 
-Chạy chung lượt `requestIdleCallback` với các kiểm tra nặng hiện có, nên `fpc` **luôn đi trong beacon `load`** (hoặc `load-leave`) của page view đầu tiên trong session. Page view sau không thu lại. Vì vậy fingerprint luôn nằm trong bản `bot-client` chính, kể cả khi phải tách `bot-client-x` ([00 §6](00-scope.md#6-yêu-cầu-phi-chức-năng-bổ-sung)).
+Chạy chung lượt `requestIdleCallback` với các kiểm tra nặng hiện có, **một lần mỗi session**: `fpc` cache trong `sessionStorage` cạnh `sessionId` ([MVP1 01](../mvp1/01-storefront-script.md)). Mọi beacon `load` / `load-leave` sau đó gửi kèm `fpc` đã cache; page view sau (tải lại trang, bfcache, đổi route SPA) không tính lại. Lý do: cùng một session luôn mang một `fpc`, kể cả Safari / Brave (xem mục dưới) và các beacon chạy song song, và chỉ tốn CPU một lần. Beacon đầu tiên có thể chưa có `fpc` khi phải gửi `load-leave` trước lúc lượt rảnh chạy xong. Vì `fpc` đi trong beacon `load`, fingerprint nằm trong bản `bot-client` chính ([00 §6](00-scope.md#6-yêu-cầu-phi-chức-năng-bổ-sung)).
 
 | Thành phần | Cách thu |
 |---|---|
@@ -40,7 +40,7 @@ Safari (Advanced Fingerprinting Protection), Brave (farbling theo từng site), 
 
 ## 2. Bộ đếm xuyên site
 
-Chỉ dùng Redis, mọi khoá đều có TTL. "**Bot gốc**": session thành `bot` khi **chỉ tính tín hiệu gốc** (điểm gốc ≥ 70 và phần trực tiếp thoả luật `bot`), định nghĩa đầy đủ ở [06 §2](06-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất).
+Chỉ dùng Redis, mọi khoá đều có TTL. "**Bot gốc**": session thành `bot` khi **chỉ tính tín hiệu gốc** (điểm gốc ≥ 70 và phần trực tiếp thoả luật `bot`), định nghĩa đầy đủ ở [04 §2](04-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất).
 
 | Khoá | Kiểu | Ghi khi | TTL |
 |---|---|---|---|
@@ -51,16 +51,22 @@ Chỉ dùng Redis, mọi khoá đều có TTL. "**Bot gốc**": session thành `
 | `xs:hop:<fp>:<ipPrefix>` | Set các site | `SADD siteId` ở lượt đếm fp, chỉ khi session có `xsIp` | 1 giờ |
 | `xs:once:<siteId>:<sessionId>` | Hash | `HSETNX` một trường cho mỗi việc chỉ được làm một lần: `nip`, `nfp` (lượt đếm), `bip`, `bfp` (ghi bot) | 1 giờ |
 
-- **`xsIp`** = bucket IP của beacon `load` / `load-leave` đầu tiên của session (IPv4 nguyên, IPv6 gom về /64 như mọi bộ đếm theo IP hiện có), lưu vào session để bước ghi bot dùng lại (`addSignals()` không có IP). **Để trống** khi IP đó có `ip.private-relay` (như mọi bộ đếm theo IP ở [MVP2.1 01 §1](../mvp2.1/01-reduce-false-positives.md#1-icloud-private-relay): một IP relay là hàng nghìn người dùng Apple), hoặc khi server đang tắt tín hiệu theo IP vì > 50% beacon có IP private (`trust proxy` sai). `xsIp` trống thì bỏ cả phần IP: không `xs:ip`, `xs:ipbs`, `xs:hop`, không `xshop.ip-bot`, `xshop.shop-hopping`. Phần fp vẫn chạy.
+- **`xsIp`** = bucket IP của beacon `load` / `load-leave` đầu tiên của session (IPv4 nguyên, IPv6 gom về /64 như mọi bộ đếm theo IP hiện có), lưu vào session để bước ghi bot dùng lại (`addSignals()` không có IP). **Để trống** khi IP đó có `ip.private-relay` (như mọi bộ đếm theo IP ở [MVP2.1 01 §1](../mvp2.1/01-reduce-false-positives.md#1-icloud-private-relay): một IP relay là hàng nghìn người dùng Apple), hoặc khi server đang tắt tín hiệu theo IP vì > 50% beacon có IP private (`trust proxy` sai, [MVP1 03](../mvp1/03-ingest-api.md)). `xsIp` trống thì bỏ cả phần IP: không `xs:ip`, `xs:ipbs`, `xs:hop`, không `xshop.ip-bot`, `xshop.shop-hopping`. Phần fp vẫn chạy. Beacon sau có IP khác (người dùng tắt relay) **không** đặt lại `xsIp`: `xsCnt` đã đánh dấu lượt IP (§ Thứ tự xử lý).
 - `ipPrefix`: tính từ `xsIp`, `/24` với IPv4, `/48` với IPv6.
-- **`fp` của session:** chỉ băm `fpc` khi `session.fp` còn trống; `fpc` của các beacon sau bị bỏ qua. Client gửi lại `fpc` ở mọi beacon `load`, và tải lại trang thì tính lại (Safari, Brave có thể ra giá trị khác, §1). Giữ fp đầu tiên để mỗi session chỉ có một fp, chỉ đếm một lần.
+- **`fp` của session:** chỉ băm `fpc` khi `session.fp` còn trống; `fpc` của các beacon sau bị bỏ qua. Client gửi cùng một `fpc` đã cache cho cả session (§1), nên fp được đếm và fp được lưu luôn là một. Giữ fp đầu tiên để phòng client sửa `fpc` giữa chừng.
 - "24 giờ gần nhất" của `n` / `b` = cộng bucket hôm nay và hôm qua (xấp xỉ, chấp nhận được).
 - **fp hiếm** = `n` của `fp` trong 24 giờ, trên mọi site, ≤ `RARE_FP_N` (điểm xuất phát 200). Ngược lại là **fp phổ biến** (ví dụ iPhone cùng đời: hàng nghìn session mỗi ngày). Cờ này cũng là giá trị lưu vào `features.fpRare` ([00 §5](00-scope.md#5-dữ-liệu-thêm--đổi)). Chọn lại `RARE_FP_N` sau shadow theo phân bố `n` thật (xem giới hạn "bot chạy khối lượng lớn" ở §3).
-- Redis lỗi → không có tín hiệu `xshop.*`; bước ghi bot chưa xong thì thử lại ở lần chấm lại sau (`xsBot` chưa được đặt).
+- Redis lỗi → không có tín hiệu `xshop.*`; lượt đếm và bước ghi bot chưa xong thì thử lại ở beacon / lần chấm lại sau (`xsCnt` / `xsBot` chưa được đặt).
+- **Redis không chạy cluster mode.** Mỗi Lua script đụng nhiều khoá khác slot (`xs:once`, `xs:fp`, `xs:hop`, `xs:fpbs`…), Redis Cluster / ElastiCache cluster mode trả lỗi `CROSSSLOT`. Hash tag không gom được vì khoá theo fp, IP và session khác nhau. `crossSite` cần Redis một node hoặc primary / replica. Khởi tạo với `crossSite: true` mà `redis` là client cluster thì báo `onError` và tắt `crossSite` (phần còn lại vẫn chạy).
 
 ### Thứ tự xử lý
 
-Mỗi session có tối đa hai **lượt đếm**: lượt IP ở beacon `load` / `load-leave` đầu tiên của session, lượt fp ở beacon đầu tiên đặt được `session.fp`. Thường là cùng một beacon, khi đó gộp làm một lượt. Hai lượt rơi vào hai beacon khác nhau khi beacon đầu là `load-leave` gửi trước lúc phần kiểm tra nặng chạy xong (chưa có `fpc`).
+Mỗi session có tối đa hai **lượt đếm**, đánh dấu trong `session.xsCnt` (mảng, ví dụ `['ip', 'fp']`). Server không dựa vào "beacon thứ mấy", chỉ dựa vào `xsCnt`:
+
+- **Lượt IP:** chạy ở beacon `load` / `load-leave` khi `xsCnt` chưa có `'ip'`. `xsIp` còn trống thì đặt từ IP của beacon này. IP là relay (hoặc server đang tắt tín hiệu theo IP) thì thêm `'ip'` vào `xsCnt` ngay, không đếm: phần IP bị bỏ cho cả session.
+- **Lượt fp:** chạy ở beacon đầu tiên có `fpc` khi `xsCnt` chưa có `'fp'`; đặt `session.fp` nếu còn trống.
+
+Thường hai lượt rơi vào cùng một beacon, khi đó gộp làm một lượt. Hai lượt tách ra khi beacon đầu là `load-leave` gửi trước lúc phần kiểm tra nặng chạy xong (chưa có `fpc`).
 
 Ở mỗi lượt, sau khi đã có các tín hiệu khác của beacon, **một** Lua script (một round-trip) làm theo đúng thứ tự:
 
@@ -68,9 +74,11 @@ Mỗi session có tối đa hai **lượt đếm**: lượt IP ở beacon `load`
 2. Ghi `n += 1` (`xs:ip` ở lượt IP; `xs:fp` và `SADD` vào `xs:hop` ở lượt fp).
 3. Đọc `n` / `b` hôm nay + hôm qua; với mỗi set của phần đang đếm (`xs:ipbs`; `xs:fpbs`, `xs:hop`) đọc `SCARD` và `SISMEMBER siteId`. **Số site khác** = `SCARD − (SISMEMBER ? 1 : 0)`. Set có thể đã chứa site hiện tại từ session trước ở chính site này, và `xs:hop` luôn chứa nó vì vừa `SADD` ở bước 2.
 
+Script trả về (kể cả khi dừng ở bước 1) thì thêm phần đó vào `session.xsCnt`. Redis lỗi thì không thêm, beacon `load` sau chạy lại lượt đó với `xsIp` đã lưu. Khoá `xs:once` chống đếm hai lần khi các beacon chạy song song (TTL 1 giờ); `xsCnt` chống đếm lại sau đó, kể cả tab mở quá 1 giờ.
+
 Từ kết quả đọc, server sinh `xshop.*` của phần đó (IP: `xshop.ip-bot`; fp: `xshop.fingerprint-bot`, `xshop.shop-hopping`), chấm lại session, rồi mới xét bước ghi bot. Script không ghi `b`: `xshop.shop-hopping` là tín hiệu gốc, có thể đẩy session thành bot gốc mà chỉ biết được sau khi đọc.
 
-**Ghi bot.** Xét ở **mọi** lần chấm lại ([06 §2](06-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất)): beacon (kể cả ngay sau lượt đếm ở trên), beacon sau (ví dụ `leave` mang `bx`), `addSignals()`, tín hiệu middleware ghi vào session (`auth.multi-key-session`). Session là bot gốc và còn phần có dữ liệu mà `session.xsBot` chưa ghi (`xsIp` → phần IP, `fp` → phần fp) thì chạy một Lua script, với từng phần đó:
+**Ghi bot.** Xét ở **mọi** lần chấm lại ([04 §2](04-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất)): beacon (kể cả ngay sau lượt đếm ở trên), beacon sau (ví dụ `leave` mang `bx`), `addSignals()`, tín hiệu middleware ghi vào session (`auth.multi-key-session`). Session là bot gốc và còn phần có dữ liệu mà `session.xsBot` chưa ghi (`xsIp` → phần IP, `fp` → phần fp) thì chạy một Lua script, với từng phần đó:
 
 - `HSETNX` trường `bip` / `bfp`; trường đã có thì bỏ qua phần đó.
 - `b += 1` ở bucket hôm nay, `SADD siteId` vào `xs:ipbs` / `xs:fpbs`.
@@ -79,7 +87,7 @@ Rồi thêm phần vừa ghi vào `session.xsBot` (mảng, ví dụ `['ip', 'fp'
 
 Hệ quả: khi tính `xshop.*`, `n` **gồm** session hiện tại, còn `b` và các set site **chỉ gồm** session trước (session hiện tại chưa ghi). `xshop.*` của mỗi phần chỉ xét ở lượt đếm của phần đó, mỗi session một lần; không xét lại ở beacon sau. Bot có session bắt đầu trước khi site khác kịp bắt nó thì không nhận `xshop.*` trong session đó: chấp nhận.
 
-- Session thiếu `fp` / `xsIp` (phần đó để trống, hoặc store không lưu trường đó) thì bỏ phần tương ứng. Bên dùng phải lưu nguyên object session ([../packages.md](../packages.md)); cần lưu `fp`, `xsIp`, `xsBot` ([00 §5](00-scope.md#5-dữ-liệu-thêm--đổi)).
+- Session thiếu `fp` / `xsIp` (phần đó để trống, hoặc store không lưu trường đó) thì bỏ phần tương ứng. Bên dùng phải lưu nguyên object session ([../packages.md](../packages.md)); cần lưu `fp`, `xsIp`, `xsCnt`, `xsBot` ([00 §5](00-scope.md#5-dữ-liệu-thêm--đổi)).
 - Site có `networkSharing = false` (trường thêm vào kết quả của `resolveSite()`): **không ghi** vào bộ đếm, **không nhận** tín hiệu `xshop.*` (không cho mà cũng không nhận).
 
 ## 3. Tín hiệu
@@ -104,7 +112,7 @@ Giữ nguyên id `xshop.*` để không đổi bảng điểm và dữ liệu đ
 
 **Giới hạn đã biết — bot đổi fingerprint:** trình duyệt anti-detect random canvas / audio / WebGL theo từng profile hoặc session → mỗi session một fp hiếm mới, `n = 1`, không bao giờ đạt `xshop.fingerprint-bot` / `shop-hopping`. Chỉ còn `xshop.ip-bot`. Không cố bắt bằng C4.
 
-**Người thật trùng fp hiếm với bot:** đội máy công ty cùng image + cùng GPU có thể chung một fp với `n` < `RARE_FP_N`. Một máy trong đó chạy bot → các máy còn lại có thể nhận `xshop.fingerprint-bot` (60, một họ trực tiếp → tối đa `suspicious`, trừ khi có thêm tín hiệu trực tiếp khác họ). Trước khi bật phải qua cổng bật ([06 §1](06-scoring.md#cổng-bật-trọng-số)). Không qua thì nâng ngưỡng fp hiếm trước.
+**Người thật trùng fp hiếm với bot:** đội máy công ty cùng image + cùng GPU có thể chung một fp với `n` < `RARE_FP_N`. Một máy trong đó chạy bot → các máy còn lại có thể nhận `xshop.fingerprint-bot` (60, một họ trực tiếp → tối đa `suspicious`, trừ khi có thêm tín hiệu trực tiếp khác họ). Trước khi bật phải qua cổng bật ([MVP3 06 §1](../mvp3/06-scoring.md#cổng-bật-trọng-số)). Không qua thì nâng ngưỡng fp hiếm trước.
 
 **Vì sao `shop-hopping` chỉ xét fp hiếm:** CGNAT nhà mạng cho hàng nghìn người chung một /24, và iPhone cùng đời chung một fp. Trên nền tảng có hàng trăm site, cặp fp phổ biến + /24 của nhà mạng dễ dàng xuất hiện ở ≥ 8 site trong 1 giờ dù mỗi người chỉ vào một site.
 
@@ -127,9 +135,14 @@ Giữ nguyên id `xshop.*` để không đổi bảng điểm và dữ liệu đ
 | Hai beacon của cùng một session bot gốc, chưa có `xsBot`, được xử lý song song | `b` / `fpbs` / `ipbs` chỉ ghi một lần (`xs:once`) |
 | Hai beacon `load` cùng mang `fpc` của một session tới song song | `n` của `xs:fp` chỉ cộng 1 |
 | Beacon đầu là `load-leave` chưa có `fpc`, beacon `load` sau có `fpc` | Lượt IP ở beacon đầu, lượt fp ở beacon sau; mỗi phần đếm đúng một lần. Session là bot gốc từ beacon đầu thì phần IP ghi ở beacon đầu, phần fp ghi ở beacon sau |
-| Tải lại trang, `fpc` khác lần trước (Safari / Brave) | Giữ `fp` đầu tiên, không đếm lại |
+| Client: session 3 page view (tải lại trang, đổi route SPA) | Script fingerprint chạy 1 lần; cả 3 beacon `load` mang cùng `fpc` (từ `sessionStorage`) |
+| Server: beacon sau mang `fpc` khác (client bị sửa) | Giữ `fp` đầu tiên, không đếm lại |
+| Tab mở > 1 giờ (`xs:once` đã hết hạn), thêm beacon `load` | `xsCnt = ['ip', 'fp']` → không đếm lại |
+| Beacon đầu từ IP relay, beacon sau từ IP thường (tắt relay) | `xsCnt` có `'ip'` từ beacon đầu: không đặt `xsIp`, không đếm phần IP |
+| Redis lỗi ở beacon `load` đầu, beacon `load` sau Redis bình thường | Beacon sau chạy lượt đếm với `xsIp` của beacon đầu; mỗi phần đếm đúng một lần |
+| `crossSite: true` với `redis` là client cluster | `onError` lúc khởi tạo, `crossSite` tắt, phần còn lại chạy bình thường |
 | Session có tín hiệu gốc trực tiếp từ 2 họ, điểm gốc 60; ở lượt fp nhận `xshop.shop-hopping` (40) | Thành bot gốc → ghi bot ngay trong beacon đó; lúc đọc, `b` chưa gồm session này |
-| Beacon đầu từ IP iCloud Private Relay | `xsIp` trống: không `xs:ip` / `xs:ipbs` / `xs:hop`, không `xshop.ip-bot` / `xshop.shop-hopping`; phần fp vẫn chạy |
+| Beacon đầu từ IP iCloud Private Relay | `xsIp` trống, `xsCnt` có `'ip'`: không `xs:ip` / `xs:ipbs` / `xs:hop`, không `xshop.ip-bot` / `xshop.shop-hopping`; phần fp vẫn chạy |
 | Server đang tắt tín hiệu theo IP (> 50% beacon có IP private) | Như IP relay: không có phần IP |
 | Session thành bot gốc nhờ `addSignals()` (tín hiệu khai trực tiếp, không `derived`) hoặc `auth.multi-key-session` | Ghi bước 3 như trên, đúng một lần |
 | Session chỉ thành `bot` nhờ id `extraSignals` có `derived: true` | **Không** ghi `b` / `fpbs` / `ipbs` |

@@ -10,6 +10,8 @@ Nguyên tắc riêng tư giữ nguyên MVP1: **không gửi toạ độ, không 
 
 ## 1. Script thu đặc trưng (beacon `leave`)
 
+**Bật bằng option client** `init({ behaviorDetail: true })`, mặc định `false`. Không có option thì không gắn listener nào của phần này và không gửi `bx`; bộ đếm C5a của MVP1 vẫn chạy như cũ. Tắt mặc định vì thống kê nhịp gõ phím có thể bị coi là sinh trắc hành vi: bên dùng bật khi pháp lý của mình đồng ý ([00 §2](00-scope.md#2-điều-kiện-bắt-đầu)). Server không cần option: có `bx` thì chấm, không có thì bỏ qua luật §2.
+
 Mọi số liệu cộng dồn online (thuật toán Welford cho trung bình / phương sai), bộ nhớ O(1), listener `passive`. Gửi trong object `bx` của beacon `leave` / `load-leave`.
 
 **Đơn vị là page view**, như các bộ đếm C5 hiện có: `bx` đặt về 0 khi bắt đầu page view mới (kể cả đổi route SPA), mỗi page view gửi một `bx`. Server **không gộp** `bx` giữa các page view:
@@ -29,7 +31,7 @@ Mọi số liệu cộng dồn online (thuật toán Welford cho trung bình / p
 
 Click không có chuột tiến tới **không** đo lại ở đây: đã có `behavior.click-teleport` ([MVP2.1 03 §1](../mvp2.1/03-ai-agents.md#1-click-dịch-chuyển-tức-thời-behaviorclick-teleport)). Thêm một tín hiệu thứ hai cho cùng sự việc sẽ thành hai họ trực tiếp và đẩy nhóm hỗ trợ tiếp cận / Remote Desktop từ `suspicious` lên `bot`, ngược với quyết định của MVP2.1.
 
-**Kiểm tra khi làm T3.3:** Puppeteer `mouse.move(x, y, { steps: 20 })` cho ra bao nhiêu `pointermove` sau khi trình duyệt gộp theo khung hình, và khoảng thời gian giữa chúng. Ít hơn 5 sự kiện mỗi đoạn thì tính cả `segN` / `segStraight` trên `getCoalescedEvents()` (sự kiện bị gộp vẫn giữ đủ điểm); vẫn ít thì hạ ngưỡng sự kiện tối thiểu trước khi bật `robotic-mouse`. Đo thêm `stepCv` của Puppeteer `steps` trên đoạn ngắn (100 px / 20 bước = 5 px mỗi bước, toạ độ bị làm tròn có thể đẩy CV lên khoảng 0,1) và của người thật. Chọn lại ngưỡng `stepCv` theo kết quả. Ghi lại cách đã chọn.
+**Kiểm tra khi làm T3.2:** Puppeteer `mouse.move(x, y, { steps: 20 })` cho ra bao nhiêu `pointermove` sau khi trình duyệt gộp theo khung hình, và khoảng thời gian giữa chúng. Ít hơn 5 sự kiện mỗi đoạn thì tính cả `segN` / `segStraight` trên `getCoalescedEvents()` (sự kiện bị gộp vẫn giữ đủ điểm); vẫn ít thì hạ ngưỡng sự kiện tối thiểu trước khi bật `robotic-mouse`. Đo thêm `stepCv` của Puppeteer `steps` trên đoạn ngắn (100 px / 20 bước = 5 px mỗi bước, toạ độ bị làm tròn có thể đẩy CV lên khoảng 0,1) và của người thật. Chọn lại ngưỡng `stepCv` theo kết quả. Ghi lại cách đã chọn.
 
 ### Bàn phím (không lưu phím)
 
@@ -60,7 +62,7 @@ Spike cả chiều người thật, chuột thật: Windows với `devicePixelRa
 
 ### Kích thước & phát hành
 
-- Ước tính ~1,5 KB gzip. Đo cùng fingerprint ([00 §6](00-scope.md#6-yêu-cầu-phi-chức-năng-bổ-sung)).
+- Ước tính ~1,5 KB gzip, đo khi làm T3.2 ([00 §6](00-scope.md#6-yêu-cầu-phi-chức-năng-bổ-sung)).
 - Phát hành ở chế độ **shadow**: thu và lưu `sessions.bx`, `features.bx`, tín hiệu có trọng số 0.
 
 ## 2. Tín hiệu
@@ -74,7 +76,7 @@ Spike cả chiều người thật, chuột thật: Windows với `devicePixelRa
 
 - Mọi trọng số đều < 70 → một mình chỉ ra `suspicious`. Hai tín hiệu hành vi **khác họ** cùng lúc mới thành `bot`.
 - Họ `mouse`: `robotic-mouse` và `synthetic-input` cùng đo một luồng `pointermove`. Puppeteer `mouse.move` có `steps` có thể dính cả hai; tính hai lần là đếm một sự việc hai lần ([MVP1 06 §Họ](../mvp1/06-scoring.md#họ-tín-hiệu)).
-- Nhánh `kHoldStd` chỉ xét khi có chuột (`mN > 0`): bàn phím ảo trên điện thoại (đặc biệt iOS Safari) có thể bắn `keydown` / `keyup` gần như cùng lúc nên thời gian giữ phím gần 0 và đều. **Kiểm chứng khi làm T3.3** trên iPhone và Android thật; nếu bàn phím ảo không bị ảnh hưởng thì bỏ điều kiện `mN > 0`.
+- Nhánh `kHoldStd` chỉ xét khi có chuột (`mN > 0`): bàn phím ảo trên điện thoại (đặc biệt iOS Safari) có thể bắn `keydown` / `keyup` gần như cùng lúc nên thời gian giữ phím gần 0 và đều. **Kiểm chứng khi làm T3.2** trên iPhone và Android thật; nếu bàn phím ảo không bị ảnh hưởng thì bỏ điều kiện `mN > 0`.
 - Ngưỡng ở trên là **điểm xuất phát**. Sau ≥ 2 tuần shadow, chọn lại ngưỡng sao cho tín hiệu qua cổng bật ([06 §1](06-scoring.md#cổng-bật-trọng-số)), rồi ghi lại ngưỡng đã chọn.
 
 ## 3. Nhóm người dùng dễ bị gắn nhầm
@@ -124,3 +126,5 @@ Spike cả chiều người thật, chuột thật: Windows với `devicePixelRa
 | Remote desktop / VNC, chuột thật | Không `behavior.synthetic-input` |
 | Thiết bị cảm ứng | Không xét tín hiệu chuột |
 | Payload `bx` | Không có toạ độ, không có ký tự |
+| `init()` không có `behaviorDetail` | Không gắn listener `pointermove` / `keydown` / `wheel` của phần này, beacon không có `bx`; bộ đếm C5a vẫn gửi |
+| Beacon không có `bx` (client cũ, hoặc không bật option) | Không xét luật §2, không lỗi |

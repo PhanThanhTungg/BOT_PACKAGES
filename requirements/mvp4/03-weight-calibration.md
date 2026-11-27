@@ -1,6 +1,6 @@
 # 04 — Hiệu chỉnh trọng số luật từ nhãn (D1)
 
-> Mô hình ML (D2) và phát hiện bất thường không nhãn đã chuyển sang [MVP4](../mvp4/01-ml-model.md). Phần này là thống kê đơn giản, không cần ML, nên giữ ở MVP3.
+> Thống kê đơn giản, không cần ML, nhưng cần ≥ 8 tuần nhãn ([§1](#1-điều-kiện-chạy)) nên chuyển từ MVP3 sang MVP4. Mô hình ML (D2) và phát hiện bất thường không nhãn ở [MVP5](../mvp5/01-ml-model.md).
 
 Khi đủ nhãn (§1), đo từng tín hiệu của luật trên dữ liệu có nhãn: tỷ lệ dính trên nhãn `human` mạnh (`internal-human`, `merchant` human) và trên nhãn `bot` không phải từ luật (`synthetic`, `merchant` bot). Tín hiệu dính nhiều trên người thật → hạ trọng số / sửa luật; tín hiệu gần như chỉ có ở bot → nâng.
 
@@ -13,10 +13,10 @@ Khi đủ nhãn (§1), đo từng tín hiệu của luật trên dữ liệu có
 ## 2. Dữ liệu đầu vào
 
 - Đọc `features.signals` + `labels`. Nhân `1 / sampleRate` để bù việc lấy mẫu session `human` ở MVP2 — **chỉ khi tính tỷ lệ** `h` / `b`. Mọi ngưỡng đếm (≥ 1.000, ≥ 300 ở §1; 5 session ở §3; trần 200 ở dưới) dùng số session **thô**: nhân trọng số không thêm thông tin, 100 session lấy mẫu 0,1 vẫn chỉ là 100 quan sát.
-- **Nhóm giữ riêng:** nhãn `synthetic` của các kịch bản bot chỉ có trong ma trận DoD ([00 §8](00-scope.md#8-kiểm-thử--definition-of-done)) không dùng để hiệu chỉnh. Ma trận DoD phải có ≥ 3 kịch bản như vậy (ví dụ cloud browser, AI agent) và báo cáo tỷ lệ phát hiện riêng trên nhóm này, để thấy bảng trọng số mới có chỉ khớp với ma trận hằng ngày hay không.
+- **Nhóm giữ riêng:** nhãn `synthetic` của các kịch bản bot chỉ có trong ma trận DoD ([MVP3 00 §8](../mvp3/00-scope.md#8-kiểm-thử--definition-of-done)) không dùng để hiệu chỉnh. Ma trận DoD phải có ≥ 3 kịch bản như vậy (ví dụ cloud browser, AI agent) và báo cáo tỷ lệ phát hiện riêng trên nhóm này, để thấy bảng trọng số mới có chỉ khớp với ma trận hằng ngày hay không.
 - **Trần nhãn `merchant`:** mỗi site đóng góp tối đa **200** session nhãn `merchant` (bot và human tính riêng, mỗi loại 200). Site có nhiều hơn thì lấy 200 session có `sha256(sessionId)` nhỏ nhất, để mỗi lần chạy ra cùng một tập. Dùng trần tuyệt đối thay cho phần trăm: với ít site pilot, trần phần trăm không xác định được (3 site × 5% không đủ 100%) và bỏ gần hết nhãn.
 - Không dùng nhãn `honeypot` làm nhãn `bot` khi đo tín hiệu `honeypot.*` (nhãn sinh ra từ chính luật đó).
-- Không đo tín hiệu dẫn xuất (`xshop.fingerprint-bot`, `xshop.ip-bot`) bằng nhãn sinh ra từ chính kết luận của hệ thống ([06 §2](06-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất)).
+- Không đo tín hiệu dẫn xuất (`xshop.fingerprint-bot`, `xshop.ip-bot`) bằng nhãn sinh ra từ chính kết luận của hệ thống ([04 §2](04-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất)).
 
 ## 3. Quy tắc đề xuất
 
@@ -52,7 +52,7 @@ Trước khi phát hành, **chấm lại offline** thay cho chạy song song tro
 
 Ghi hai bảng so sánh vào cuối `calibration-<yyyymmdd>.md`. Đạt thì phát hành bảng mới trong bản minor kế tiếp của `bot-server`. Package không cần chế độ chấm hai bảng.
 
-Việc này rẻ, giải thích được, và thường lấy được phần lớn lợi ích. Kết quả (còn bao nhiêu bot `synthetic` stealth bị luật bỏ sót) là đầu vào để quyết định có làm [MVP4](../mvp4/00-scope.md) hay không.
+Việc này rẻ, giải thích được, và thường lấy được phần lớn lợi ích. Kết quả (còn bao nhiêu bot `synthetic` stealth bị luật bỏ sót) là đầu vào để quyết định có làm [MVP5](../mvp5/00-scope.md) hay không.
 
 ## Test case
 

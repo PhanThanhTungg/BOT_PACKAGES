@@ -15,7 +15,7 @@ MVP2 coi là thành công khi:
 - `unknown` / `suspicious` ở route nhạy cảm được thử thách bằng proof-of-work tự host, không cần CAPTCHA bên thứ ba ([03](03-challenge.md)).
 - Dò mật khẩu phân tán qua nhiều IP được phát hiện nhờ kết quả login do site báo lại ([05](05-account-signals.md)).
 - `bot-server` chạy được nhiều instance mà chấm điểm vẫn đúng ([07](07-infra-scale.md)).
-- **Đã thu đủ dữ liệu có nhãn để bắt đầu MVP3** ([06](06-labels-and-data.md)) — từ `express-demo` và các site pilot.
+- **Đã thu đủ dữ liệu có nhãn để bắt đầu hiệu chỉnh trọng số (MVP4)** ([06](06-labels-and-data.md)) — từ `express-demo` và các site pilot.
 
 ## 2. Điều kiện bắt đầu
 
@@ -37,11 +37,11 @@ MVP2 coi là thành công khi:
 | Tín hiệu theo tài khoản ở login (`reportOutcome`) | M2 | server | [05-account-signals.md](05-account-signals.md) |
 | `bot.middleware()` + `bot.headers()` + cookie `_bds`: chặn ở API của site | — | server + client | [§4](#botmiddleware), [packages §7](../packages.md#7-lộ-trình-package) |
 | `bot.middleware({ html: true })`: thấy scraper không chạy JS trên site tự host (A8 / A9 rút gọn: không beacon, không giữ cookie; chỉ báo cáo) | A8, A9 | server | [§4](#middleware-trên-route-html) |
-| Thu nhãn và dữ liệu đặc trưng cho MVP3–4 | Chuẩn bị D2 (MVP4), A4 | server (`toFeatures`) + bên dùng | [06-labels-and-data.md](06-labels-and-data.md) |
+| Thu nhãn và dữ liệu đặc trưng cho MVP4–5 | Chuẩn bị D1 hiệu chỉnh trọng số (MVP4), D2 (MVP5), A4 | server (`toFeatures`) + bên dùng | [06-labels-and-data.md](06-labels-and-data.md) |
 | Redis tuỳ chọn, ghi session nguyên tử | Hạ tầng | server | [07-infra-scale.md](07-infra-scale.md) |
 | Bảng tín hiệu mới, quy tắc cộng điểm | D1 | server | [08-scoring.md](08-scoring.md) |
 
-**Ngoài phạm vi:** tích hợp nền tảng cụ thể (Shopify triển khai sau: [../shopify/](../shopify/01-roadmap.md)); chặn tải trang; fingerprint (C4), hành vi chi tiết (C5b) → MVP3; ML (D2) → MVP4; thứ tự header (A4) — không làm ([MVP3 03](../mvp3/03-header-order.md)); adapter cho framework khác Express; billing; token có ký — không làm ([02 §2](02-anti-forgery.md#2-token-có-ký-không-làm)); keymap làm rối payload — không làm ([02 §3](02-anti-forgery.md#3-mã-hoá-chuỗi-automation)); CrowdSec / dịch vụ phát hiện proxy dân cư cố định IP → để ngỏ (§11; MVP3 thử WebRTC, [../mvp3/05](../mvp3/05-webrtc-proxy.md)).
+**Ngoài phạm vi:** tích hợp nền tảng cụ thể (Shopify triển khai sau: [../shopify/](../shopify/01-roadmap.md)); chặn tải trang; hành vi chi tiết (C5b) → MVP3; fingerprint (C4) → MVP4; ML (D2) → MVP5; thứ tự header (A4) — không làm ([MVP3 03](../mvp3/03-header-order.md)); adapter cho framework khác Express; billing; token có ký — không làm ([02 §2](02-anti-forgery.md#2-token-có-ký-không-làm)); keymap làm rối payload — không làm ([02 §3](02-anti-forgery.md#3-mã-hoá-chuỗi-automation)); CrowdSec / dịch vụ phát hiện proxy dân cư cố định IP → để ngỏ (§11; MVP4 thử WebRTC, [../mvp4/02](../mvp4/02-webrtc-proxy.md)).
 
 ## 4. Kiến trúc (thay đổi so với MVP1 được đánh dấu ★)
 
@@ -132,7 +132,7 @@ Redis (mới, tuỳ chọn) chỉ giữ trạng thái tạm có TTL. Mất Redis
 
 | Giai đoạn | Nội dung | Vì sao xếp ở đây |
 |---|---|---|
-| **2.0 Nền** | Hạ tầng (07), nhật ký đặc trưng + nhãn (06) | Dữ liệu cho MVP3 cần thời gian tích luỹ → bắt đầu thu càng sớm càng tốt. Các phần sau đều cần Redis |
+| **2.0 Nền** | Hạ tầng (07), nhật ký đặc trưng + nhãn (06) | Dữ liệu cho MVP4–5 cần thời gian tích luỹ → bắt đầu thu càng sớm càng tốt. Các phần sau đều cần Redis |
 | **2.1 Phát hiện** | Uy tín IP + timezone (01), gắn session với UA / ASN (02) | Tăng độ phủ, ít phụ thuộc phần khác |
 | **2.2 Hành động** | `bot.middleware()` (§4); PoW + clearance (03); tín hiệu theo tài khoản (05); `addSignals()` + `extraSignals` ([08 §2](08-scoring.md#2-quy-tắc-mới)) | Độc lập với phần khác |
 | **2.3 Form** | Bẫy form (04) | Độc lập; có thể đôn lên nếu người dùng ưu tiên chống spam |
@@ -204,7 +204,7 @@ Giai đoạn 2.1–2.3 có thể đổi thứ tự theo ưu tiên của người
 - Mọi bộ đếm theo IP (kể cả bộ đếm bên dùng tự nạp) là nhóm môi trường; chỉ bộ đếm theo session mới là trực tiếp ([08 §2](08-scoring.md#2-quy-tắc-mới)).
 - `api.burst-session` (trực tiếp) / `api.burst-ip` (môi trường) mặc định cao (120 / 600 mỗi phút mỗi route) và cấu hình được theo route; site tự siết ở login ([§4](#botmiddleware)).
 - `middleware({ html: true })` chỉ báo cáo scraper không chạy JS qua hook, không bao giờ chặn ([§4](#middleware-trên-route-html)).
-- Thu dữ liệu cho MVP3 ngay từ giai đoạn 2.0, kể cả chữ ký thứ tự header (chỉ làm dữ liệu; A4 không làm luật).
+- Thu dữ liệu cho MVP4–5 ngay từ giai đoạn 2.0, kể cả chữ ký thứ tự header (chỉ làm dữ liệu; A4 không làm luật).
 
 ## 10. Rủi ro
 
@@ -217,7 +217,7 @@ Giai đoạn 2.1–2.3 có thể đổi thứ tự theo ưu tiên của người
 
 ## 11. Còn để ngỏ
 
-- CrowdSec CTI / dịch vụ phát hiện residential proxy (trả phí): proxy dân cư giữ cố định IP (sticky) vẫn vượt qua được A6; loại xoay IP theo request đã có `ip.asn-hopping`. Đánh giá chi phí sau khi có số liệu `ip.*` thật. MVP3 thử phát hiện qua WebRTC ([../mvp3/05](../mvp3/05-webrtc-proxy.md)).
+- CrowdSec CTI / dịch vụ phát hiện residential proxy (trả phí): proxy dân cư giữ cố định IP (sticky) vẫn vượt qua được A6; loại xoay IP theo request đã có `ip.asn-hopping`. Đánh giá chi phí sau khi có số liệu `ip.*` thật. MVP4 thử phát hiện qua WebRTC ([../mvp4/02](../mvp4/02-webrtc-proxy.md)).
 - Chỉnh độ nhạy theo site: package đã có option `thresholds`; cần số liệu FP thật để gợi ý giá trị.
 - **AI agent mua hộ người** (trình duyệt agent, agent mua hàng): hiện hoặc thành `bot` (đơn khách trả tiền thật bị bên dùng gắn cờ), hoặc `good-bot` khi xác thực được (không cờ). Cần quyết định sản phẩm: tách loại riêng hay không, có gắn cờ đơn không. Xác thực bằng chữ ký Web Bot Auth đã đưa vào phạm vi ([01 §6](01-ip-reputation.md#6-web-bot-auth-chữ-ký-http-của-bot--agent)); quyết định loại `type` riêng cho agent vẫn để ngỏ.
 - ~~(Tự host) Trang HTML tải mà không có beacon~~ — đã đưa vào phạm vi: [§4 `middleware()` trên route HTML](#middleware-trên-route-html), task T2.19.

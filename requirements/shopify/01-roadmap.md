@@ -1,6 +1,6 @@
 # Shopify — Lộ trình & phần tách khỏi MVP1–3
 
-> MVP1–3 ([../mvp1/](../mvp1/00-scope.md), [../mvp2/](../mvp2/00-scope.md), [../mvp3/](../mvp3/00-scope.md)) chỉ đặc tả hai package dùng chung cho mọi website, kiểm thử trên `express-demo`. App Shopify **triển khai sau**, là một bên dùng hai package. File này gom mục tiêu, task, dữ liệu, DoD, quyết định và rủi ro riêng của Shopify — trước đây nằm rải trong các file scope của từng MVP.
+> MVP1–5 ([../mvp1/](../mvp1/00-scope.md) … [../mvp5/](../mvp5/00-scope.md)) chỉ đặc tả hai package dùng chung cho mọi website, kiểm thử trên `express-demo`. App Shopify **triển khai sau**, là một bên dùng hai package. File này gom mục tiêu, task, dữ liệu, DoD, quyết định và rủi ro riêng của Shopify — trước đây nằm rải trong các file scope của từng MVP.
 
 ## 1. Thứ tự triển khai
 
@@ -8,7 +8,7 @@
 |---|---|---|---|
 | **S1** | MVP1 | App embed nạp `bot-client`, ingest cross-origin, link bẫy qua app proxy, dashboard, cờ rủi ro đơn hàng (E1), GDPR | [00-integration](00-integration.md), [mvp1-merchant-output](mvp1-merchant-output.md) |
 | **S2** | MVP2 | Web pixel + tín hiệu `commerce.*` (E2), job đơn hàng bền, uy tín IP cho đơn không có session, Flow trigger (E3), bẫy form trên form của theme, nhãn từ merchant, tách `ingest` / `admin` | [mvp2-commerce-signals](mvp2-commerce-signals.md), [mvp2-flow-and-api](mvp2-flow-and-api.md), §3 |
-| **S3** | Phần tương ứng của MVP3 | C4 xuyên shop (`crossSite`, `networkSharing`), chặn ở checkout (E4, cần đánh giá) | [../mvp3/01](../mvp3/01-cross-shop.md), [mvp3-checkout-function](mvp3-checkout-function.md), §4 |
+| **S3** | MVP3; riêng S3.1 cần phần C4 của MVP4 | C4 xuyên shop (`crossSite`, `networkSharing`), chặn ở checkout (E4, cần đánh giá) | [../mvp4/01](../mvp4/01-cross-shop.md), [mvp3-checkout-function](mvp3-checkout-function.md), §4 |
 
 Hai chiều tách bạch:
 
@@ -95,13 +95,13 @@ Cách app cài các nguồn nhãn của [../mvp2/06 §1–2](../mvp2/06-labels-a
 
 | # | Task | File | Phụ thuộc | Ước lượng | Xong khi |
 |---|---|---|---|---|---|
-| S3.1 | Bật `crossSite` cho app: `fpPepper`, cài đặt `networkSharing` (`shops.settings.networkSharing` → `resolveSite()`), có giải thích cho chủ shop | [../mvp3/01](../mvp3/01-cross-shop.md) | Pháp lý duyệt; ≥ 200 shop đang hoạt động | 1 | Shop tắt `networkSharing` không ghi / không nhận `xshop.*` |
+| S3.1 | Bật `crossSite` cho app: `fpPepper`, cài đặt `networkSharing` (`shops.settings.networkSharing` → `resolveSite()`), có giải thích cho chủ shop | [../mvp4/01](../mvp4/01-cross-shop.md) | Phần C4 của MVP4 đạt DoD; pháp lý duyệt; ≥ 200 shop đang hoạt động | 1 | Shop tắt `networkSharing` không ghi / không nhận `xshop.*` |
 | S3.2 | Spike đánh giá E4 | [mvp3-checkout-function §1](mvp3-checkout-function.md#1-spike-đánh-giá-go--no-go) | — | 3 | Kết luận go / no-go có số liệu |
 | S3.3 | E4: `/v1/verdict`, script ghi cart attribute, Function Rust (crate `hmac`, `sha2`), cài đặt, ước tính "sẽ chặn" | [mvp3-checkout-function §2–4](mvp3-checkout-function.md#2-thiết-kế) | S3.2 go | 8 | Test case của file đạt trên dev store |
-| S3.4 | Câu mô tả reason `xshop.*` / `behavior.*`, dashboard (`ml.*` thêm khi có MVP4, [../mvp4/01 §7](../mvp4/01-ml-model.md#7-tín-hiệu)) | [../mvp3/06 §3](../mvp3/06-scoring.md#3-câu-mô-tả-cho-chủ-website) | — | 1 | Không nêu tên shop khác trong câu mô tả hay `facts` của đơn hàng |
+| S3.4 | Câu mô tả reason `xshop.*` / `behavior.*`, dashboard (`ml.*` thêm khi có MVP5, [../mvp5/01 §7](../mvp5/01-ml-model.md#7-tín-hiệu)) | [../mvp3/06 §2](../mvp3/06-scoring.md#2-câu-mô-tả-cho-chủ-website), [../mvp4/04 §3](../mvp4/04-scoring.md#3-câu-mô-tả-cho-chủ-website) | — | 1 | Không nêu tên shop khác trong câu mô tả hay `facts` của đơn hàng |
 
 - **Dữ liệu:** `shops.settings` thêm `networkSharing` (mặc định theo quyết định pháp lý), `checkoutProtection` (`off` / `block-flagged` / `require-human`), `fnSecrets[]`.
-- **Mô hình ML (sau MVP4):** mô hình mặc định kèm package train từ `express-demo` và site pilot. Khi app có đủ `features` + `labels` thì train bản riêng từ traffic Shopify (thêm bộ đếm commerce làm đặc trưng) và truyền qua option `mlModel`.
+- **Mô hình ML (sau MVP5):** mô hình mặc định kèm package train từ `express-demo` và site pilot. Khi app có đủ `features` + `labels` thì train bản riêng từ traffic Shopify (thêm bộ đếm commerce làm đặc trưng) và truyền qua option `mlModel`.
 - **Kiểm thử:** cùng một bot đi qua ≥ 5 shop test; xác thực verdict token ở cả Node lẫn Rust, dùng chung vector test.
 
 - [ ] Tỷ lệ "Không phải bot" của chủ shop không tăng so với cuối S2 (so 4 tuần với 4 tuần).

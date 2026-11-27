@@ -77,7 +77,7 @@ Stealth plugin (`puppeteer-extra-plugin-stealth`, script init của bot) xoá d�
 
 - Chỉ một phép thử `toString` là không đủ: stealth plugin vá luôn `Function.prototype.toString` để che. Bộ phép thử phải gồm nhiều cách độc lập.
 - **Không** xét `userAgent`, `appVersion`, `platform`, `userAgentData` trong `tampered-api`: extension đổi UA ghi đè đúng các thuộc tính này. Lệch UA giữa window và Worker cũng do extension đổi UA (chỉ vá window) → `worker-ua-mismatch` thuộc **họ `ua`**, tối đa `suspicious` như các tín hiệu UA khác.
-- `tampered-render` trọng số 0: Brave, JShelter, Canvas Blocker và các extension chống fingerprint sửa đúng các hàm này. Giữ làm đầu vào ML (MVP3).
+- `tampered-render` trọng số 0: Brave, JShelter, Canvas Blocker và các extension chống fingerprint sửa đúng các hàm này. Giữ làm đầu vào ML (MVP5).
 - `tampered-api` và `worker-mismatch` cùng sinh ra từ một sự việc (script vá `navigator`) → **họ `tamper`** ([06](06-scoring.md#họ-tín-hiệu)), chỉ tính tín hiệu nặng nhất. Cả hai **trực tiếp**: trình duyệt thật và extension phổ biến không vá các thuộc tính này. Trọng số 60 (< 70) có chủ đích: một mình chỉ `suspicious`, cần thêm bằng chứng trực tiếp họ khác.
 - Brave làm nhiễu `hardwareConcurrency` / `plugins` bằng mã native: getter vẫn native, nhưng **phải kiểm chứng giá trị trong Worker có khớp window không**. Brave, Firefox `resistFingerprinting`, Safari có Advanced Fingerprinting Protection nằm trong ma trận người thật ([00 §9](00-scope.md#9-kiểm-thử--definition-of-done)); lệch thì loại thuộc tính đó khỏi danh sách so sánh, không hạ cả tín hiệu.
 - CSP của site chặn `worker-src blob:` hoặc tạo Worker lỗi → không có giá trị, không tín hiệu (fail open). Worker chạy trong `requestIdleCallback` cùng phần WebGL, timeout 500 ms, huỷ ngay sau khi trả lời.
@@ -113,7 +113,7 @@ Ca còn hở: người thật **không** tương tác trên trang có thư việ
 
 ## Không làm ở MVP1
 
-- Fingerprint canvas / audio / font (C4) — cần cho so sánh xuyên site, có ràng buộc quyền riêng tư → MVP3.
+- Fingerprint canvas / audio / font (C4) — cần cho so sánh xuyên site, có ràng buộc quyền riêng tư → MVP4.
 - Quỹ đạo chuột, nhịp phím (C5b) → MVP3.
 - Timezone so với quốc gia của IP (C3c) → MVP2 (cần DB GeoIP).
 

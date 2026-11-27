@@ -1,107 +1,166 @@
 # MVP4 — Phạm vi, kiến trúc & kế hoạch triển khai
 
-> Tài liệu mô tả cách triển khai, chưa có code. Gồm các phần cần ML, tách ra từ MVP3. Chi tiết ở [01-ml-model.md](01-ml-model.md). Nền tảng: [../overview.md](../overview.md), [../packages.md](../packages.md), [../mvp2/](../mvp2/00-scope.md), [../mvp3/](../mvp3/00-scope.md). Quyết định của MVP1–3 giữ nguyên trừ khi ghi rõ là đổi.
+> Tài liệu mô tả cách triển khai, chưa có code. Gồm các phần tách từ MVP3 vì phụ thuộc điều kiện ngoài tầm của dev: **pháp lý duyệt**, **quy mô** (≥ 200 site trên cùng `bot-server`) và **tích luỹ nhãn** (≥ 8 tuần). Ba phần độc lập với nhau; phần nào đủ điều kiện thì làm trước. Các file 01–04 đi vào chi tiết. ML ở [MVP5](../mvp5/00-scope.md). Tích hợp Shopify triển khai sau ([../shopify/](../shopify/01-roadmap.md)), không thuộc DoD của MVP này. Nền tảng: [../overview.md](../overview.md), [../packages.md](../packages.md), [../mvp3/](../mvp3/00-scope.md). Quyết định của MVP1–3 giữ nguyên trừ khi ghi rõ là đổi.
 
 ## 1. Mục tiêu
 
-MVP3 bắt bot stealth bằng luật (hành vi chi tiết, xuyên site, WebRTC) và đã hiệu chỉnh trọng số luật từ nhãn. MVP4 nhắm vào phần **luật vẫn bỏ sót**: bot stealth không có tín hiệu nào vượt ngưỡng. Cách làm là **mô hình học từ dữ liệu có nhãn** (GBDT) và **phát hiện bất thường không cần nhãn** (chỉ báo cáo nội bộ, để tìm luật mới).
+MVP3 bắt bot stealth bằng hành vi chi tiết trên từng site. MVP4 thêm ba thứ mà một site đơn lẻ, hoặc một bảng trọng số đặt tay, không có:
+
+- **Dữ liệu xuyên site (C4):** với bên vận hành nhiều site, thiết bị / IP đã bị bắt là bot ở site A là bằng chứng ở site B. Bot đi càn nhiều site thì càng chạy càng lộ.
+- **Lộ IP thật qua WebRTC (A11):** bắt bot qua proxy dân cư giữ cố định IP, thứ mà uy tín IP của MVP2 không thấy.
+- **Hiệu chỉnh trọng số luật từ nhãn (D1):** đo từng tín hiệu trên dữ liệu có nhãn, rồi nâng / hạ trọng số.
 
 MVP4 coi là thành công khi:
 
-- ≥ 30% session `synthetic` stealth mà luật bỏ sót đạt `ml.high`, trên `express-demo` ([01 §5](01-ml-model.md#5-bật-dần--tiêu-chí-go-live)).
-- Tỷ lệ "Không phải bot" do chủ site đánh dấu trên các site pilot **không tăng** so với cuối MVP3.
-- `ml.*` chạy shadow trước rồi mới bật, có số liệu chứng minh.
+- Trên ma trận bot xuyên site và bot qua proxy dân cư (§8), tỷ lệ `bot` + `suspicious` tăng rõ rệt so với cuối MVP3. Đo nền lúc bắt đầu T4.6, đặt mục tiêu bằng số và ghi vào §8 trước khi bật trọng số của phần tương ứng.
+- Tỷ lệ "Không phải bot" do chủ site đánh dấu trên các site pilot **không tăng** so với cuối MVP3, hoặc thước đo thay thế của [MVP3 00 §1](../mvp3/00-scope.md#1-mục-tiêu).
+- Mọi phần mới chạy shadow trước rồi mới bật, có số liệu chứng minh.
+- Phần mới mặc định tắt: `crossSite`, `fingerprint`, `webrtc`.
 
 ## 2. Điều kiện bắt đầu
 
 | Phần | Điều kiện |
 |---|---|
-| Tất cả | MVP3 đạt DoD, gồm hiệu chỉnh trọng số luật ([MVP3 04](../mvp3/04-weight-calibration.md)) |
-| Isolation Forest ([01 §0b](01-ml-model.md#0b-phát-hiện-bất-thường-không-cần-nhãn)) | ≥ 4 tuần `features` có `bx` ([MVP3 02](../mvp3/02-behavior-detail.md)) |
-| D2 ([01](01-ml-model.md)) | Sau hiệu chỉnh trọng số vẫn còn nhiều bot `synthetic` stealth bị luật bỏ sót; ≥ 2.000 session nhãn `bot` từ nguồn **không phải luật** (`synthetic`, `merchant`); ≥ 2.000 nhãn `human` mạnh (`internal-human`, `merchant`); ≥ 50.000 nhãn `human` yếu |
-
-Không đạt điều kiện D2 → chỉ làm Isolation Forest, D2 chờ.
+| Tất cả | MVP3 đã phát hành bản minor có trọng số thật (bảng điểm MVP4 dựa trên bảng của MVP3) |
+| Code + test C4, A11 trên `express-demo` | Không cần pháp lý hay số site. Chạy trên nhiều `siteId` của `express-demo` |
+| C4 trên traffic thật ([01](01-cross-shop.md)) | Pháp lý duyệt việc xử lý dữ liệu xuyên site (DPA, privacy policy, consent); bên vận hành có ≥ 200 site đang hoạt động trên cùng `bot-server`; Redis không chạy cluster mode ([01 §2](01-cross-shop.md#2-bộ-đếm-xuyên-site)). **Mọi** lần chạy `crossSite: true` trên traffic thật, kể cả shadow (trọng số 0), đều cần đủ các điều kiện này |
+| A11 trên traffic thật ([02](02-webrtc-proxy.md)) | Pháp lý duyệt việc thu IP thật qua WebRTC (cần cả cho shadow); bên dùng có STUN server riêng |
+| Hiệu chỉnh trọng số ([03](03-weight-calibration.md)) | ≥ 8 tuần `features` + `labels` (của `express-demo` và site pilot); ≥ 1.000 nhãn `human` mạnh và ≥ 300 nhãn `bot` không từ luật ([03 §1](03-weight-calibration.md#1-điều-kiện-chạy)) |
 
 ## 3. Phạm vi
 
 | Trong MVP4 | Kỹ thuật | Package | File |
 |---|---|---|---|
-| Phát hiện bất thường không cần nhãn (chỉ báo cáo nội bộ) | D2 | nội bộ | [01 §0b](01-ml-model.md#0b-phát-hiện-bất-thường-không-cần-nhãn) |
-| Mô hình ML | D2 | server (chạy + mô hình mặc định); train nội bộ | [01](01-ml-model.md) |
-| Tín hiệu `ml.high`, `ml.very-high` | D2 | server | [01 §7](01-ml-model.md#7-tín-hiệu) |
+| Fingerprint và uy tín xuyên site (chỉ bên vận hành nhiều site) | C4 | client + server, option `crossSite` | [01-cross-shop.md](01-cross-shop.md) |
+| Lộ IP thật qua WebRTC (tuỳ chọn, tắt mặc định) | A11 | client + server | [02-webrtc-proxy.md](02-webrtc-proxy.md) |
+| Hiệu chỉnh trọng số luật từ nhãn | D1 | nội bộ → bảng trọng số mặc định của `bot-server` | [03-weight-calibration.md](03-weight-calibration.md) |
+| Tín hiệu mới, tín hiệu "dẫn xuất" | D1 | server | [04-scoring.md](04-scoring.md) |
 
-**Ngoài phạm vi:** mô hình deep learning / chạy trên GPU; phát hành pipeline train cho bên dùng; bên dùng ngoài đóng góp nhãn để train mô hình chung.
+**Ngoài phạm vi:** mô hình ML (D2) và phát hiện bất thường không nhãn → [MVP5](../mvp5/00-scope.md); bán dữ liệu uy tín cho bên ngoài; tích hợp nền tảng cụ thể ([../shopify/](../shopify/01-roadmap.md)).
 
 ## 4. Kiến trúc (thay đổi so với MVP3 được đánh dấu ★)
 
 ```
-bot-server
- ├─ RAM: mô hình GBDT★ (mặc định kèm package)
- └─ chấm điểm (+ ml.*★) ──► store của bên dùng
+bot-client
+ ├─ load: + fpc (hash từng thành phần, khi fingerprint)★ ──► <endpoint> ┐
+ └─ leave: + IP srflx (khi webrtc)★ ─────────────────────► <endpoint> │ bot-server
+                                                                       │  ├─ Redis★ (một node): bộ đếm xuyên site (fp, IP)
+                                                                       ┘  └─ chấm điểm (+ xshop.*, ip.proxy-leak) ──► store của bên dùng
 
-Nội bộ★: export dataset (JS, dùng toVector của bot-server) → train LightGBM (Python) → model JSON
-         → kèm vào bản phát hành bot-server kế tiếp
-Nội bộ★: Isolation Forest (Python) → báo cáo cụm session bất thường hằng tuần
+Nội bộ★: script hiệu chỉnh trọng số (features.signals + labels) → bảng trọng số mặc định mới
 ```
 
 ## 5. Dữ liệu (thêm / đổi)
 
 | Nơi lưu | Thay đổi | Giữ trong |
 |---|---|---|
-| `Session` (package) / `sessions` (bên dùng) | + `ml: { p, modelVersion }` | 30 ngày |
-| `packages/bot-server/models/<version>.json` ★ | Mô hình mặc định + model card, lưu trong repo | Theo git |
+| `Session` (package) / `sessions` (bên dùng) | + `fp` (hash của `fpc` đầu tiên trong session), `xsIp` (bucket IP của beacon đầu, trống khi IP relay), `xsCnt` (mảng các lượt đếm `ip` / `fp` đã chạy), `xsBot` (mảng các phần `ip` / `fp` đã ghi `b` xuyên site) — cả bốn ở [01 §2](01-cross-shop.md#2-bộ-đếm-xuyên-site); `baseScore` ([04 §2](04-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất)); `rtcAsn` (khi bật WebRTC) | 30 ngày |
+| `features` (bên dùng) | + `fpRare` (cờ fp hiếm, [01 §2](01-cross-shop.md#2-bộ-đếm-xuyên-site); không lưu hash); tăng `featureVersion` | 13 tháng |
+| Redis `xs:*` ★ | Bộ đếm xuyên site và khoá `xs:once` chống ghi hai lần (chỉ khi `crossSite`) | 1–48 giờ (TTL) |
 
 ## 6. Yêu cầu phi chức năng (bổ sung)
 
 | Yêu cầu | Chi tiết |
 |---|---|
-| `bot-server` | Vẫn p95 < 20 ms: GBDT ~200 cây chạy cỡ micro-giây |
-| Phụ thuộc mới | `bot-server`: không thêm (GBDT tự viết ~100 dòng). Nội bộ: Python + `lightgbm`, `pandas`, `scikit-learn` |
-| Kích thước package | Mô hình mặc định làm `bot-server` nặng thêm; giữ tổng ≤ vài MB, chỉ kèm 2 bản mô hình gần nhất |
+| `bot-client` | Fingerprint ~1,5 KB gzip, **đo trước**; cả bản vẫn ≤ 10 KB gzip ([MVP3 00 §6](../mvp3/00-scope.md#6-yêu-cầu-phi-chức-năng-bổ-sung)). Fingerprint chỉ chạy khi `init({ fingerprint: true })`, một lần mỗi session, ≤ 50 ms CPU trên máy tầm trung. WebRTC chỉ chạy khi có option `webrtc` |
+| `bot-server` | Vẫn p95 < 20 ms; mỗi lượt đếm xuyên site một round-trip Redis (Lua script), bước ghi bot thêm một round-trip, chỉ khi session là bot gốc ([01 §2](01-cross-shop.md#thứ-tự-xử-lý)) |
+| Redis | `crossSite` cần Redis không chạy cluster mode ([01 §2](01-cross-shop.md#2-bộ-đếm-xuyên-site)) |
+| Phụ thuộc mới | `bot-server`: không thêm (Redis đã có) |
+| Quyền riêng tư | Fingerprint chỉ là hash có pepper (bên vận hành truyền `fpPepper`), không lưu thành phần thô; dữ liệu xuyên site chỉ là bộ đếm có TTL; từng site tắt được `networkSharing`; không lưu IP `srflx`, chỉ lưu `rtcAsn` |
 
-## 7. Quyết định đã chốt trong tài liệu này
+## 7. Kế hoạch triển khai
 
-- ML là **một tín hiệu** trong bảng điểm, không thay thế luật.
-- Mô hình train offline bằng Python, chạy bằng JS thuần trong `bot-server`; trích đặc trưng dùng **cùng một hàm JS** cho cả train lẫn chạy. Pipeline train không phát hành; package chỉ kèm mô hình đã train.
-- `ml.*` là tín hiệu dẫn xuất ([MVP3 06 §2](../mvp3/06-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất)).
-- Isolation Forest không chạy trong `bot-server`, không thành tín hiệu.
+### Giai đoạn
 
-## 8. Kế hoạch triển khai
+| Giai đoạn | Nội dung | Vì sao |
+|---|---|---|
+| **4.0 Pháp lý & nhãn** | Gửi pháp lý duyệt C4 và A11 **ngay khi bắt đầu MVP3**; theo dõi số nhãn theo nguồn hằng tuần ([MVP2 06](../mvp2/06-labels-and-data.md)) | Đây là đường dài nhất trong lịch, không phụ thuộc code |
+| **4.1 Code** | C4, A11 trên `express-demo`, nhiều `siteId` | Không cần chờ điều kiện ngoài |
+| **4.2 Chạy thật** | Shadow C4 / A11 trên traffic thật, cổng bật | Chờ pháp lý + đủ site |
+| **4.3 Nhãn → trọng số** | Hiệu chỉnh trọng số; đo phần luật vẫn bỏ sót làm đầu vào cho [MVP5](../mvp5/00-scope.md) | Chờ đủ nhãn. Rẻ và giải thích được |
+
+### Task
 
 Ước lượng tính bằng ngày công của 1 dev, **ước lượng thô**.
 
 | # | Task | File | Phụ thuộc | Ước lượng | Xong khi |
 |---|---|---|---|---|---|
-| T4.1 | `toVector` trong `bot-server` + `scripts/export-dataset.js` (nội bộ) | [01 §1–2](01-ml-model.md#1-dữ-liệu) | MVP3 xong | 3 | CSV tái lập được từ `features` + `labels` |
-| T4.2 | Isolation Forest nội bộ + báo cáo ứng viên hằng tuần | [01 §0b](01-ml-model.md#0b-phát-hiện-bất-thường-không-cần-nhãn) | T4.1, ≥ 4 tuần `features` | 2 | Báo cáo có danh sách cụm session bất thường mà luật cho `human` |
-| T4.3 | Pipeline train (Python), model card, chọn ngưỡng | [01 §3](01-ml-model.md#3-mô-hình--train) | T4.1, đủ nhãn D2 | 4 | Model đạt tiêu chí offline |
-| T4.4 | `gbdt.js` trong `bot-server` + option `mlModel` / `mlModelVersion` + test khớp với Python + chạy shadow | [01 §4](01-ml-model.md#4-chạy-trong-bot-server) | T4.3 | 3 | Sai lệch < 1e-6 trên 1.000 dòng fixture; `sessions.ml` có giá trị |
-| T4.5 | Đánh giá shadow 4 tuần → bật `ml.*` | [01 §5](01-ml-model.md#5-bật-dần--tiêu-chí-go-live) | T4.4 | 2 | Đạt tiêu chí go-live |
-| | **Tổng** (chưa tính thời gian chờ dữ liệu) | | | **~14** | |
+| T4.1 | Thu fingerprint trong `bot-client` (option `fingerprint`, tôn trọng `fpConsent`, tính một lần và cache `fpc` trong `sessionStorage`) + hash có pepper ở `bot-server` (chỉ khi `crossSite`) | [01 §1](01-cross-shop.md#1-fingerprint), [01 §4](01-cross-shop.md#4-pháp-lý--quyền-riêng-tư) | MVP3 phát hành | 3 | `sessions.fp` có giá trị trên `express-demo`; đo được CPU và kích thước |
+| T4.2 | Option `crossSite`: bộ đếm xuyên site trên Redis theo đúng thứ tự xử lý ([01 §2](01-cross-shop.md#thứ-tự-xử-lý)), gồm hai lượt đếm IP / fp đánh dấu bằng `xsCnt`, đếm "site khác", bước ghi bot ở mọi lần chấm lại (beacon, `addSignals()`, middleware) + `xsIp` (miễn IP relay) / `xsBot` + Lua script với khoá `xs:once` chống ghi hai lần khi beacon chạy song song + kiểm Redis cluster lúc khởi tạo + fp hiếm + 3 tín hiệu `xshop.*` (họ `xshop`) + `extraSignals.derived` ([04 §2](04-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất)) + `networkSharing` qua `resolveSite()` | [01 §2–4](01-cross-shop.md#2-bộ-đếm-xuyên-site), [04](04-scoring.md) | T4.1 | 6 | Test case 01 đạt trên nhiều `siteId` của `express-demo` |
+| T4.3 | WebRTC `srflx` + `ip.proxy-leak` (tắt mặc định) | [02](02-webrtc-proxy.md) | STUN test + proxy dân cư (nguồn lực) | 3 | Test case 02 đạt |
+| T4.4 | Script hiệu chỉnh trọng số → đề xuất bảng trọng số mặc định mới | [03](03-weight-calibration.md) | Đủ nhãn ([03 §1](03-weight-calibration.md#1-điều-kiện-chạy)) | 2 | Test case 03 đạt; bảng trọng số mới qua chấm lại offline trên 2 tuần dữ liệu ([03 §5](03-weight-calibration.md#5-phát-hành)), tỷ lệ gắn nhầm không tăng |
+| T4.5 | Phát hành: `bot-server` lên npm **trước** `bot-client` (quy tắc `okVersion` của [MVP2.1 00 §3](../mvp2.1/00-scope.md#3-tín-hiệu-mới)); tín hiệu mới để 0 trong `TABLE` ở các bản patch, bản minor đặt trọng số thật cho tín hiệu đã qua cổng bật; tăng `featureVersion`; `express-demo` lưu `fp`, `xsIp`, `xsCnt`, `xsBot`, `baseScore`, `rtcAsn`, `fpRare`; README (option mới, họ `xshop`, câu mô tả, yêu cầu Redis không cluster) và CHANGELOG | §5, [04](04-scoring.md) | Theo từng phần | 2 | Bản `bot-server` cũ nhận beacon mới không lỗi (trường lạ bị bỏ); `express-demo` ghi đủ trường mới |
+| T4.6 | Đo nền và ma trận của §8 (bot xuyên site, proxy dân cư, người thật xuyên site) | §8 | T4.1–T4.3 | 3 | Có bảng số liệu nền, mục tiêu, kết quả |
+| | **Tổng** (chưa tính thời gian chờ pháp lý / site / nhãn) | | | **~19** | |
 
-## 9. Kiểm thử & Definition of Done
+Thứ tự gợi ý: T4.1 rồi T4.2; T4.3 song song. T4.4 khi đủ nhãn, có thể làm trước C4 / A11.
 
-- **Unit test:** GBDT khớp Python; `toVector` thiếu trường; mô hình lệch `FEATURE_VERSION`; test case [01](01-ml-model.md#test-case).
-- **Ma trận:** dùng lại ma trận người thật và ma trận bot của [MVP3 §8](../mvp3/00-scope.md#8-kiểm-thử--definition-of-done); so với số liệu cuối MVP3.
+**Lịch thực tế** dài hơn tổng ngày công:
 
-**Definition of Done**
+- **C4 live:** sau khi pháp lý duyệt và có ≥ 200 site, cộng ≥ 2 tuần shadow trên traffic thật để chọn `RARE_FP_N` và qua cổng bật.
+- **A11 live:** sau khi pháp lý duyệt, cộng ≥ 2 tuần shadow.
+- **T4.4:** ≥ 8 tuần `features` + `labels` kể từ lúc có đủ nguồn nhãn ([03 §1](03-weight-calibration.md#1-điều-kiện-chạy)).
 
-- [ ] Đạt tiêu chí go-live [01 §5](01-ml-model.md#5-bật-dần--tiêu-chí-go-live) trên `express-demo`.
-- [ ] `express-demo` cài bản `bot-server` mới, không cấu hình gì thêm: chạy được với mô hình mặc định, không lỗi.
-- [ ] Có số liệu shadow 4 tuần được lưu lại trước khi bật `ml.*`.
+### Nguồn lực cần chốt
+
+Cột "Người phụ trách" phải có tên trước khi giao task ở cột "Cần trước".
+
+| Mục | Cần trước | Người phụ trách | Thiếu thì |
+|---|---|---|---|
+| Người phụ trách pháp lý cho C4 và A11 | Giai đoạn 4.0 (gửi khi bắt đầu MVP3) | **chưa chốt** | C4 và A11 chỉ chạy trên `express-demo` |
+| ≥ 200 site đang hoạt động trên cùng `bot-server` | C4 live | **chưa chốt** | C4 chỉ chạy trên `express-demo` |
+| Redis một node / primary-replica cho môi trường bật `crossSite` | C4 live | **chưa chốt** | Không bật `crossSite` |
+| STUN server test (coturn) và một proxy HTTP dân cư | T4.3 | **chưa chốt** | Không chạy được test case 02 |
+| Nguồn nhãn: QA chạy `internal-human`, ma trận `synthetic` hằng ngày, phản hồi của chủ site pilot ([MVP2 06](../mvp2/06-labels-and-data.md)) | T4.4 | **chưa chốt** | T4.4 ghi "chưa đủ nhãn" kèm số còn thiếu |
+| Thiết bị ma trận xuyên site: ≥ 2 máy cùng image + GPU, iPhone cùng đời | T4.6 | **chưa chốt** | Bỏ ca đó, ghi lý do; không được bật `xshop.fingerprint-bot` |
+
+## 8. Kiểm thử & Definition of Done
+
+- **Unit test:** hash fingerprint; bộ đếm xuyên site (gồm thứ tự đọc / ghi, `xsCnt`, `xs:once`); script hiệu chỉnh trọng số; option tắt mặc định (`crossSite`, `fingerprint`, `webrtc`) không sinh tín hiệu.
+- **Ma trận người thật (bổ sung):** iPhone cùng đời ở nhiều site; ≥ 2 máy cùng cấu hình (cùng image, cùng GPU) sau cùng một IP văn phòng ở nhiều site; VPN công ty chia luồng; Safari bật Private Relay; Brave. Không được thành `bot`.
+- **Ma trận bot (bổ sung):** cùng một bot đi qua ≥ 5 site test (`crossSite`, nhiều `siteId` trên một `bot-server`); `patchright` trên proxy dân cư sticky. So với số liệu nền T4.6.
+
+**Definition of Done.** Mỗi phần đóng riêng. MVP4 đóng khi cả ba phần đã đóng, hoặc phần nào bị bỏ (pháp lý từ chối, không đủ site) thì ghi lý do.
+
+C4:
+
+- [ ] Test case 01 đạt trên nhiều `siteId` của `express-demo`.
+- [ ] Pháp lý đã duyệt C4; ≥ 200 site; từng site tắt được `networkSharing`; `xshop.*` qua cổng bật ([MVP3 06 §1](../mvp3/06-scoring.md#cổng-bật-trọng-số)).
+
+A11:
+
+- [ ] Test case 02 đạt; pháp lý đã duyệt; `ip.proxy-leak` qua cổng bật.
+
+Hiệu chỉnh trọng số:
+
+- [ ] Bảng trọng số mới đã phát hành ([03 §5](03-weight-calibration.md#5-phát-hành)), hoặc ghi "chưa đủ nhãn" kèm số còn thiếu.
+
+Chung:
+
+- [ ] `express-demo` cài bản `bot-server` mới, không cấu hình gì thêm: `crossSite`, `fingerprint`, `webrtc` tắt, không lỗi.
 - [ ] Tỷ lệ "Không phải bot" của chủ site (site pilot) không tăng so với cuối MVP3 (so 4 tuần với 4 tuần).
+- [ ] Ma trận người thật (§8) không có ca nào lên `bot`.
+
+## 9. Quyết định đã chốt trong tài liệu này
+
+- Tín hiệu **dẫn xuất** (`xshop.fingerprint-bot`, `xshop.ip-bot`; `ml.*` ở MVP5) không được dùng để tạo dữ liệu đầu vào cho chính chúng: không góp vào bộ đếm xuyên site, không dùng làm nhãn ([04 §2](04-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất)). Mục đích: tránh vòng phản hồi tự khuếch đại.
+- `crossSite` tắt mặc định: phụ thuộc quy mô của bên dùng.
+- Fingerprint tính một lần mỗi session, cache trong `sessionStorage` ([01 §1](01-cross-shop.md#1-fingerprint)).
+- `crossSite` chỉ chạy trên Redis không cluster mode, không tách Lua script thành nhiều lệnh rời (mất tính nguyên tử, ghi hai lần khi beacon chạy song song).
+- Hiệu chỉnh trọng số luật từ nhãn ở MVP4; ML (cần nhiều nhãn hơn) để MVP5.
 
 ## 10. Rủi ro
 
 | Rủi ro | Giảm thiểu |
 |---|---|
-| Không bao giờ đủ nhãn D2 | Isolation Forest vẫn cho giá trị (tìm luật mới); D2 chờ, không chặn phần khác |
-| Kẻ xấu đầu độc nhãn | Nhãn `merchant` mỗi site có trần 5% ([01 §1](01-ml-model.md#1-dữ-liệu)) |
-| Mô hình học môi trường chạy của nhãn (ASN máy test, IP văn phòng) thay vì học bot | Không đưa đặc trưng mạng vào mô hình; ma trận bot chạy qua nhiều mạng; model card kiểm tra rò nhãn ([01 §1](01-ml-model.md#1-dữ-liệu)) |
-| Mô hình trôi theo thời gian | Theo dõi phân bố `p` hằng tuần, train lại hằng tháng, rollback bằng `mlModelVersion` |
-| Mô hình train từ traffic site pilot không hợp site khác (ngành, nhóm người dùng khác) | Bên dùng chạy shadow trên site của mình trước khi bật; `ml.*` chỉ là một tín hiệu; bên dùng tắt bằng `weights` |
+| Pháp lý không cho xử lý fingerprint xuyên site | C4 là phần độc lập, bỏ được mà không ảnh hưởng phần khác |
+| Fingerprint trùng giữa hàng triệu iPhone cùng đời | Không dùng fingerprint một mình; luật cần tỷ lệ bot cao trên chính fingerprint đó ([01 §3](01-cross-shop.md#3-tín-hiệu)) |
+| Kẻ xấu đầu độc dữ liệu xuyên site / nhãn | Chỉ tín hiệu gốc mạnh mới góp dữ liệu; nhãn `merchant` mỗi site có trần ([03 §2](03-weight-calibration.md#2-dữ-liệu-đầu-vào)) |
+| Bot pha loãng tỷ lệ `b / n` bằng nhiều phiên stealth cùng fp, hoặc chạy > `RARE_FP_N` phiên / ngày để fp thành "phổ biến" | Ngưỡng thấp hơn cho fp hiếm; đo phân bố `n` của fp có `b > 0` trong shadow; còn lại là giới hạn đã biết ([01 §3](01-cross-shop.md#3-tín-hiệu)) |
+| Bot đổi fingerprint mỗi session (anti-detect browser) | Giới hạn đã biết: C4 chỉ còn `xshop.ip-bot` ([01 §3](01-cross-shop.md#3-tín-hiệu)) |
+| Người thật trùng fp hiếm với bot (đội máy cùng cấu hình) | Đo trong shadow; `xshop.fingerprint-bot` một mình chỉ ra `suspicious` ([01 §3](01-cross-shop.md#3-tín-hiệu)) |
+| Không bao giờ đủ nhãn để chạy T4.4 | Bảng trọng số đặt tay của MVP1–3 vẫn dùng được; MVP5 không bắt đầu khi chưa có kết quả T4.4 |
 
 ## 11. Còn để ngỏ
 
-- Chạy ML ở mức page view (bắt sớm hơn) thay vì chỉ mức session.
-- Bên dùng ngoài đóng góp dữ liệu nhãn để train mô hình chung.
+- Tận dụng dữ liệu xuyên site thành sản phẩm (danh sách IP bot cho chủ site xem): chờ pháp lý.
