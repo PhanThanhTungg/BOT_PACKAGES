@@ -140,6 +140,16 @@ test('Alt+Tab quay lại rồi bấm 3 lần không có move, cách last > 24 px
   assert.deepEqual(pick(p.c()), { ck: 4, tp: 2, tr: 0 })
 })
 
+test('blur / pageshow / dragend do script dispatch (untrusted) → không bật back, bấm dịch chuyển vẫn tính', () => {
+  for (const [type, props] of [['blur', {}], ['pageshow', { persisted: true }], ['dragend', {}]]) {
+    const p = page()
+    p.human(100, 100)
+    p.fire(type, { isTrusted: false, ...props })
+    p.down(600, 400)
+    assert.equal(p.c().tp, 1, type)
+  }
+})
+
 test('CDP mousePressed không có move (cửa sổ không focus, không blur), 5 nút → tp tăng mỗi lần', () => {
   const p = page()
   for (const [x, y] of BTN) p.down(x, y)
@@ -222,6 +232,15 @@ test('trọng số: 0 khi phát hành (trước T21.9); weights 50 → một mì
   const real = { weights: { 'behavior.click-teleport': 50 } }
   assert.equal(score({ signals: { 'behavior.click-teleport': 1 } }, real).type, 'suspicious')
   assert.equal(score({ signals: { 'behavior.click-teleport': 1, 'client.platform-mismatch': 1 } }, { weights: { ...real.weights, 'client.platform-mismatch': 50 } }).type, 'bot')
+})
+
+test('00 §3 ví dụ (trọng số thật): Browser Use trên AWS → suspicious; patchright + form.untrusted-fill → bot; UA extension + Remote Desktop → bot', () => {
+  const real = { weights: { 'behavior.click-teleport': 50, 'client.touch-mismatch': 50 } }
+  const t = (...ids) => score({ signals: Object.fromEntries(ids.map((id) => [id, 1])) }, real)
+  // 50 + 40 + 40 = 130 nhưng chỉ một họ trực tiếp
+  assert.equal(t('behavior.click-teleport', 'ip.datacenter', 'client.headless-renderer').type, 'suspicious')
+  assert.equal(t('behavior.click-teleport', 'form.untrusted-fill').type, 'bot')
+  assert.equal(t('client.platform-mismatch', 'client.touch-mismatch', 'behavior.click-teleport').type, 'bot')
 })
 
 const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36'

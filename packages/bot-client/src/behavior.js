@@ -50,9 +50,10 @@ export function behavior() {
   // Ra ngoài cửa sổ / vào iframe, PDF nhúng: trang cha không nhận mousemove
   addEventListener('mouseout', (e) => { const r = e.relatedTarget; if (e.isTrusted && (!r || /^(IFRAME|EMBED|OBJECT)$/.test(r.tagName))) away() }, { capture: true, passive: true })
   // Không capture: chỉ blur của chính window (popup <select> / date picker / autofill, Alt+Tab), không phải blur của ô nhập
-  addEventListener('blur', (e) => { if (e.target === self) away() })
-  addEventListener('pageshow', (e) => { if (e.persisted) away() })
-  addEventListener('dragend', away) // kéo-thả HTML5: trình duyệt không bắn mousemove trong lúc kéo
+  // Mọi lối bật back chỉ nhận sự kiện trusted: script dispatch blur giả trước mỗi click thì được miễn mãi
+  addEventListener('blur', (e) => { if (e.isTrusted && e.target === self) away() })
+  addEventListener('pageshow', (e) => { if (e.isTrusted && e.persisted) away() })
+  addEventListener('dragend', (e) => { if (e.isTrusted) away() }) // kéo-thả HTML5: trình duyệt không bắn mousemove trong lúc kéo
   addEventListener('pagehide', save) // Back của chuột / Alt+←: trang sau so với chỗ con trỏ thật, không phải chỗ bấm cuối
   doc.addEventListener('visibilitychange', () => {
     if (doc.visibilityState == 'visible') { since ??= performance.now(); away() }

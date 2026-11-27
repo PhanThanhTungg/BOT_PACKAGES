@@ -168,6 +168,23 @@ const SCRIPTED = {
   }],
 }
 
+// mvp2.1/00 §6 — ca hồi quy (chỉ ghi lại, không kỳ vọng id mới): patchright điền form login bằng fill(). Kỳ vọng ≥ suspicious
+// khi cron chạy trên cloud (ip.datacenter + client.headless-renderer); trên mạng dân cư chỉ ghi kết quả.
+async function patchrightFill() {
+  const { page, close } = await patch()()
+  try {
+    const sid = await open(page, '/login.html')
+    await page.fill('[name=email]', 'bot@example.com')
+    await page.fill('[name=password]', 'demo')
+    await page.click('button')
+    await sleep(1500)
+    await label(sid, 'patchright-fill')
+    await sleep(1500)
+    const v = await fetch(`${BASE}/api/verdict?sid=${sid}`).then((r) => r.json()).catch(() => null)
+    console.log('GHI   patchright-fill →', v?.type ?? 'không có session', v?.reasons?.map((r) => r.id).join(' ') ?? '')
+  } finally { await close() }
+}
+
 /** In ĐẠT / TRƯỢT: type ≥ suspicious và có `id` trong reasons (00 §6). */
 async function expectId(tool, sid, id) {
   await sleep(1500) // beacon leave / form qua hàng đợi của server
@@ -196,4 +213,5 @@ if (CHROME) {
     if (sid && tool === 'patchright') await expectId('patchright-login-click', sid, 'behavior.click-teleport')
   }
   for (const [tool, c] of Object.entries(SCRIPTED)) await scripted(tool, c).catch((e) => console.error(tool, e.message))
+  await patchrightFill().catch((e) => console.error('patchright-fill', e.message))
 } else console.log('không tìm thấy Chrome — bỏ các ca trình duyệt')

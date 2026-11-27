@@ -48,6 +48,8 @@ test('hwChanged: chỉ hc / dm / mtp, bỏ khi thiếu; Brave không so hc, vẫ
   assert.equal(hwChanged({ hc: 4, dm: 8, brave: true }, { hc: 4, dm: 4, brave: true }), true) // 02 §2: chỉ bỏ hc
   assert.equal(hwChanged({ mtp: 0, brave: true }, { mtp: 5, brave: true }), true)
   assert.equal(hwChanged({ hc: 4 }, { hc: 8 }), true) // Brave qua HTTP: không có client.brave
+  // 02 §2: Brave xét theo beacon đầu (session.client). Bot thêm brand "Brave" vào sec-ch-ua ở beacon sau không né được so hc
+  assert.equal(hwChanged({ hc: 4 }, { hc: 8, brave: true }), true)
 })
 
 test('state-changed + tampered-api: họ tamper chỉ tính 60; + touch-mismatch → bot', () => {

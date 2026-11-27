@@ -69,7 +69,8 @@ export function loadSignals(s, headers = {}) {
  * và nhóm ua.browser = brave lúc log-only cho biết Brave có đổi dm không; có thì bỏ luôn dm.
  */
 export function hwChanged(first, cur) {
-  const keys = first?.brave || cur?.brave ? ['dm', 'mtp'] : ['hc', 'dm', 'mtp']
+  // Chỉ beacon đầu: sec-ch-ua do script tự gửi được, thêm "Brave" ở beacon sau không được tắt so hc
+  const keys = first?.brave ? ['dm', 'mtp'] : ['hc', 'dm', 'mtp']
   return keys.some((k) => first?.[k] != null && cur?.[k] != null && first[k] !== cur[k])
 }
 

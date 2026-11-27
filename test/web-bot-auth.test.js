@@ -163,6 +163,23 @@ test('mvp2.1/03 §2: beacon — cùng domain đúng chữ ký → verifiedBot; e
   assert.equal((await store.getSession('demo', sid)).verifiedBot, 'signature-agent.test')
 })
 
+test('mvp2.1/03 §2: beacon đã ký cho site A phát lại tới endpoint dùng chung kèm siteId B + sessionId của kẻ tấn công → không verifiedBot, middleware không good-bot', async (t) => {
+  fakeNet(t)
+  const store = memoryStore()
+  // E21 ký cho example.com (site A). Site B chỉ khai shop.example; endpoint dùng chung nên Host vẫn là example.com
+  const origins = { A: ['https://example.com'], B: ['https://shop.example'] }
+  const bot = createBotServer({ store, lists, resolveSite: async (id) => (origins[id] ? { origins: origins[id] } : null) })
+  await bot.ready
+  const sid = randomUUID()
+  const body = JSON.stringify({ v: '1.0.0', siteId: 'B', type: 'load', visitorId: randomUUID(), sessionId: sid, pageviewId: randomUUID(), signals: {} })
+  await bot.collect({ body, headers: { ...E21, 'user-agent': CHROME }, ip: '3.0.0.1', url: '/bd/e' })
+  await bot.close()
+  assert.equal((await store.getSession('B', sid)).verifiedBot, undefined)
+  const req = { headers: { 'user-agent': CHROME, 'x-bot-session': sid }, ip: '3.0.0.1', method: 'GET', url: '/api/x' }
+  await bot.middleware({ siteId: 'B' })(req, {}, () => {})
+  assert.notEqual(req.bot.type, 'good-bot')
+})
+
 test('Signature-Agent ngoài danh sách → không fetch, xét như không có chữ ký', async (t) => {
   const net = fakeNet(t)
   const check = await verifier()
