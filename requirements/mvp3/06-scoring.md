@@ -21,18 +21,31 @@ Bổ sung [MVP1 06](../mvp1/06-scoring.md) và [MVP2 08](../mvp2/08-scoring.md).
 
 Tín hiệu `ml.*` (mô hình ML) chuyển sang [MVP4](../mvp4/01-ml-model.md#7-tín-hiệu).
 
-Mọi tín hiệu trên chạy shadow (trọng số 0) trước khi bật, theo quy trình [MVP2 08 §3](../mvp2/08-scoring.md#3-bật-dần-tín-hiệu-mới) và tiêu chí riêng của từng file.
+Mọi tín hiệu trên chạy shadow (trọng số 0) trước khi bật, theo quy trình [MVP2 08 §3](../mvp2/08-scoring.md#3-bật-dần-tín-hiệu-mới) **với sửa đổi của MVP2.1** ([MVP2.1 00 §3](../mvp2.1/00-scope.md#3-tín-hiệu-mới)) và tiêu chí riêng của từng file.
+
+### Cổng bật trọng số
+
+Một tín hiệu MVP3 chỉ được bật khi đạt **cả ba**:
+
+1. **Shadow ≥ 2 tuần**, cổng theo nhóm của MVP2.1: không nhóm nào có ≥ 200 session đối chứng mà tín hiệu dính > 1% **và** ≥ 5 session ([MVP2.1 01 §3](../mvp2.1/01-reduce-false-positives.md#3-đo-gắn-nhầm-theo-nhóm)).
+2. **`internal-human`:** tỷ lệ dính < 0,5%, tính trên **≥ 600 session xét được** luật đó (có dữ liệu cho luật: ví dụ có `kN ≥ 10` với `robotic-typing`, `segN ≥ 5` với `robotic-mouse`, `sN ≥ 20` với `uniform-scroll`, có `fpc` với `xshop.fingerprint-bot`). Lý do của 600: theo quy tắc "3 / n" ([04 §1](04-weight-calibration.md#1-điều-kiện-chạy)), 0 ca dính trên 600 session cho cận trên 95% là 0,5%; ít hơn thì con số "< 0,5%" không có ý nghĩa. Chưa đủ 600 thì kéo dài shadow, hoặc người duyệt bật với ghi chú "chưa đủ mẫu `internal-human`" khi điều 1 và 3 đã đạt.
+3. **Ma trận người thật** của [00 §8](00-scope.md#8-kiểm-thử--definition-of-done) không có ca nào thành `bot` vì tín hiệu đó. Đây là cổng duy nhất cho các nhóm không đủ mẫu trong số liệu tuần (nhóm hỗ trợ tiếp cận, Unikey / EVKey, auto-type).
+
+Các file 01, 02 và 05 gọi chung ba điều này là "cổng bật".
 
 ## 2. Tín hiệu gốc và tín hiệu dẫn xuất
 
 - **Dẫn xuất** là tín hiệu suy ra từ kết luận của chính hệ thống ở chỗ khác: `xshop.fingerprint-bot`, `xshop.ip-bot` (dựa trên "bot ở site khác") và `ml.*` của [MVP4](../mvp4/01-ml-model.md) (mô hình học từ nhãn). `xshop.shop-hopping` chỉ đếm số site nên là tín hiệu **gốc**.
+- **Tín hiệu của bên dùng (`extraSignals`)** mặc định là **gốc**, ví dụ `commerce.*` của app Shopify là sự kiện quan sát được. Id nào lấy từ kết luận của một hệ thống phát hiện khác (điểm bot của CDN / WAF, danh sách đen bên thứ ba) thì bên dùng khai thêm `derived: true` trong `extraSignals: { [id]: { weight, group, family?, derived? } }`. Id đó được tính như dẫn xuất ở mọi quy tắc dưới đây.
 - **Điểm gốc** = `min(100, tổng trọng số các tín hiệu gốc)`. **Bot gốc** = điểm gốc ≥ 70 **và** các tín hiệu gốc thuộc nhóm trực tiếp thoả cùng luật với `bot`: tổng ≥ 40, từ ≥ 2 họ hoặc một tín hiệu ≥ 70, đã gộp họ ([MVP1 06](../mvp1/06-scoring.md#nhóm-tín-hiệu)).
 - Quy tắc:
   - Chỉ **bot gốc** mới được ghi vào bộ đếm xuyên site ([01 §2](01-cross-shop.md#2-bộ-đếm-xuyên-site)).
   - Tín hiệu dẫn xuất không bao giờ là đầu vào của mô hình ([MVP4 01 §1](../mvp4/01-ml-model.md#1-dữ-liệu)).
   - Session chỉ thành `bot` nhờ tín hiệu dẫn xuất thì **không** tạo nhãn `honeypot` / tự động nào.
 - Mục đích: một lần gắn nhầm không lan sang site khác rồi quay về khuếch đại chính nó.
-- Lưu `baseScore` trong session cạnh `score` để debug và để tính bot gốc.
+- Cách tính: gọi `score()` trên `signals` đã bỏ các id dẫn xuất. Bot gốc ⇔ kết quả có `type = 'bot'`. Hàm vẫn thuần, không cần thêm luật mới.
+- Bot gốc được xét lại **mỗi lần session được chấm lại**: beacon, `addSignals()`, hoặc tín hiệu do middleware ghi vào session (`auth.multi-key-session`). Là bot gốc mà còn phần (IP / fp) chưa ghi theo `session.xsBot` thì chạy bước ghi bot của bộ đếm xuyên site ([01 §2](01-cross-shop.md#thứ-tự-xử-lý)).
+- Lưu `baseScore` trong session cạnh `score` để debug.
 
 ## 3. Câu mô tả cho chủ website
 
@@ -43,7 +56,7 @@ Package chỉ trả id. Câu mô tả do bên dùng giữ, ví dụ:
 | `xshop.fingerprint-bot` | Thiết bị này đã bị phát hiện là bot ở các website khác |
 | `xshop.ip-bot` | Địa chỉ IP này đã bị phát hiện là bot ở các website khác |
 | `xshop.shop-hopping` | Cùng thiết bị truy cập rất nhiều website trong thời gian ngắn |
-| `behavior.robotic-mouse` | Chuột di chuyển theo đường thẳng, tốc độ đều như máy |
+| `behavior.robotic-mouse` | Chuột di chuyển theo đường thẳng, từng bước đều nhau như máy |
 | `behavior.robotic-typing` | Nhịp gõ phím đều bất thường |
 | `behavior.uniform-scroll` | Cuộn trang đều tăm tắp như máy |
 | `behavior.synthetic-input` | Sự kiện chuột có dấu vết do phần mềm điều khiển tạo ra |

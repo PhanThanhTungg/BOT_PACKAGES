@@ -26,7 +26,7 @@ Với mỗi tín hiệu: `h` = tỷ lệ dính trên `human` mạnh, `b` = tỷ 
 |---|---|---|
 | 1 | Tổng số session dính của hai tập cộng lại < 5 | Giữ nguyên, ghi "chưa đủ dữ liệu" |
 | 2 | `h > 1%` **và** dính ≥ 5 session `human` | Ghi "**sửa luật**", đề xuất hạ 10 |
-| 3 | `0,5% < h ≤ 1%` | Hạ 10 |
+| 3 | `h > 0,5%` (gồm cả `h > 1%` nhưng dính < 5 session `human` thô, xảy ra khi nhân `1 / sampleRate`) | Hạ 10 |
 | 4 | `b < 1%` | Ghi "không bắt được gì trên nhãn hiện có, xem lại" (không đề xuất bỏ: tín hiệu hẹp như `form.honeypot`, `ua.fake-good-bot` có thể không được ma trận chạm tới) |
 | 5 | `h ≤ 0,5%` **và** `b ≥ 20%` | Nâng 10, tối đa 60 |
 | 6 | Còn lại | Giữ nguyên |
@@ -65,6 +65,7 @@ Việc này rẻ, giải thích được, và thường lấy được phần l�
 | Tín hiệu dính 0 / 1.000 `human`, 40% `bot`, trọng số 50 | Đề xuất 60 |
 | Tín hiệu dính 0 / 1.000 `human`, 40% `bot`, trọng số 60 | Giữ 60 (trần 60) |
 | Tín hiệu dính 3 session tổng | Dòng 1: "chưa đủ dữ liệu" |
+| `human` mạnh: 997 session `sampleRate = 1` không dính + 3 session `sampleRate = 0.1` dính (`h` = 30 / 1.027 ≈ 2,9%, chỉ 3 session thô); dính 10 session `bot` | Không khớp dòng 2 (< 5 session thô) → dòng 3: hạ 10, không rơi xuống "giữ nguyên" |
 | Session `human` có `sampleRate = 0.1` | Tính trọng số 10 trong tỷ lệ; tính 1 khi đếm ngưỡng |
 | 900 session `human` mạnh thô, `sampleRate = 0.1` (trọng số 9.000) | Script dừng: chưa đủ 1.000 (thiếu 100) |
 | Chưa đủ 1.000 `human` mạnh sau trần | Script dừng, báo thiếu bao nhiêu |

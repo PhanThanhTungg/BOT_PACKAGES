@@ -1,6 +1,6 @@
 # 05 — Lộ IP thật qua WebRTC (A11, tuỳ chọn)
 
-> Package: `bot-client` thu IP `srflx`, `bot-server` tra ASN và sinh tín hiệu. **Tắt mặc định**; chỉ bật khi pháp lý duyệt ([00 §2](00-scope.md#2-điều-kiện-bắt-đầu)).
+> Package: `bot-client` thu IP `srflx`, `bot-server` tra ASN và sinh tín hiệu. **Tắt mặc định**; chỉ bật trên traffic thật (kể cả shadow, vì shadow vẫn thu IP thật) khi pháp lý đã duyệt ([00 §2](00-scope.md#2-điều-kiện-bắt-đầu)). Trước khi đặt trọng số thật phải qua cổng bật ([06 §1](06-scoring.md#cổng-bật-trọng-số)).
 
 ## Mục đích
 
@@ -35,6 +35,7 @@ Proxy dân cư giữ cố định IP (sticky) vượt qua uy tín IP ([MVP2 01](
 | Proxy / VPN tích hợp trong trình duyệt chỉ chuyển HTTP (Opera VPN, Edge Secure Network, Chrome IP Protection) | Có thể dính → môi trường, tối đa `suspicious` như VPN chia luồng. **Kiểm khi làm T3.8**; ghi tỷ lệ theo họ trình duyệt trong shadow, > 1% trên nhóm nào thì bỏ qua nhóm đó như Private Relay |
 | Anti-detect browser giả / tắt WebRTC | Không thấy — giới hạn đã biết |
 | Proxy dân cư có chuyển UDP (SOCKS5 UDP) | Không thấy |
+| Bot đóng context không gửi `leave`; page view gửi thẳng `load-leave` (script WebRTC chưa kịp chạy) | Không có `rtc` — giới hạn đã biết. Bot đóng context đã có `behavior.no-leave` |
 
 ## 4. Pháp lý
 

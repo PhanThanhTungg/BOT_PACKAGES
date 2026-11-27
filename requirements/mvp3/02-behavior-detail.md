@@ -24,12 +24,12 @@ Mọi số liệu cộng dồn online (thuật toán Welford cho trung bình / p
 | `mN` | Số sự kiện `pointermove` |
 | `segN` | Số đoạn di chuyển (một đoạn kết thúc khi dừng > 100 ms) có độ dài ≥ 100 px **và** ≥ 5 sự kiện. Đoạn ít sự kiện hơn (vẩy chuột nhanh, trình duyệt gộp `pointermove` theo khung hình) luôn gần thẳng nên không tính |
 | `segStraight` | Tỷ lệ đoạn (trong số `segN`) có (khoảng cách thẳng / độ dài đường đi) > 0,99 |
-| `speedCv` | Trung bình, trên các đoạn đã tính vào `segN`, của hệ số biến thiên (độ lệch chuẩn / trung bình) tốc độ giữa các sự kiện liên tiếp **trong đoạn**. Bỏ mẫu có khoảng thời gian < 1 ms (tránh chia cho ~0). Tính trong từng đoạn chứ không tính chung cả trang: bot đi các đoạn dài ngắn khác nhau với cùng số `steps` có tốc độ khác nhau giữa các đoạn, CV chung sẽ cao dù từng đoạn đều tăm tắp. Người thật tăng / giảm tốc trong một đoạn nên CV trong đoạn cao |
+| `stepCv` | Trung bình, trên các đoạn đã tính vào `segN`, của hệ số biến thiên (độ lệch chuẩn / trung bình) **độ dài bước** (khoảng cách giữa hai điểm liên tiếp) **trong đoạn**. Điểm lấy từ `getCoalescedEvents()` khi trình duyệt có API này, nếu không thì từ `pointermove`. **Không dùng thời gian:** `steps` của Puppeteer / Playwright nội suy tuyến tính nên các bước cách đều nhau, nhưng khoảng thời gian giữa các bước là độ trễ của từng lượt CDP cộng việc gộp theo khung hình, nên dao động. CV tốc độ vì vậy có thể cao dù quỹ đạo tăm tắp. Người thật tăng / giảm tốc trong một đoạn; chuột lấy mẫu theo tần số cố định nên độ dài bước đổi theo tốc độ, CV cao. Tính trong từng đoạn chứ không tính chung cả trang: bot đi các đoạn dài ngắn khác nhau với cùng số `steps` có độ dài bước khác nhau giữa các đoạn, nên CV chung sẽ cao dù từng đoạn đều tăm tắp |
 | `jumpN` | Số lần nhảy > 300 px giữa hai sự kiện liên tiếp (chỉ làm dữ liệu) |
 
 Click không có chuột tiến tới **không** đo lại ở đây: đã có `behavior.click-teleport` ([MVP2.1 03 §1](../mvp2.1/03-ai-agents.md#1-click-dịch-chuyển-tức-thời-behaviorclick-teleport)). Thêm một tín hiệu thứ hai cho cùng sự việc sẽ thành hai họ trực tiếp và đẩy nhóm hỗ trợ tiếp cận / Remote Desktop từ `suspicious` lên `bot`, ngược với quyết định của MVP2.1.
 
-**Kiểm tra khi làm T3.3:** Puppeteer `mouse.move(x, y, { steps: 20 })` cho ra bao nhiêu `pointermove` sau khi trình duyệt gộp theo khung hình, và khoảng thời gian giữa chúng. Ít hơn 5 sự kiện mỗi đoạn thì thử tính hình học (`segN`, `segStraight`, `speedCv`) trên `getCoalescedEvents()` thay vì trên `pointermove` (sự kiện bị gộp vẫn giữ đủ điểm và `timeStamp`); vẫn ít thì hạ ngưỡng sự kiện tối thiểu trước khi bật `robotic-mouse`. Ghi lại cách đã chọn.
+**Kiểm tra khi làm T3.3:** Puppeteer `mouse.move(x, y, { steps: 20 })` cho ra bao nhiêu `pointermove` sau khi trình duyệt gộp theo khung hình, và khoảng thời gian giữa chúng. Ít hơn 5 sự kiện mỗi đoạn thì tính cả `segN` / `segStraight` trên `getCoalescedEvents()` (sự kiện bị gộp vẫn giữ đủ điểm); vẫn ít thì hạ ngưỡng sự kiện tối thiểu trước khi bật `robotic-mouse`. Đo thêm `stepCv` của Puppeteer `steps` trên đoạn ngắn (100 px / 20 bước = 5 px mỗi bước, toạ độ bị làm tròn có thể đẩy CV lên khoảng 0,1) và của người thật. Chọn lại ngưỡng `stepCv` theo kết quả. Ghi lại cách đã chọn.
 
 ### Bàn phím (không lưu phím)
 
@@ -44,11 +44,13 @@ Click không có chuột tiến tới **không** đo lại ở đây: đã có `
 | Trường | Cách tính |
 |---|---|
 | `sN` | Số sự kiện `wheel` |
-| `sUniform` | Tỷ lệ sự kiện có `deltaY` bằng sự kiện trước **và** khoảng thời gian lệch ≤ 2 ms so với khoảng trước |
+| `sUniform` | **Đợt cuộn** là chuỗi `wheel` liên tiếp có cùng `deltaY` và cách nhau < 500 ms. Đợt **đều** khi có ≥ 5 sự kiện và độ lệch chuẩn khoảng thời gian trong đợt ≤ max(2 ms, 5% trung bình), tính bằng Welford theo từng đợt, O(1). `sUniform` = tỷ lệ sự kiện (trong `sN`) thuộc đợt đều. Xét cả đợt chứ không so từng cặp khoảng liền nhau: bánh cuộn tự do giảm tốc dần, mỗi khoảng chỉ lệch vài ms so với khoảng trước nhưng cả đợt thì dao động lớn |
 
 ### Dấu vết input do CDP (C5c, cần spike)
 
 Puppeteer / Playwright / `ghost-cursor` tạo sự kiện chuột bằng `Input.dispatchMouseEvent` của CDP. `ghost-cursor` vẽ quỹ đạo giống người nên qua được `robotic-mouse`, nhưng sự kiện vẫn sinh ra qua đường CDP và có thể để lại dấu ở các trường mà quỹ đạo không che được. **Spike trước trên Chrome stable** với Puppeteer, `patchright`, `ghost-cursor`; trường nào không ổn định thì chỉ thu làm dữ liệu.
+
+Spike cả chiều người thật, chuột thật: Windows với `devicePixelRatio` 1,25 / 1,5 (toạ độ lẻ, `movementX` có thể bị làm tròn về 0 khi di chậm); thiết bị trỏ tuyệt đối (máy ảo dùng tablet input, bút Wacom ở chế độ chuột, Remote Desktop / VNC); cửa sổ trên màn hình phụ có toạ độ âm; Firefox và Safari. Luật chỉ áp cho **họ trình duyệt đã spike và đạt**; họ khác chỉ thu làm dữ liệu.
 
 | Trường | Cách tính |
 |---|---|
@@ -65,15 +67,15 @@ Puppeteer / Playwright / `ghost-cursor` tạo sự kiện chuột bằng `Input.
 
 | id | Điều kiện (trên một `bx`, §1) | Trọng số | Họ |
 |---|---|---|---|
-| `behavior.robotic-mouse` | `segN ≥ 5` và `segStraight ≥ 0,8` và `speedCv < 0,1` | 50 | `mouse` |
-| `behavior.synthetic-input` | `mN ≥ 50` và (`scrEq / mN ≥ 0,9` hoặc `movZero / mN ≥ 0,9`); chỉ dùng trường đã qua spike | 50 | `mouse` |
+| `behavior.robotic-mouse` | `segN ≥ 5` và `segStraight ≥ 0,8` và `stepCv < 0,1` | 50 | `mouse` |
+| `behavior.synthetic-input` | `mN ≥ 50` và (`scrEq / mN ≥ 0,9` hoặc `movZero / mN ≥ 0,9`); chỉ dùng trường đã qua spike, chỉ trên họ trình duyệt đã qua spike (§1) | 50 | `mouse` |
 | `behavior.robotic-typing` | `kN ≥ 10` và (`kIntStd < 10 ms` hoặc (`mN > 0` và `kHoldStd < 2 ms`)) | 60 | riêng |
 | `behavior.uniform-scroll` | `sN ≥ 20` và `sUniform ≥ 0,9` | 40 | riêng |
 
 - Mọi trọng số đều < 70 → một mình chỉ ra `suspicious`. Hai tín hiệu hành vi **khác họ** cùng lúc mới thành `bot`.
 - Họ `mouse`: `robotic-mouse` và `synthetic-input` cùng đo một luồng `pointermove`. Puppeteer `mouse.move` có `steps` có thể dính cả hai; tính hai lần là đếm một sự việc hai lần ([MVP1 06 §Họ](../mvp1/06-scoring.md#họ-tín-hiệu)).
 - Nhánh `kHoldStd` chỉ xét khi có chuột (`mN > 0`): bàn phím ảo trên điện thoại (đặc biệt iOS Safari) có thể bắn `keydown` / `keyup` gần như cùng lúc nên thời gian giữ phím gần 0 và đều. **Kiểm chứng khi làm T3.3** trên iPhone và Android thật; nếu bàn phím ảo không bị ảnh hưởng thì bỏ điều kiện `mN > 0`.
-- Ngưỡng ở trên là **điểm xuất phát**. Sau 2 tuần shadow, chọn lại ngưỡng sao cho tỷ lệ dính trên `internal-human` < 0,5% và ghi lại ngưỡng đã chọn.
+- Ngưỡng ở trên là **điểm xuất phát**. Sau ≥ 2 tuần shadow, chọn lại ngưỡng sao cho tín hiệu qua cổng bật ([06 §1](06-scoring.md#cổng-bật-trọng-số)), rồi ghi lại ngưỡng đã chọn.
 
 ## 3. Nhóm người dùng dễ bị gắn nhầm
 
@@ -83,22 +85,26 @@ Puppeteer / Playwright / `ghost-cursor` tạo sự kiện chuột bằng `Input.
 | Giữ phím (lặp phím tự động) | Khoảng cách đều tuyệt đối | Đã bỏ `event.repeat` |
 | Gõ trên bàn phím ảo của điện thoại (iOS, Android) | Thời gian giữ phím có thể gần 0 và đều | Nhánh `kHoldStd` chỉ xét khi có chuột (`mN > 0`); Android IME gửi `keyCode 229` đã bị bỏ |
 | Điều khiển bằng giọng nói, switch access, công cụ trợ năng, chuột "snap to button" | Click không có chuột tiến tới | Không có tín hiệu MVP3 nào xét việc này; đã xử lý ở `behavior.click-teleport` (MVP2.1) |
-| Password manager tự gõ (KeePass auto-type, mặc định cách đều ~10 ms), text expander / AutoHotkey, máy quét mã vạch dạng bàn phím | Phím giả lập ở mức hệ điều hành, khoảng cách đều → `kIntStd` thấp, sự kiện vẫn trusted | Có trong ma trận người thật. Nếu dính: chỉ tính `kIntStd` khi có ≥ 2 cụm gõ tách nhau > 2 giây (auto-type thường là một cụm liền), hoặc hạ trọng số `robotic-typing` xuống ≤ 40 |
+| Password manager tự gõ (KeePass auto-type, mặc định cách đều ~10 ms), text expander / AutoHotkey, máy quét mã vạch dạng bàn phím | Phím giả lập ở mức hệ điều hành, khoảng cách đều → `kIntStd` thấp, sự kiện vẫn trusted | Có trong ma trận người thật, kể cả ca ghép bên dưới. Nếu dính: chỉ tính `kIntStd` khi có ≥ 2 cụm gõ tách nhau > 2 giây (auto-type thường là một cụm liền). **Không** dùng cách hạ trọng số: `robotic-typing` 40 + `behavior.click-teleport` 50 vẫn là hai họ trực tiếp, tổng 90 → `bot` |
 | Remote desktop / VNC | Chuột nhảy | Chỉ `jumpN` (không phải tín hiệu) |
 | Trackpad / chuột cuộn mượt | `deltaY` thay đổi liên tục → `sUniform` thấp | Không cần xử lý |
 | Bàn phím cơ cuộn từng nấc | `deltaY` giống nhau nhưng thời gian không đều | Điều kiện thời gian loại ra |
+| Chuột có bánh cuộn tự do (Logitech MX MagSpeed…) | Quay một lần ra hàng chục `wheel` cùng `deltaY`, khoảng thời gian tăng dần khi bánh chậm lại | Xét độ lệch chuẩn cả đợt nên bị loại ra. Có trong ma trận người thật |
+
+**Ca ghép (người thuộc hai nhóm rủi ro).** Nhân viên làm việc qua Remote Desktop / VDI (rủi ro `behavior.click-teleport` của MVP2.1) và đăng nhập bằng KeePass auto-type (rủi ro `robotic-typing`) có hai họ trực tiếp: dính cả hai là `bot`. Tổ hợp này phổ biến ở doanh nghiệp, nên là ca bắt buộc của ma trận người thật ([00 §8](00-scope.md#8-kiểm-thử--definition-of-done)), kỳ vọng tối đa `suspicious`. Không đạt thì áp điều kiện "≥ 2 cụm gõ" ở trên trước khi bật `robotic-typing`. T21.9 đã chuyển `click-teleport` sang nhóm môi trường thì ca này tự an toàn, vẫn chạy để xác nhận.
 
 ## Test case
 
 | Tình huống | Kỳ vọng |
 |---|---|
-| Unit: chuỗi move thẳng tuyệt đối, tốc độ đều | `segStraight ≈ 1`, `speedCv ≈ 0` |
+| Unit: chuỗi move thẳng tuyệt đối, bước cách đều, khoảng thời gian dao động ngẫu nhiên 1–8 ms | `segStraight ≈ 1`, `stepCv ≈ 0` |
 | Unit: chuỗi move của người (fixture ghi từ QA) | `segStraight < 0,8` |
 | Người thật dùng chuột / trackpad, gõ form | Không tín hiệu hành vi |
 | Gõ tiếng Việt bằng Unikey Telex, EVKey VNI | Không `robotic-typing` |
 | Giữ phím mũi tên để cuộn | Không `robotic-typing` |
 | Đăng nhập bằng KeePass auto-type / text expander | Ghi kết quả; tối đa `suspicious` (một họ trực tiếp) |
-| Unit: bot đi 5 đoạn dài 100 / 300 / 800 px, mỗi đoạn 20 bước đều | `speedCv ≈ 0` (CV trong từng đoạn), dù tốc độ giữa các đoạn khác nhau |
+| Ca ghép: đăng nhập bằng KeePass auto-type qua Remote Desktop / VDI, rồi click 5 nút | Tối đa `suspicious` |
+| Unit: bot đi 5 đoạn dài 100 / 300 / 800 px, mỗi đoạn 20 bước đều | `stepCv ≈ 0` (CV trong từng đoạn), dù độ dài bước giữa các đoạn khác nhau |
 | Session 3 page view, chỉ page view thứ 2 có `page.type()` không delay | `robotic-typing`; `sessions.bx` có 3 phần tử (hoặc ít hơn nếu có page view rỗng) |
 | Gõ form trên iPhone / Android bằng bàn phím ảo | Không `robotic-typing` |
 | Vẩy chuột nhanh qua màn hình (đoạn < 5 sự kiện) | Không tính vào `segN` |
@@ -106,10 +112,15 @@ Puppeteer / Playwright / `ghost-cursor` tạo sự kiện chuột bằng `Input.
 | Puppeteer `mouse.move` có `steps` dính cả `robotic-mouse` lẫn `synthetic-input` | Điểm 50 (cùng họ `mouse`), `suspicious` |
 | Người dùng giọng nói / Remote Desktop click nhiều nút | Không tín hiệu MVP3 nào (chỉ có thể có `behavior.click-teleport` của MVP2.1) |
 | Puppeteer `page.type()` không delay | `robotic-typing` |
-| Bot cuộn bằng `mouse.wheel` đều đặn | `uniform-scroll` |
+| Bot cuộn bằng `mouse.wheel` đều đặn (vòng lặp nghỉ cố định, hoặc không nghỉ) | `uniform-scroll` |
+| Unit: một đợt 30 `wheel` cùng `deltaY`, khoảng thời gian tăng dần từ 8 lên 60 ms (bánh cuộn tự do) | Đợt không đều, `sUniform` thấp |
+| Người thật quay bánh cuộn tự do (MX MagSpeed) | Không `uniform-scroll` |
+| Playwright `keyboard.type(text, { delay })`, có click vào ô (`mN > 0`) | Ghi kết quả. Kỳ vọng: delay cố định mỗi lần gọi thì giữ phím và nhịp gõ đều → `robotic-typing`; delay ngẫu nhiên theo từng phím → giới hạn đã biết |
 | Puppeteer + `ghost-cursor` | Ghi lại kết quả thực tế: đây là giới hạn |
 | Puppeteer + `ghost-cursor` (C5c, nếu spike đạt) | `behavior.synthetic-input` |
 | Chrome thật bật F11 / kiosk | Không xét `scrEq` |
+| Windows DPR 1,25, chuột thật di chậm; bút Wacom chế độ chuột; máy ảo dùng tablet input | Không `behavior.synthetic-input` |
+| Họ trình duyệt chưa qua spike (ví dụ Firefox nếu spike chỉ đạt trên Chromium) | Thu `scrEq` / `movZero`, không xét `behavior.synthetic-input` |
 | Remote desktop / VNC, chuột thật | Không `behavior.synthetic-input` |
 | Thiết bị cảm ứng | Không xét tín hiệu chuột |
 | Payload `bx` | Không có toạ độ, không có ký tự |

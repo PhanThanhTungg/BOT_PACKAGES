@@ -1,6 +1,6 @@
 # 01 — `bot-client`: nạp, định danh, gửi beacon
 
-> Package: `@phanthanhtungg/bot-client`. API: [../packages.md §4](../packages.md#4-tungbot-client).
+> Package: `@phanthanhtungg/bot-client`. API: [../packages.md §4](../packages.md#4-phanthanhtunggbot-client).
 
 ## Mục đích
 

@@ -161,7 +161,7 @@ Cờ tạm (bộ đếm tần suất, cờ bẫy, cache DNS) nằm trong RAM c�
 
 `counters` là bộ đếm hành vi C5a cộng dồn cả session ([mvp1/02](mvp1/02-client-signals.md#c5--tóm-tắt-hành-vi-beacon-leave)); `leaves` là số beacon `leave`; `typeRank` là thứ hạng của `type`, dùng cho `raiseType`.
 
-MVP2–3 thêm trường: `asn`, `asns`, `asnOrg`, `country`, `tz`, `headerSig`, `fp`, `bx`, `ml`, `baseScore`, `rtcAsn`. Bên dùng lưu nguyên object, không cần hiểu từng trường.
+MVP2–3 thêm trường: `asn`, `asns`, `asnOrg`, `country`, `tz`, `headerSig`, `fp`, `xsIp`, `xsBot`, `bx`, `ml`, `baseScore`, `rtcAsn`. Bên dùng lưu nguyên object, không cần hiểu từng trường.
 
 ### Bổ sung ở MVP2 / MVP3
 
@@ -183,6 +183,7 @@ MVP2–3 thêm trường: `asn`, `asns`, `asnOrg`, `country`, `tz`, `headerSig`,
 | `toFeatures(session)` | MVP2 | Hàm thuần trích đặc trưng không PII cho dữ liệu train. Bên dùng tự gọi khi coi session đã kết thúc | [mvp2/06](mvp2/06-labels-and-data.md) |
 | `collect({ ..., rawHeaders })` | MVP2 | Header theo thứ tự gốc, để ghi `headerSig` (chỉ làm dữ liệu) | [mvp2/06](mvp2/06-labels-and-data.md) |
 | `crossSite`, `fpPepper`; `resolveSite()` trả thêm `networkSharing`; client `init({ fingerprint, fpConsent })` | MVP3 | Chỉ cho bên vận hành nhiều site. Bật ở cả hai phía: client `fingerprint: true` để gửi `fpc`, server `crossSite: true` + `redis` để dùng | [mvp3/01](mvp3/01-cross-shop.md) |
+| `extraSignals: { [id]: { ..., derived? } }` | MVP3 | Khai id của bên dùng là tín hiệu dẫn xuất (lấy từ kết luận của hệ thống phát hiện khác): không góp vào bộ đếm xuyên site, không tạo nhãn | [mvp3/06 §2](mvp3/06-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất) |
 | `mlModel`, `mlModelVersion` | MVP4 | Ghi đè mô hình mặc định kèm package | [mvp4/01](mvp4/01-ml-model.md) |
 | Client `init({ webrtc: { stun } })` | MVP3 | Lộ IP thật qua WebRTC; tắt mặc định, cần pháp lý | [mvp3/05](mvp3/05-webrtc-proxy.md) |
 
