@@ -65,10 +65,11 @@ export function loadSignals(s, headers = {}) {
 
 /**
  * mvp2.1/02 §2: `first` = session.client (beacon load đầu), `cur` = clientValues của beacon load hiện tại. Bên nào thiếu thì bỏ qua.
- * Brave làm nhiễu hc (và dm — JShelter chép farbling của Brave cho cả hai) theo seed, seed đổi khi tắt Shields / khởi động lại.
+ * Brave làm nhiễu hc theo seed, seed đổi khi tắt Shields / khởi động lại → bỏ hc. dm vẫn so (02 §2): ma trận người thật T21.9
+ * và nhóm ua.browser = brave lúc log-only cho biết Brave có đổi dm không; có thì bỏ luôn dm.
  */
 export function hwChanged(first, cur) {
-  const keys = first?.brave || cur?.brave ? ['mtp'] : ['hc', 'dm', 'mtp']
+  const keys = first?.brave || cur?.brave ? ['dm', 'mtp'] : ['hc', 'dm', 'mtp']
   return keys.some((k) => first?.[k] != null && cur?.[k] != null && first[k] !== cur[k])
 }
 

@@ -294,6 +294,9 @@ export function ipReputation({ geoip, cacheDir, lists, report, openBuffer = Read
       return a && { keys: a.list.value, verifiedBot: a.verifiedBot, kind: a.kind }
     },
 
+    /** mvp2.1/01 §1: IP thuộc dải iCloud Private Relay (tìm nhị phân, ~1 µs — không cần GeoIP / dải cloud). Chưa tải → false. */
+    isRelay: (ip) => !!relay?.value?.has(ip),
+
     /** mvp2.1/03 §3: verifiedBot đến từ một mục Web Bot Auth `kind: 'agent'`. */
     isAgent: (verifiedBot) => agentBots.has(verifiedBot),
 

@@ -109,7 +109,10 @@ export function createBotServer(opts = {}) {
   }
   const limiter = limiters('rl', rateLimitPerIp, 60) // bước 5, khoá ip + siteId
   const trapLimit = shared.limiter('rl-trap', rateLimitPerIp, 60) // bẫy riêng: crawler đập bẫy không làm rơi beacon của người cùng IP
-  const bad = shared.limiter('bad', BAD_PER_MIN, 60) // beacon trượt bước 3–4, khoá ip
+  // beacon trượt bước 3–4, khoá ip. mvp2.1/01 §1: IP relay ×10, không thì một bot gửi rác làm mất beacon của mọi người cùng IP relay
+  const badLim = limiters('bad', BAD_PER_MIN, 60)
+  const bad = (ip) => { const r = isRelay(ip, true); return { lim: badLim(r), max: BAD_PER_MIN * (r ? 10 : 1) } }
+  const badOver = async (ip, ipb) => { const { lim, max } = bad(ip); return (await lim.get(ipb))?.consumedPoints >= max }
   const flooded = shared.flags('flood', { max: 100_000, ttl: 3_600_000 }) // ip + hash(ua) từng bị giới hạn → rate.ip-flood
   const notified = new LRUCache({ max: 100_000, ttl: 60_000 }) // onRateLimit tối đa 1 lần / IP / phút (mỗi instance)
   // 05: cờ bẫy. siteId + sessionId → hash(ua) của lượt bấm; ipKey → token của lượt bấm
@@ -159,7 +162,7 @@ export function createBotServer(opts = {}) {
     if (!v) ipCache.set(ip, (v = rep.check(ip)))
     return v
   }
-  const isRelay = (ip, byIp) => ipInfo(ip, byIp).ids.includes('ip.private-relay')
+  const isRelay = (ip, byIp) => byIp && rep.isRelay(ip) // không qua ipInfo: beacon hỏng không phải tra GeoIP / dải cloud
   // mvp2/02 §1: session chỉ dùng được với đúng UA tạo ra nó và đúng ASN lúc tạo. Thiếu GeoIP / ASN → chỉ xét UA.
   // Không dùng tập asns: asns lớn lên theo beacon, nên ai giữ sessionId gửi một beacon từ mạng mới là mở được session ở đó.
   // Người đổi Wi-Fi ↔ 4G giữa chừng chỉ bị challenge (spec chấp nhận).
@@ -406,13 +409,13 @@ export function createBotServer(opts = {}) {
         ip = normIp(ip)
         const ipb = ipBucket(ip)
         const byIp = !ipOff
-        if (byIp && (await bad.get(ipb))?.consumedPoints >= BAD_PER_MIN) return
+        if (byIp && (await badOver(ip, ipb))) return
 
         const beacon = parse(body)
         if (typeof beacon?.path == 'string') beacon.path = beacon.path.slice(0, 2048) // URL dài không biến khách thành "IP gửi beacon hỏng"
         const site = beacon && validate(beacon) && okVersion(beacon.v) && (await sites.fetch(beacon.siteId))
         if (!site) {
-          if (byIp) await bad.consume(ipb).catch(() => {})
+          if (byIp) await bad(ip).lim.consume(ipb).catch(() => {})
           return
         }
         trackIp(ip) // chỉ beacon hợp lệ: POST rác không đẩy được tỷ lệ IP private
@@ -462,9 +465,9 @@ export function createBotServer(opts = {}) {
         ua = uaOf(ua)
         if (typeof siteId != 'string' || !siteId || siteId.length > 128) return // như schema beacon: không làm khoá cache / gọi resolveSite
         // Như collect: IP gửi dồn dập siteId lạ không được đẩy site thật khỏi cache / gọi resolveSite mãi
-        if (!ipOff && (await bad.get(ipb))?.consumedPoints >= BAD_PER_MIN) return
+        if (!ipOff && (await badOver(ip, ipb))) return
         if (!(await sites.fetch(siteId))) {
-          if (!ipOff) await bad.consume(ipb).catch(() => {})
+          if (!ipOff) await bad(ip).lim.consume(ipb).catch(() => {})
           return
         }
         // Có hạn mức: vòng lặp curl vào bẫy không biến thành vô số lần ghi DB qua onTrapHit
@@ -520,8 +523,9 @@ export function createBotServer(opts = {}) {
       if (sessionId && !UUID.test(sessionId)) return false
       const s = sessionId ? await store.getSession(siteId, sessionId) : null
       const human = !!s && s.typeRank === 0 && s.ua === ua
-      if (!human && (await over(chBase, ip))) return false
+      // retryAfter trước hạn mức gốc: login.html xin bài trước khi beacon load tới, không phát bài nên chỉ cần chAll (mvp2.1/01 §2)
       if (sessionId && !s) return { retryAfter: 1 }
+      if (!human && (await over(chBase, ip))) return false
       const sid = s ? sessionId : ''
       // Một beacon giả là có session human → bài human chỉ cho session đủ tuổi
       let max = human && Date.now() - s.firstSeen >= MATURE_MS ? difficulty.human : difficulty.suspicious
@@ -611,7 +615,7 @@ export function createBotServer(opts = {}) {
       const r = await requestSignals({ siteId, ip: normIp(ip), ua, headers, method, url })
       const sig = { ...toCounts(userIds(signals, 'checkRequest')), ...toCounts(r.ids) }
       const { type, score: sc } = score({ signals: sig, verifiedBot: r.verifiedBot }, opts)
-      return { type, score: sc, reasons: Object.keys(sig) }
+      return { type, score: sc, reasons: Object.keys(sig), ...(type === 'good-bot' && rep.isAgent(r.verifiedBot) && { agent: true }) }
     },
 
     /**

@@ -173,13 +173,15 @@ test('Signature-Agent ngoài danh sách → không fetch, xét như không có c
   assert.ok(!net.fetch.mock.calls.some((c) => String(c.arguments[0]).includes('evil.example')))
 })
 
-test('checkRequest / middleware: chữ ký hợp lệ → good-bot; middleware gắn agent: true (mvp2.1/03 §3)', async (t) => {
+test('checkRequest / middleware: chữ ký hợp lệ → good-bot, agent: true (mvp2.1/03 §3)', async (t) => {
   fakeNet(t)
   const store = memoryStore()
   const bot = createBotServer({ store, lists, resolveSite: async () => ({ origins: ['https://example.com'] }) })
   await bot.ready
   const r = await bot.checkRequest({ siteId: 'demo', ip: '3.0.0.1', headers: { ...E21, 'user-agent': CHROME } })
   assert.equal(r.type, 'good-bot')
+  assert.equal(r.agent, true)
+  assert.equal((await bot.checkRequest({ siteId: 'demo', ip: '3.0.0.1', headers: { 'user-agent': CHROME } })).agent, undefined)
   // Session tạo từ beacon tới endpoint khác domain (không verifiedBot), rồi /api/x có chữ ký hợp lệ trên chính request
   const sid = randomUUID()
   const body = JSON.stringify({ v: '1.0.0', siteId: 'demo', type: 'load', visitorId: randomUUID(), sessionId: sid, pageviewId: randomUUID(), signals: {} })

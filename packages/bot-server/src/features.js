@@ -1,7 +1,7 @@
 // mvp2/06 §3 — dữ liệu đặc trưng cho MVP3. Không IP, visitorId, path, referrer.
 
 /** Tăng khi đổi ý nghĩa / cấu trúc bản ghi. */
-export const FEATURE_VERSION = 3 // 2: mvp2.1/01 §3 — ua.browser 'brave', privateRelay; 3: mvp2.1/02 §1 — client.mtp / sw / sh / dpr
+export const FEATURE_VERSION = 2 // mvp2.1/01 §3 — ua.browser 'brave', privateRelay, client.brave, client.mtp / sw / sh / dpr
 
 // §3.1: chỉ header do trình duyệt sinh ra; thứ tự trong mảng = bit trong headerBits
 const BROWSER_HEADERS = ['host', 'connection', 'content-length', 'sec-ch-ua', 'sec-ch-ua-mobile', 'sec-ch-ua-platform', 'user-agent', 'content-type', 'accept', 'origin', 'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest', 'referer', 'accept-encoding', 'accept-language', 'priority']

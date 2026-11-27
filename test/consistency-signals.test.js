@@ -40,11 +40,12 @@ test('extension đổi UA sang iPhone: platform-mismatch + touch-mismatch → h�
   assert.equal(score({ signals: { 'client.touch-mismatch': 1, 'client.ua-mismatch': 1 } }, REAL).score, 60)
 })
 
-test('hwChanged: chỉ hc / dm / mtp, bỏ khi thiếu; Brave chỉ so mtp', () => {
+test('hwChanged: chỉ hc / dm / mtp, bỏ khi thiếu; Brave không so hc, vẫn so dm / mtp', () => {
   assert.equal(hwChanged({ hc: 8 }, { hc: 4 }), true)
   assert.equal(hwChanged({ hc: 8 }, {}), false)
   assert.equal(hwChanged({ hc: 8, renderer: 1, iw: 1, sw: 1 }, { hc: 8, renderer: 2, iw: 2, sw: 2 }), false)
-  assert.equal(hwChanged({ hc: 4, dm: 8, brave: true }, { hc: 8, dm: 4, brave: true }), false)
+  assert.equal(hwChanged({ hc: 4, dm: 8, brave: true }, { hc: 8, dm: 8, brave: true }), false)
+  assert.equal(hwChanged({ hc: 4, dm: 8, brave: true }, { hc: 4, dm: 4, brave: true }), true) // 02 §2: chỉ bỏ hc
   assert.equal(hwChanged({ mtp: 0, brave: true }, { mtp: 5, brave: true }), true)
   assert.equal(hwChanged({ hc: 4 }, { hc: 8 }), true) // Brave qua HTTP: không có client.brave
 })
@@ -92,6 +93,7 @@ test('featuresJob: visitorHwChanged theo visitorId trong 24 giờ, Brave chỉ h
   assert.equal(await run({ hc: 8 }, { hc: 4 }, 2 * 3600e3), true)
   assert.equal(await run({ hc: 8 }, { hc: 4 }, 30 * 3600e3), false)
   assert.equal(await run({ hc: 8, brave: true }, { hc: 4, brave: true }, 2 * 3600e3), false)
+  assert.equal(await run({ dm: 8, brave: true }, { dm: 4, brave: true }, 2 * 3600e3), true)
 })
 
 test('weekly-stats: client.cdp trên puppeteer-default 40% → cảnh báo; playwright-default 100% → không', () => {

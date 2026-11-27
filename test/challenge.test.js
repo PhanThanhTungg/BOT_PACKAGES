@@ -253,12 +253,12 @@ test('/bd/c có hạn mức theo IP: vượt challengeRateLimitPerIp → false (
   let reads = 0
   const store = memoryStore()
   const { bot } = make({ challengeRateLimitPerIp: 3, store: { ...store, getSession: (...a) => (reads++, store.getSession(...a)) } })
-  const sid = randomUUID() // chưa có session → không phải session human → tính hạn mức gốc
-  for (let i = 0; i < 3; i++) assert.deepEqual(await bot.issueChallenge({ siteId: 'demo', sessionId: sid, ua: CHROME, ip: '14.0.0.9' }), { retryAfter: 1 })
-  for (let i = 3; i < 15; i++) assert.equal(await bot.issueChallenge({ siteId: 'demo', sessionId: sid, ua: CHROME, ip: '14.0.0.9' }), false)
-  assert.equal(reads, 15)
+  const sid = randomUUID() // chưa có session → retryAfter, không phát bài → chỉ tính hạn mức chung
+  for (let i = 0; i < 12; i++) assert.deepEqual(await bot.issueChallenge({ siteId: 'demo', sessionId: sid, ua: CHROME, ip: '14.0.0.9' }), { retryAfter: 1 })
+  for (let i = 0; i < 3; i++) assert.ok((await bot.issueChallenge({ siteId: 'demo', ua: CHROME, ip: '14.0.0.9' })).challenge, `không session ${i + 1}`)
+  assert.equal(reads, 12)
   assert.equal(await bot.issueChallenge({ siteId: 'demo', sessionId: sid, ua: CHROME, ip: '14.0.0.9' }), false)
   assert.equal(await bot.redeemChallenge({ siteId: 'demo', salt: 'a'.repeat(24), number: 1, signature: 'x', exp: Date.now() + 1000, ua: CHROME, ip: '14.0.0.9' }), false)
-  assert.equal(reads, 15)
+  assert.equal(reads, 12)
   assert.ok(await bot.issueChallenge({ siteId: 'demo', ua: CHROME, ip: '14.0.0.10' }))
 })

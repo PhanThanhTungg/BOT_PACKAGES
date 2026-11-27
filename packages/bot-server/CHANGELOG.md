@@ -10,10 +10,10 @@
 
 ### Thêm
 
-- iCloud Private Relay: `ip.private-relay` (0), miễn / nới bộ đếm theo IP, không so ASN giữa hai IP relay; option `lists.privateRelay`.
-- PoW theo IP: bước độ khó và hạn mức `/bd/c` riêng cho lời giải của session `human` cùng UA.
+- iCloud Private Relay: `ip.private-relay` (0), miễn / nới bộ đếm theo IP (kể cả hạn mức beacon hỏng), không so ASN giữa hai IP relay; option `lists.privateRelay`.
+- PoW theo IP: bước độ khó và hạn mức `/bd/c` riêng cho lời giải của session `human` cùng UA; lượt `/bd/c` trả `retryAfter` (session chưa ghi) chỉ tính hạn mức chung.
 - `toFeatures()` v2: `ua.browser = 'brave'`, `privateRelay`, `client.brave`, `mtp` / `sw` / `sh` / `dpr`.
 - Tín hiệu `client.touch-mismatch`, `client.state-changed`, `behavior.click-teleport` — **trọng số mặc định 0** tới bản `1.1.0`; bật thử bằng `weights`.
 - Beacon `form` cộng `ck` / `tp` / `tr` vào `session.counters` kể cả khi không có tín hiệu `form.*`.
-- `req.bot.agent: true` khi `good-bot` nhờ chữ ký của agent `kind: "agent"` (`data/signature-agents.json`).
+- `req.bot.agent: true` (và `agent: true` trong kết quả `checkRequest()`) khi `good-bot` nhờ chữ ký của agent `kind: "agent"` (`data/signature-agents.json`).
 - `onError` khi chữ ký Web Bot Auth sai (đủ ba header): tối đa 1 lần / giờ / site.

@@ -24,6 +24,7 @@ Theo dõi chuyển động bằng listener `mousemove` trusted **đã có** tron
   - `mouseout` có `relatedTarget` là `null` (ra ngoài cửa sổ) hoặc là `<iframe>` / `<embed>` / `<object>` (PDF nhúng, plugin). Trang cha không nhận `mousemove` khi con trỏ nằm trên iframe (ô thẻ Stripe, widget chat) hay PDF nhúng, nên move đầu tiên khi ra khỏi iframe có thể cách `last` rất xa dù người dùng di chuột liên tục; nút "Thanh toán" ngay dưới ô thẻ thì chỉ có 1 move.
   - `blur` của `window`: popup native của `<select>`, date picker, gợi ý autofill, menu chuột phải, Alt+Tab sang ứng dụng khác. Con trỏ di trên các popup này không sinh `mousemove` cho trang.
   - Tab hiện lại (`visibilitychange` sang `visible`, ví dụ Ctrl+Tab) và trang khôi phục từ bfcache (`pageshow` có `persisted`).
+  - `dragend` (kéo-thả HTML5): trình duyệt không bắn `mousemove` trong lúc kéo, nên chỗ thả có thể cách `last` rất xa. Đã đưa vào code trước spike T21.7 vì chỉ làm lọt thêm một lần bấm (không thêm gắn nhầm); spike cho thấy có `mousemove` lúc kéo thì bỏ.
 
   Khi `back` bật: move đầu tiên không phải cú nhảy; lần bấm đầu tiên mà chưa có move nào kể từ lúc `back` bật thì `ck` += 1 nhưng **không** tính `tp` và không đổi `run`. `back` tắt sau move đầu tiên hoặc lần bấm đầu tiên. Chỉ miễn **một** lần: agent chạy trong cửa sổ không có focus không bao giờ gửi move, miễn tới khi có move thì lọt hết. (**Kiểm tra `relatedTarget` và `blur` khi mở `<select>` / date picker trên Chrome / Firefox / Safari khi code.**)
 - `run`: số lần bấm dịch chuyển **liên tiếp**. Lưu cùng `last` trong `sessionStorage`, nên chuỗi nối qua các trang của tab.
@@ -147,6 +148,17 @@ Hệ quả:
 - Chỉ thêm agent có **thư mục khoá công khai** (`/.well-known/http-message-signatures-directory`) và tài liệu chính thức. **Kiểm tra URL khi code**, không đoán.
 - Thêm trường `kind: "agent"` (agent hành động thay một người) hoặc `"crawler"` (bot của một bên vận hành, ví dụ bot tìm kiếm sau này có ký). Mặc định `"agent"` cho các mục hiện có.
 - Browserbase / Anchor là **hạ tầng trình duyệt cho thuê**: chữ ký chỉ nói "chạy trên Browserbase", không nói ai thuê. Ghi rõ trong README để site không coi chúng ngang ChatGPT agent.
+
+**Kết quả kiểm khi code (27/11/2026):** chỉ giữ ChatGPT agent trong danh sách.
+
+| Agent | Thư mục khoá (đã fetch) | `Signature-Agent` trong tài liệu chính thức | Quyết định |
+|---|---|---|---|
+| ChatGPT agent | `https://chatgpt.com/.well-known/http-message-signatures-directory`, Ed25519 | `"https://chatgpt.com"` (OpenAI Help 11845367) | Có sẵn, `kind: "agent"` |
+| Browserbase | `https://www.browserbase.com/.well-known/http-message-signatures-directory`, 2 khoá Ed25519 | Không ghi (docs.browserbase.com/platform/identity; Web Bot Auth đang beta, phải xin quyền) | Chưa thêm: không đoán giá trị header |
+| Anchor Browser | `https://api.anchorbrowser.io/.well-known/http-message-signatures-directory`, 1 khoá Ed25519 (apex / `www` trả 404) | Không ghi (docs.anchorbrowser.io/advanced/cloudflare-web-bot-auth; tắt mặc định, bật theo session) | Chưa thêm: như trên |
+| Goose (Block) | Không tìm thấy | Không có tài liệu | Chưa thêm |
+
+Thêm Browserbase / Anchor khi tài liệu của họ ghi giá trị `Signature-Agent` (hoặc bắt được header thật từ một session đã bật ký), với `kind` mới cho hạ tầng (không phải `"agent"`: `req.bot.agent` chỉ dành cho agent hành động thay một người). Site muốn dùng ngay thì khai qua `lists.signatureAgents`, đọc lưu ý trong README.
 
 ### `req.bot`
 

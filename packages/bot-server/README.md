@@ -41,7 +41,7 @@ const bot = createBotServer({ …, extraSignals: {
 
 await bot.addSignals({ siteId, sessionId, signals: ['shop.payment-attempts-high'] })  // → { type, score, reasons } | null
 // Không có session (đơn hàng, request lẻ): cf-bot-score của Cloudflare
-await bot.checkRequest({ siteId, ip, headers, signals: Number(req.get('cf-bot-score')) < 30 ? ['cf.bot-score-low'] : [] })
+await bot.checkRequest({ siteId, ip, headers, signals: Number(req.get('cf-bot-score')) < 30 ? ['cf.bot-score-low'] : [] })  // → { type, score, reasons, agent? }
 ```
 
 - `signals`: mảng id hoặc `{ id: số }`. Id chưa khai, hoặc trùng id của package → bỏ qua, báo `onError`.
@@ -249,6 +249,7 @@ createBotServer({
   - **Bắt buộc khai `origins`**, đủ mọi host agent có thể vào (cả `www` và apex, kèm port nếu có). `@authority` / `@target-uri` chỉ thử các host đó, không dùng header `Host` / `X-Forwarded-Host` (chặn phát lại chữ ký từ site khác). Proxy đổi `Host` (`proxy_pass http://app:3000`) vẫn khớp. Site không khai `origins` → không xét chữ ký, `onError` nhắc một lần.
   - Chữ ký đúng → `good-bot` (`req.bot.agent = true` với `kind: "agent"`). Sai / hết hạn (lệch đồng hồ > 5 phút) / host chưa khai, hoặc có `Signature-Agent` của agent đã biết mà thiếu `Signature` / `Signature-Input` → `agent.signature-invalid` (0) rồi xét tiếp như không ký. Đủ ba header mà chữ ký sai → `onError` tối đa 1 lần / giờ / site ("kiểm tra proxy có giữ các header `Signature*` không, và host của site đã khai trong `origins` chưa").
   - Agent lạ, chưa có khoá, `keyid` lạ (agent vừa xoay khoá) → như không có chữ ký, không `onError`.
+  - **Browserbase / Anchor Browser** (hạ tầng trình duyệt cho thuê, có thư mục khoá công khai) chưa có trong danh sách: tài liệu của họ chưa ghi giá trị `Signature-Agent`. Tự khai qua `lists.signatureAgents` thì nhớ: chữ ký chỉ nói "chạy trên Browserbase / Anchor", **không** nói ai thuê. Mục khai qua `lists.signatureAgents` mặc định `kind: "agent"`, nên `req.bot.agent = true` sẽ bật cho mọi khách thuê của họ. Đừng coi họ ngang ChatGPT agent ở route login / thanh toán.
   - Endpoint beacon **khác domain** với site (`bd.collector.example`): chữ ký của agent ký cho host endpoint, không khớp `origins` → beacon xử lý như không ký, session không có `verifiedBot` (báo cáo theo session có thể thấy `suspicious` qua `behavior.click-teleport`). `req.bot` vẫn là `good-bot` nhờ chữ ký trên chính request tới site.
 - Môi trường chặn egress: `lists: false` và tự đặt file vào `cacheDir`, mỗi dòng một mục: `tor-exit.txt` (IP), `bot-ranges-<bot>.txt` (CIDR; `<bot>` ∈ `googlebot`, `bingbot`, `applebot`, `gptbot`, `oai-searchbot`, `chatgpt-user`, `perplexitybot`, `perplexity-user`), `cloud-ranges-<tên>.txt` (CIDR; `aws`, `gcp`, `oracle`, `digitalocean`, `linode`), `signature-agent-<host>.txt` (mỗi dòng một JWK), `private-relay.csv` (nguyên văn CSV của Apple), `geo-asn.mmdb` / `geo-country.mmdb`.
 - Múi giờ (beacon `load` của `bot-client` gửi `tz`, `tzo`): `client.tz-utc` (máy desktop để UTC) hoặc `client.tz-mismatch` (offset hiện tại không thuộc quốc gia của IP; so offset chứ không so tên zone). Chỉ tính một trong hai; có `ip.tor` thì không tính. [`data/country-zones.json`](data/country-zones.json) sinh lại bằng `node scripts/build-country-zones.js [zone.tab]` khi nâng Node / tzdata.
@@ -290,7 +291,7 @@ await db.sessions.updateOne({ _id }, { $set: { featuresLoggedAt: new Date() } })
 ```
 
 - Hàm thuần, không ghi gì. **Không trả IP, `visitorId`, `path`, `referrer`.** Gồm: định danh (`siteId`, `sessionId`, `createdAt`, `scriptVersion`, `featureVersion`), UA đã tách (`browser` — `brave` khi `sec-ch-ua` khai Brave, chỉ có qua HTTPS; `major`, `os`, `mobile`, `inApp`), `asn` / `asnKind` / `country`, `privateRelay` (boolean), giá trị thô của client (chỉ số / boolean), `behavior` (bộ đếm C5a + `pageviews`, `leaves`, `visibleMs`), `headerBits` / `headerSig`, `signals`, `score`, `type`.
-- `featureVersion` 2 (mvp2.1): thêm `ua.browser = 'brave'`, `privateRelay`, `client.brave`.
+- `featureVersion` 2 (mvp2.1): thêm `ua.browser = 'brave'`, `privateRelay`, `client.brave`, `client.mtp` / `sw` / `sh` / `dpr`.
 - Đo gắn nhầm theo nhóm (mvp2.1): chọn một **tín hiệu đối chứng** — bằng chứng người thật của site (đăng nhập thành công, đã có đơn), khai trong `extraSignals` (trọng số 0, `env`) và gọi `addSignals()` khi sự việc xảy ra; ghi 100% bản ghi đặc trưng của session có tín hiệu đó. `examples/express-demo/weekly-stats.js --control <id>` in tần suất tín hiệu trên nhóm đối chứng theo trình duyệt / hệ điều hành / in-app / hosting / Private Relay / ASN, cảnh báo khi > 1% và ≥ 5 session trong một nhóm ≥ 200 bản ghi.
 - Lấy mẫu, lưu, TTL (13 tháng), xoá theo yêu cầu GDPR là việc của bạn — xem `examples/express-demo/features.js`. Cập nhật privacy policy: dữ liệu ẩn danh dùng để cải thiện phát hiện.
 - `session.headerSig`: thứ tự header của beacon `load` đầu tiên, chỉ header do trình duyệt sinh ra (bỏ `x-forwarded-*`, `via`, `cf-*`…). Adapter Express tự truyền `req.rawHeaders`; gọi `collect()` trực tiếp thì truyền `rawHeaders` (không có → theo thứ tự của object `headers`). Chỉ làm dữ liệu, không phải luật.

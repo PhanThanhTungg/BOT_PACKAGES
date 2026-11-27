@@ -247,3 +247,25 @@ test('beacon form sạch mang ck 3 tp 3 tr 1 → session.counters + behavior.cli
   assert.ok(req.bot.reasons.includes('behavior.click-teleport'))
   assert.equal(req.bot.type, 'suspicious')
 })
+
+test('bấm trước move đầu tiên của trang → move sau dùng ngưỡng 50 px, không phải 300 px', () => {
+  const p = page()
+  p.down(100, 100) // bấm không kèm move: last = chỗ bấm của trang này
+  p.agent(300, 100); p.agent(500, 100); p.agent(700, 100) // page.click() cách nhau 200 px
+  assert.deepEqual(pick(p.c()), { ck: 4, tp: 4, tr: 1 })
+})
+
+test('kéo-thả HTML5 (không mousemove lúc kéo) rồi bấm ngay chỗ thả / quay lại từ bfcache rồi bấm → tp 0, chỉ miễn một lần', () => {
+  let p = page()
+  p.human(100, 100)
+  p.fire('dragend')
+  p.down(600, 400) // chỗ thả: trang không thấy move nào
+  assert.equal(p.c().tp, 0)
+  p.down(900, 400) // lần miễn đã dùng
+  assert.equal(p.c().tp, 1)
+  p = page()
+  p.human(100, 100)
+  p.fire('pageshow', { persisted: true })
+  p.down(600, 400)
+  assert.equal(p.c().tp, 0)
+})

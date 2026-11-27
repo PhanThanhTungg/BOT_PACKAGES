@@ -129,8 +129,10 @@ Ca agent trong ma trận bot (Browser Use, Skyvern, Claude for Chrome, Comet, Ch
     - patchright `page.click()` 5 nút cách nhau > 300 px (`behavior.click-teleport`);
     - patchright `page.click()` trên form login gọn, các ô cách nhau 50–150 px (`behavior.click-teleport`; < 50 px là giới hạn đã biết, [03 §1](03-ai-agents.md));
     - patchright `page.click()` 3 nút qua 3 trang, mỗi nút cách chỗ click ở trang trước > 300 px (`behavior.click-teleport`, qua `tr`);
-    - puppeteer-extra-stealth giả UA iPhone trên Linux, chỉ `setUserAgent`, **không** `page.emulate()` vì `emulate` bật giả lập cảm ứng nên `mtp > 0` (`client.touch-mismatch`; stealth ẩn `webdriver` nhưng vẫn có thể dính `client.cdp`, nên phải xét `reasons`, không xét `type`);
-    - trình duyệt anti-detect đổi fingerprint mỗi lần tải trang **trong cùng tab** (`client.state-changed`; công cụ ghi ở T21.0; camoufox đặt cấu hình lúc khởi chạy nên không tự làm được, [02 §2](02-consistency-signals.md)).
+    - puppeteer-extra-stealth giả UA iPhone trên Linux, chỉ `setUserAgent`, **không** `page.emulate()` vì `emulate` bật giả lập cảm ứng nên `mtp > 0` (`client.touch-mismatch`; stealth ẩn `webdriver` nhưng vẫn có thể dính `client.cdp`, nên phải xét `reasons`, không xét `type`). `bot-matrix.js` làm ca này bằng patchright `newContext({ userAgent })` không `hasTouch` (cùng hiệu ứng, không thêm phụ thuộc);
+    - trình duyệt anti-detect đổi fingerprint mỗi lần tải trang **trong cùng tab** (`client.state-changed`; công cụ ghi ở T21.0; camoufox đặt cấu hình lúc khởi chạy nên không tự làm được, [02 §2](02-consistency-signals.md)). `bot-matrix.js` có ca tự dựng: patchright `addInitScript` đổi `hardwareConcurrency` 2 → 4 → 8 qua mỗi lần tải trang.
+
+    `bot-matrix.js` tự in ĐẠT / TRƯỢT cho từng ca có script (qua `/api/verdict`); chạy với `HEADED=1` trên máy có GPU.
 
     Ca hồi quy (chỉ kỳ vọng ít nhất `suspicious`, không có id mới): patchright trên AWS, điền form bằng `fill()`. Ghi lại kết quả, không đặt kỳ vọng: agent chạy ở tab nền (thường là `unknown`, [03 §1](03-ai-agents.md)).
 - **DoD**

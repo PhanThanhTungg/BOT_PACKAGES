@@ -41,7 +41,7 @@ export const rescoreWith = (bot, store) => async (s) => {
 
 /**
  * mvp2.1/02 §2 — chỉ đo, không chấm điểm: so hc / dm / mtp với session gần nhất đã xử lý của cùng visitorId (bắt đầu trong 24 giờ),
- * rồi ghi đè mục. Brave làm nhiễu hc / dm theo seed → chỉ so mtp (như client.state-changed của package).
+ * rồi ghi đè mục. Brave làm nhiễu hc theo seed → bỏ hc, vẫn so dm / mtp (như client.state-changed của package).
  * ponytail: Map trong RAM, mất khi khởi động lại / không chung giữa các instance — đủ để đo tần suất
  */
 function visitorHwChanged(visitors, s) {
@@ -50,7 +50,7 @@ function visitorHwChanged(visitors, s) {
   const prev = visitors.get(s.visitorId)
   visitors.set(s.visitorId, { firstSeen: s.firstSeen, hc: c.hc, dm: c.dm, mtp: c.mtp, brave: c.brave })
   if (!prev || Math.abs(s.firstSeen - prev.firstSeen) > DAY) return false
-  const keys = prev.brave || c.brave ? ['mtp'] : ['hc', 'dm', 'mtp']
+  const keys = prev.brave || c.brave ? ['dm', 'mtp'] : ['hc', 'dm', 'mtp']
   return keys.some((k) => prev[k] != null && c[k] != null && prev[k] !== c[k])
 }
 

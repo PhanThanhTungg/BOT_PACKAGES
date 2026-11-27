@@ -176,6 +176,15 @@ test('ingest: IP relay nới ×10 (không bỏ beacon, không rate.ip-flood); v�
   assert.equal(await store.getSession('demo', s), null)
 })
 
+test('ingest: 60 beacon hỏng / phút từ IP relay không làm mất beacon của người khác cùng IP; IP thường thì mất (như MVP2)', async () => {
+  const { bot, store } = await make()
+  const junk = (ip) => bot.collect({ body: '{"v":"0.0.1"}', headers: HDR(SAFARI), ip })
+  const ok = async (ip) => { const sid = randomUUID(); await bot.collect({ body: JSON.stringify({ v: '1.0.0', siteId: 'demo', type: 'load', visitorId: sid, sessionId: sid, pageviewId: randomUUID(), signals: {} }), headers: HDR(SAFARI), ip }); await flush(); return store.getSession('demo', sid) }
+  for (let i = 0; i < 60; i++) { await junk(RELAY_A); await junk(IP_A) }
+  assert.ok(await ok(RELAY_A))
+  assert.equal(await ok(IP_A), null)
+})
+
 test('/bd/c: IP relay gọi 200 lần / 10 phút → không 403; lời giải từ relay không tăng độ khó', async () => {
   const { bot, clear } = await make()
   for (let i = 0; i < 200; i++) assert.ok(await bot.issueChallenge({ siteId: 'demo', ua: SAFARI, ip: RELAY_A }), `lượt ${i + 1}`)
@@ -292,6 +301,17 @@ test('hạn mức /bd/c: 70 session human (140 lượt) không 403, bài ×2; 70
   assert.equal(await k3.bot.issueChallenge({ siteId: 'demo', sessionId: s3, ua: CHROME, ip: IP_A }), false)
 })
 
+// login.html gọi challenge() lúc DOMContentLoaded, trước khi beacon load (requestIdleCallback) tới → lượt đầu luôn retryAfter
+test('hạn mức /bd/c: 150 người CGNAT mỗi người 2 lượt retryAfter trước khi có session rồi giải → không ai 403 (retryAfter không tính hạn mức gốc)', async () => {
+  const k = await make({ challengeDifficulty: { human: 20, suspicious: 50 } })
+  for (let i = 0; i < 150; i++) {
+    const sid = randomUUID()
+    for (let j = 0; j < 2; j++) assert.deepEqual(await k.bot.issueChallenge({ siteId: 'demo', sessionId: sid, ua: CHROME, ip: IP_A }), { retryAfter: 1 }, `người ${i + 1} lượt ${j + 1}`)
+    await k.session({ sid, ip: `14.0.1.${(host++ % 200) + 1}`, ua: CHROME }) // như human(): tránh rate.sessions-per-ip
+    assert.ok((await k.clear({ sid, ua: CHROME, ip: IP_A })).r, `người ${i + 1}`)
+  }
+})
+
 // §3 toFeatures
 test('toFeatures: Brave qua HTTPS → ua.browser brave; Chrome không client.brave; privateRelay', async () => {
   const { bot, store } = await make()
@@ -305,9 +325,22 @@ test('toFeatures: Brave qua HTTPS → ua.browser brave; Chrome không client.bra
   assert.equal(brave.ua.browser, 'brave')
   assert.equal(brave.client.brave, true)
   assert.equal(brave.privateRelay, false)
-  assert.equal(brave.featureVersion, 3)
+  assert.equal(brave.featureVersion, 2)
   const chrome = await send('"Chromium";v="130", "Google Chrome";v="130"', RELAY_A)
   assert.equal(chrome.ua.browser, 'chrome')
   assert.ok(!('brave' in chrome.client))
   assert.equal(chrome.privateRelay, true)
+})
+
+test('T21.4a: mtp / sw / sh / dpr có trong session.client và toFeatures()', async () => {
+  const { bot, store } = await make()
+  const sid = randomUUID()
+  const scr = { mtp: 5, sw: 390, sh: 844, dpr: 3 }
+  await bot.collect({ body: JSON.stringify({ v: '1.0.0', siteId: 'demo', type: 'load', visitorId: sid, sessionId: sid, pageviewId: sid, signals: scr }), headers: HDR(SAFARI), ip: IP_A })
+  await flush()
+  const s = await store.getSession('demo', sid)
+  for (const [k, v] of Object.entries(scr)) {
+    assert.equal(s.client[k], v, `session.client.${k}`)
+    assert.equal(toFeatures(s).client[k], v, `toFeatures.client.${k}`)
+  }
 })

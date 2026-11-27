@@ -39,6 +39,7 @@ IP relay không mang danh tính một người, Apple khuyến nghị xử lý n
 |---|---|---|
 | `rate.sessions-per-ip`, `rate.single-page-sessions` | Đếm | **Không đếm** |
 | Giới hạn ingest (`rateLimitPerIp`, theo IP + site) | Bỏ beacon thừa | **Nới ×10** (vẫn có trần để bảo vệ server). Giữ nguyên trần thì người dùng relay mất beacon và thành `unknown` |
+| Hạn mức beacon hỏng (`BAD_PER_MIN`, beacon trượt schema / phiên bản / `siteId` lạ, cả lượt vào bẫy với `siteId` lạ) | Vượt 60 / phút → bỏ mọi beacon của IP | **Nới ×10**. Giữ nguyên thì một bot gửi rác qua IP relay làm mất beacon của mọi người dùng Apple cùng IP |
 | Cờ `rate.ip-flood` | Ghi khi vượt giới hạn ingest | **Không ghi** |
 | `challengeRateLimitPerIp` (`/bd/c`) | 403 khi vượt | **Nới ×10**. Giữ nguyên thì nhiều người login cùng lúc qua một IP relay bị 403 khi giải challenge |
 | Cờ bẫy theo IP (`honeypot.ip-ua`) | Ghi cờ IP + UA khi dính bẫy, gắn cho mọi session cùng IP + UA trong 1 ngày | **Không ghi, không gắn**. Một crawler đi qua IP relay dính bẫy sẽ gắn cờ mọi người dùng Safari iPhone (cùng UA) trên IP đó. `honeypot.link` theo session vẫn chạy |
@@ -77,6 +78,8 @@ IP relay không mang danh tính một người, Apple khuyến nghị xử lý n
 | Gốc (như MVP2) | Lượt **không** phải session `human` cùng UA (không session, `typeRank !== 0`, khác UA) | `challengeRateLimitPerIp` | Sau khi đã đọc session (`issueChallenge` / `redeemChallenge` vốn đã đọc, không thêm lượt đọc store) |
 
 IP relay: cả hai mức ×10 (§1).
+
+**Lượt `issueChallenge` trả `retryAfter`** (có `sessionId` nhưng session chưa có trong store) chỉ tính hạn mức chung, không tính hạn mức gốc. Lý do: [login.html](../../examples/express-demo/public/login.html) xin bài lúc `DOMContentLoaded`, thường trước khi beacon `load` tới server, nên lượt đầu của người thật luôn rơi vào trường hợp này. Tính vào hạn mức gốc thì 150 người CGNAT login cùng lúc tiêu ~300 lượt gốc cho `retryAfter` và bị 403 trước khi giải được bài nào. Lượt này không phát bài nên không mua được clearance. Kẻ gửi `sessionId` ngẫu nhiên để né hạn mức gốc vẫn tốn một lượt đọc store mỗi lần, và vẫn bị hạn mức chung chặn (đó là việc của hạn mức chung).
 
 **Đánh đổi:** người thật trên CGNAT phải tới > 50 lượt login / 10 phút cùng IP mới bị tăng độ khó (thay vì > 10), và tới ~300 lượt mới bị 403 (thay vì ~60). Bot gửi beacon sạch để có session `human` vẫn bị tăng độ khó, nhưng chậm hơn 5 lần, và một IP mua được tối đa gấp 5 lần số clearance so với MVP2. Tới lúc đó độ khó đã ×2⁶ (bài `human` 50.000 → 3,2 triệu, gần trần `CH_MAX` 5 triệu). Đây là giới hạn đã biết của PoW theo IP ([MVP2 03](../mvp2/03-challenge.md)): PoW chỉ tăng chi phí, không phải bằng chứng.
 
@@ -142,6 +145,8 @@ Thêm vào phần `middleware()` của README `bot-server`:
 | IP relay gửi 1.000 beacon / phút (vượt `rateLimitPerIp` mặc định 600) | Không bỏ beacon (trần ×10); không ghi cờ `rate.ip-flood` |
 | IP relay vượt trần ×10 | Beacon thừa bị bỏ; vẫn không ghi `rate.ip-flood` |
 | IP relay gọi `/bd/c` 200 lần / 10 phút | Không 403 (trần ×10) |
+| IP relay gửi 60 beacon hỏng / phút, rồi một người khác cùng IP gửi beacon hợp lệ | Beacon hợp lệ vẫn được nhận (hạn mức beacon hỏng ×10); IP thường thì bị bỏ (như MVP2) |
+| 150 người CGNAT cùng IP, mỗi người 2 lượt `retryAfter` trước khi có session rồi giải bài | Không ai bị 403 (`retryAfter` chỉ tính hạn mức chung) |
 | Crawler qua IP relay dính bẫy, rồi một session Safari iPhone khác cùng IP gửi beacon | Session đó không có `honeypot.ip-ua`; session crawler vẫn có `honeypot.link` |
 | `middleware()`: IP relay gọi một route 700 lần / phút | Không `api.burst-ip` |
 | Danh sách relay tải lỗi lúc khởi động | Không lỗi, không `ip.private-relay`, hành vi như MVP2 |

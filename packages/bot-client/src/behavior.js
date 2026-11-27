@@ -35,7 +35,7 @@ export function behavior() {
     if (back) back = false
     else if (far(e, 24) || (moves == 1 && jump)) { tp++; if (++run == 3) tr++ }
     else run = 0
-    moves = 0
+    moves = fresh = 0 // last giờ là chỗ bấm của trang này, không còn đọc từ sessionStorage
     last = [e.clientX, e.clientY]
     save()
   }
@@ -52,6 +52,7 @@ export function behavior() {
   // Không capture: chỉ blur của chính window (popup <select> / date picker / autofill, Alt+Tab), không phải blur của ô nhập
   addEventListener('blur', (e) => { if (e.target === self) away() })
   addEventListener('pageshow', (e) => { if (e.persisted) away() })
+  addEventListener('dragend', away) // kéo-thả HTML5: trình duyệt không bắn mousemove trong lúc kéo
   addEventListener('pagehide', save) // Back của chuột / Alt+←: trang sau so với chỗ con trỏ thật, không phải chỗ bấm cuối
   doc.addEventListener('visibilitychange', () => {
     if (doc.visibilityState == 'visible') { since ??= performance.now(); away() }
