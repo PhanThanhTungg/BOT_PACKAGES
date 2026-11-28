@@ -179,6 +179,68 @@ app.use(bot.middleware({ siteId: 'demo', html: { cookie: true } }))  // mount tr
 - **Không bật `cookie` trên route có cache công khai ở CDN**: CDN cache response có `Set-Cookie` là phát cùng một cookie cho mọi người.
 - Chỉ thấy request trang đi qua backend có mount `bot-server`.
 
+## Chống cào nội dung
+
+`html.no-assets`, `nav.direct-entry`, `client.gpu-mismatch` bắt crawler để cấu hình mặc định, nhưng đều né được bằng cấu hình chung (tải mọi stylesheet, xoay IP / UA, `goto(url, { referer })`). Dữ liệu quý (giá, tồn kho) cần thêm công thức dưới. Ví dụ chạy được: `examples/express-demo` (`/api/price`, `/p/:n`).
+
+**(a) Dữ liệu quý chỉ qua API, chỉ nhận clearance gắn session** — lớp bảo vệ chính:
+
+```js
+// Id trong query, không trong path: api.burst-session đếm theo route = path
+app.get('/api/price', bot.middleware({ siteId: 'demo', anonymousClearance: false, apiRateLimit: { session: 60, ip: 300 } }), (req, res) => {
+  const { type, cleared, reasons } = req.bot
+  if (type === 'bot' || !cleared) return res.status(403).json({ challenge: true })
+  if (reasons.includes('api.burst-session')) return res.sendStatus(429)
+  res.json({ price: priceOf(req.query.id) })
+})
+```
+
+```js
+// Trình duyệt: thử lại ĐÚNG MỘT lần — bot.challenge() có thể trả true nhờ bài không session (session chưa ghi xong) mà route không nhận
+const get = () => fetch('/api/price?id=1', { headers: bot.headers() })
+let r = await get()
+if (r.status === 403 && (await bot.challenge())) r = await get()
+if (!r.ok) showMessage('Không tải được giá. Tắt chặn script của trang này rồi tải lại.')
+```
+
+- `anonymousClearance: false`: bài không session ai cũng giải được, kể cả client HTTP không chạy JS, nên route này chỉ nhận clearance của session đang dùng (cùng UA, cùng ASN). Crawler không có session (client HTTP không giả beacon, trình duyệt chặn `bot-client`) không lấy được dữ liệu.
+- **Không chặn được** crawler có session `human`: trình duyệt stealth / anti-detect chạy `bot-client` thật, hoặc client HTTP giả beacon `load` rồi tự giải PoW (SHA-256, dưới 1 giây). Chúng chỉ phải trả: giả beacon, một lời giải cho mỗi session × ASN, và `apiRateLimit` — đặt chặt cho route này. `challengeDifficulty` là option chung của `createBotServer`, tăng nó là tăng cho mọi route (đo trên điện thoại tầm thấp trước).
+- Người thật bị chặn ở route này: chặn script `bot-client` (không có session), và đổi Wi-Fi ↔ 4G giữa session (session lệch ASN; tải lại trang vẫn giữ `sessionId`, mở tab mới mới hết). Chỉ đặt trên route dữ liệu quý, phần còn lại của trang vẫn hiển thị, và hiện thông báo rõ thay vì lặp.
+
+**(b) Route HTML: client không tải CSS mồi nhận trang xác minh** (sau khi đã cài [CSS mồi](#scraper-không-chạy-js-middleware-html-true)):
+
+```js
+app.get('/p/:id', (req, res) => {
+  if (req.bot.reasons.includes('html.no-assets')) {
+    // Chỉ có thẻ CSS mồi + tự tải lại: trình duyệt (kể cả tắt JS) tải CSS nên lần sau qua. Không đặt PoW ở đây
+    return res.status(403).set('Cache-Control', 'no-store').type('html')
+      .send(`<!doctype html><meta http-equiv="refresh" content="1">${req.bot.assetTag}<p>Đang kiểm tra trình duyệt…</p>`)
+  }
+  res.send(render(req.params.id, req.bot.assetTag))
+})
+```
+
+**(c) Fingerprint TLS (JA4)** — package không tự tính. Proxy TLS phía trước (nginx có module JA4, HAProxy + Lua) ghi JA4 vào một header do proxy đặt (luôn ghi đè header cùng tên client gửi lên), site tự so với danh sách của mình rồi nạp qua `extraSignals`:
+
+```js
+const bot = createBotServer({ …, extraSignals: { 'tls.ja4-library': { weight: 60, group: 'direct', family: 'tls' } } })
+const LIBRARY_JA4 = new Set([/* JA4 của python-requests, Go net/http, curl… bạn tự thu */])
+
+app.use('/api', bot.middleware({ siteId: 'demo' }), async (req, res, next) => {
+  if (!LIBRARY_JA4.has(req.get('x-ja4'))) return next()
+  // Chỉ ghi vào session middleware đã nhận (cùng UA / ASN); không session thì chấm riêng request này
+  const sid = req.get('x-bot-session')
+  const v = sid && !req.bot.reasons.includes('api.no-session')
+    ? await bot.addSignals({ siteId: 'demo', sessionId: sid, signals: ['tls.ja4-library'] })
+    : await bot.checkRequest({ siteId: 'demo', ip: req.ip, headers: req.headers, signals: ['tls.ja4-library'] })
+  if (v) req.bot = { ...req.bot, type: v.type, score: v.score, reasons: v.reasons }
+  next()
+})
+```
+
+- `curl_cffi` / `got-scraping` giả được JA4 của Chrome: JA4 chỉ bắt thư viện không giả TLS.
+- Tarpit / dữ liệu mồi trả cho bot là quyết định của site: đọc `req.bot` rồi tự xử lý, package không đụng vào nội dung.
+
 ## Bẫy trong form: `bot.protectForms()`
 
 ```js
