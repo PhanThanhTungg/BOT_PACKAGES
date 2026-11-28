@@ -152,14 +152,18 @@ if (res.status === 401 && (await res.clone().json()).challenge && (await bot.cha
 ## Scraper không chạy JS: `middleware({ html: true })`
 
 ```js
-createBotServer({ …, onNoScriptTraffic: ({ siteId, ip, ua, pages, noCookie }) => save(…) })
+createBotServer({ …, onNoScriptTraffic: ({ siteId, ip, ua, pages, noAssets, noBeacon, noCookie }) => save(…) })
+app.get('/_s/site.css', h.asset)  // CSS mồi — mount trước middleware HTML; đổi đường dẫn bằng option `assetPath`
 app.use(bot.middleware({ siteId: 'demo', html: { cookie: true } }))  // mount trước route trả HTML; html: true nếu không cần cookie
+// Layout: in req.bot.assetTag (`<link rel="stylesheet" href="/_s/site.css">`) vào <head>
 ```
 
-- Chỉ xét `GET` có `Accept` chứa `text/html`, hoặc `Accept` trống / `*/*` mà không có `Sec-Fetch-Dest` (wget, curl, requests); còn lại → `type: 'skipped'`. Request có `_bds` hợp lệ (khách đã có beacon) không tính.
-- IP + UA có ≥ 20 trang trong 10 phút mà không có beacon `load` nào → `onNoScriptTraffic` tối đa 1 lần / IP + UA / 10 phút, và `req.bot.reasons` thêm `html.no-beacon` (trọng số 0).
+- Chỉ xét `GET` có `Accept` chứa `text/html`, hoặc `Accept` trống / `*/*` mà không có `Sec-Fetch-Dest` (wget, curl, requests); còn lại → `type: 'skipped'`. Request prefetch (`Sec-Purpose` / `Purpose: prefetch`) không tính.
+- IP + UA có ≥ 20 trang trong 10 phút mà không có beacon `load` nào → `req.bot.reasons` thêm `html.no-beacon` (trọng số 0). Request có `_bds` hợp lệ (khách đã có beacon) không tính vào luật này.
+- **CSS mồi** (MVP4, shadow): mọi trình duyệt đồ hoạ, kể cả khi tắt JS, tải stylesheet trong `<head>`; client HTTP (`curl_cffi`, `got-scraping`, Scrapy) chỉ lấy HTML. IP + UA có ≥ 20 trang trong 10 phút mà không tải `assetPath` lần nào → `html.no-assets` (trọng số 0, luôn nhóm môi trường: không bao giờ một mình thành `bot`). Xét **cả** request có `_bds` hợp lệ / IP + UA có beacon: beacon không ký nên một beacon giả không được miễn. `h.asset` trả `text/css`, `no-store`, không đọc store; IP không đáng tin / thiếu UA thì không đếm. Đường dẫn mặc định trung tính (không `bot` / `track` / `beacon`), đã dò với EasyList, EasyPrivacy và bộ lọc mặc định của uBlock (29/11/2026): không luật chung nào chặn. Khoá đếm là IP + UA, không có site: nhiều site chung một `bot-server` thì tải CSS ở một site miễn cả các site kia.
+- Có `html.no-beacon` hoặc `html.no-assets` → `onNoScriptTraffic` tối đa 1 lần / IP + UA / 10 phút, với `noAssets` / `noBeacon` (boolean) cho biết luật nào dính.
 - **Chỉ báo cáo, không ghi session, không chặn**: người tắt JS, chặn script, ad-blocker chặn endpoint beacon cũng dính. Lưu lại để báo cáo "crawler không chạy JS" cùng link bẫy.
-- `html: { cookie: true }` đặt cookie `_bdc` (ngẫu nhiên, cookie phiên, `HttpOnly`, `SameSite=Lax`, `Path=/`) và đếm request không mang nó: ≥ 90% không mang → hook có `noCookie: true` + reason `html.no-cookie`. Tách thư viện HTTP (curl, requests, `wget --no-cookies`) khỏi người tắt JS (vẫn giữ cookie → `noCookie: false`). `wget -r` mặc định **giữ** cookie trong một lượt chạy → `noCookie: false`.
+- `html: { cookie: true }` đặt cookie `_bdc` (ngẫu nhiên, cookie phiên, `HttpOnly`, `SameSite=Lax`, `Path=/`) và đếm request không mang nó: ≥ 90% không mang → hook có `noCookie: true` + reason `html.no-cookie` (chỉ xét cùng `html.no-beacon`). Tách thư viện HTTP (curl, requests, `wget --no-cookies`) khỏi người tắt JS (vẫn giữ cookie → `noCookie: false`). `wget -r` mặc định **giữ** cookie trong một lượt chạy → `noCookie: false`.
 - **Không bật `cookie` trên route có cache công khai ở CDN**: CDN cache response có `Set-Cookie` là phát cùng một cookie cho mọi người.
 - Chỉ thấy request trang đi qua backend có mount `bot-server`.
 

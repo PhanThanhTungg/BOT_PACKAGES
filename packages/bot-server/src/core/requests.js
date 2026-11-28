@@ -13,8 +13,9 @@ const agentFlag = (type, rep, verifiedBot) => type === 'good-bot' && rep.isAgent
 /** 00 §4: chấm request (checkRequest / middleware), route HTML không chạy JS, báo kết quả login (reportOutcome). */
 export function requests(ctx) {
   const { opts, store, report, sites, shared, counter, rep, signalsOf, ipInfo, isRelay, trust } = ctx
-  const { sessions, challenge, auth, beaconsPerIpUa } = ctx
-  const { onNoScriptTraffic } = opts
+  const { sessions, challenge, auth, beaconsPerIpUa, assetsPerIpUa } = ctx
+  const { onNoScriptTraffic, assetPath = '/_s/site.css' } = opts
+  const assetTag = `<link rel="stylesheet" href="${assetPath}">`
 
   // 00 §4 bước 2: tần suất theo route, chỉ đếm (ngưỡng theo route nên so ở ngoài)
   const apiPerSession = counter('api-s', 60)
@@ -22,6 +23,7 @@ export function requests(ctx) {
   // 00 §4 route HTML: trang / beacon load theo site + IP + hash(UA), cửa sổ 10 phút
   const htmlPages = counter('html', 600)
   const htmlNoCookie = counter('html-nc', 600)
+  const htmlAll = counter('html-all', 600) // mvp4/01 §1: html.no-assets đếm cả request có session
   const noScriptNotified = shared.flags('noscript', { max: 100_000, ttl: 600_000 })
 
   // req → { site, sid, ip, route, relay, verified }: middleware() ghi, reportOutcome() / htmlCheck() đọc
@@ -53,30 +55,46 @@ export function requests(ctx) {
     return [...ids, ...authIds]
   }
 
-  // Route HTML: nhiều trang từ một IP + UA mà không có beacon nào → scraper không chạy JS.
-  // Chỉ báo cáo qua hook + reason trọng số 0: không ghi session, không chặn.
-  async function htmlCheck(req, res, withCookie) {
-    const c = reqCtx.get(req)
-    // skip / lỗi / có _bds hợp lệ (khách đã có beacon) / IP không đáng tin / bot tốt đã xác thực (Googlebot… không phải scraper ẩn)
-    if (!c || c.sid || !c.ip || c.verified) return
-
-    const ua = uaOf(req.headers['user-agent'])
+  // html.no-beacon: IP + UA ≥ 20 trang không session mà không có beacon nào → scraper không chạy JS. Trả { noCookie } / null
+  async function noBeacon(req, res, k, withCookie) {
     const hasCookie = cookieOf(req.headers, '_bdc') !== undefined
     if (withCookie && !hasCookie) {
       addCookie(res, `_bdc=${randomBytes(12).toString('base64url')}; Path=/; HttpOnly; SameSite=Lax`)
     }
 
-    const k = `${c.site}\n${c.ip}\n${uaHash(ua)}`
     const pages = await count(htmlPages, k)
     const noCk = withCookie && !hasCookie ? await count(htmlNoCookie, k) : 0
-    if (pages < 20 || (await beaconsPerIpUa.get(k))?.consumedPoints) return
+    if (pages < 20 || (await beaconsPerIpUa.get(k))?.consumedPoints) return null
 
-    const noCookie = withCookie && (noCk || (await htmlNoCookie.get(k))?.consumedPoints || 0) >= pages * 0.9
-    req.bot.reasons.push('html.no-beacon', ...(noCookie ? ['html.no-cookie'] : []))
+    return { noCookie: withCookie && (noCk || (await htmlNoCookie.get(k))?.consumedPoints || 0) >= pages * 0.9 }
+  }
+
+  // Route HTML. mvp4/01 §1: html.no-assets (≥ 20 trang, không tải CSS mồi → không phải trình duyệt) xét độc lập với
+  // beacon và _bds: một beacon giả không miễn được. Chỉ báo cáo qua hook + reason trọng số 0: không ghi session, không chặn.
+  async function htmlCheck(req, res, withCookie) {
+    const c = reqCtx.get(req)
+    // skip / lỗi / IP không đáng tin / bot tốt đã xác thực (Googlebot… không phải scraper ẩn)
+    if (!c || !c.ip || c.verified) return
+    // Trình duyệt prefetch HTML mà chưa tải CSS
+    const h = req.headers
+    if (/prefetch|prerender/i.test(`${h['sec-purpose'] ?? ''} ${h.purpose ?? ''}`)) return
+
+    const ua = uaOf(h['user-agent'])
+    const uah = uaHash(ua)
+    const k = `${c.site}\n${c.ip}\n${uah}`
+    // Có _bds hợp lệ = khách đã có beacon → không xét html.no-beacon
+    const [pages, nb] = await Promise.all([count(htmlAll, k), c.sid ? null : noBeacon(req, res, k, withCookie)])
+    // shortcut: khoá CSS mồi không có site (đường dẫn cố định không mang siteId), nhiều site chung một bot-server
+    // thì tải CSS ở site này miễn cả site kia — thêm siteId vào assetTag nếu cần tách
+    const noAssets = pages >= 20 && !(await assetsPerIpUa.get(`${c.ip}\n${uah}`))?.consumedPoints
+    if (nb) req.bot.reasons.push('html.no-beacon', ...(nb.noCookie ? ['html.no-cookie'] : []))
+    if (noAssets) req.bot.reasons.push('html.no-assets')
+    if (!nb && !noAssets) return
 
     if (await noScriptNotified.claim(k)) {
       try {
-        await onNoScriptTraffic?.({ siteId: c.site, ip: c.ip, ua, pages, ...(withCookie && { noCookie }) })
+        const cookie = withCookie && nb && { noCookie: nb.noCookie }
+        await onNoScriptTraffic?.({ siteId: c.site, ip: c.ip, ua, pages, noAssets, noBeacon: !!nb, ...cookie })
       } catch (e) {
         report(e)
       }
@@ -84,6 +102,14 @@ export function requests(ctx) {
   }
 
   return {
+    /** mvp4/01 §1: một lượt tải CSS mồi (h.asset). IP không đáng tin / thiếu UA → không đếm. Không đọc store, không throw. */
+    async assetHit({ ip, ua } = {}) {
+      ip = normIp(ip)
+      ua = uaOf(ua)
+      if (trust.off || !ip || !ua) return
+      try { await assetsPerIpUa.penalty(`${ipBucket(ip)}\n${uaHash(ua)}`) } catch (e) { report(e) }
+    },
+
     /**
      * mvp2/05: site báo kết quả login, gọi sau middleware(). Không throw, không chờ.
      * key: định danh tài khoản — chỉ hash của nó vào bộ đếm có TTL.
@@ -181,6 +207,7 @@ export function requests(ctx) {
         }
 
         if (html) {
+          req.bot.assetTag = assetTag // mvp4/01 §1: site in vào <head> của layout
           try { await htmlCheck(req, res, !!html.cookie) } catch (e) { report(e) }
         }
         next()

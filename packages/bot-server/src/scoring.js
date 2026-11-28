@@ -83,6 +83,8 @@ const TABLE = {
   // mvp2/00 §4 route HTML — chỉ báo cáo
   'html.no-beacon': [0, E],
   'html.no-cookie': [0, E],
+  // mvp4/00 §4 — 0 (shadow) tới bản minor bật trọng số của MVP4 (T4.9). Dự kiến 40. Luôn môi trường: bộ đếm IP + UA
+  'html.no-assets': [0, E],
 }
 // Họ: các tín hiệu cùng một sự việc, chỉ tính cái nặng nhất. Id khác là họ riêng.
 const FAMILY = {

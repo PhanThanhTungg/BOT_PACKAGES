@@ -79,6 +79,12 @@ export function expressHandlers(bot) {
       (err, req, res, next) => res.status(err.status === 413 ? 413 : 403).end(),
     ],
 
+    // mvp4/01 §1: CSS mồi. Mount: app.get(assetPath, h.asset) (mặc định '/_s/site.css')
+    async asset(req, res) {
+      await bot.assetHit({ ip: req.ip, ua: req.get('user-agent') })
+      res.set('Cache-Control', 'no-store').type('text/css').send('/**/')
+    },
+
     async trap(req, res) {
       if (!isTrapNoise(req)) {
         try {

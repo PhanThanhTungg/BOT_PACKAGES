@@ -49,6 +49,7 @@ app.post('/bd/e', h.collect)
 app.options('/bd/e', h.collect)
 app.get('/bd/t/:siteId/:token', h.trap)
 app.get('/bd/c', h.challenge)
+app.get('/_s/site.css', h.asset) // mvp4/01: CSS mồi, trước middleware HTML
 app.post('/bd/c', h.challenge)
 
 // mvp2/00 §4: middleware chỉ gắn nhãn req.bot. Chỉ mount lên route do trình duyệt gọi; webhook / app mobile → skip.
@@ -121,15 +122,15 @@ app.use('/assets', express.static(dirname(fileURLToPath(import.meta.resolve('@ph
 // mvp2/00 §4 route HTML: đếm trang không có beacon (scraper không chạy JS) → onNoScriptTraffic. Chỉ báo cáo, không chặn.
 // cookie: true đặt _bdc — không bật trên route có cache công khai ở CDN.
 app.use(bot.middleware({ siteId: SITE, html: { cookie: true } }))
-// 30 trang sản phẩm trỏ lẫn nhau để thử wget -r
-const page = (n) => `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Sản phẩm ${n}</title>
+// 30 trang sản phẩm trỏ lẫn nhau để thử wget -r. assetTag: CSS mồi (mvp4/01)
+const page = (n, bot) => `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Sản phẩm ${n}</title>${bot.assetTag ?? ''}
 <script src="/assets/bot-client.js" data-endpoint="/bd/e" data-site="demo" data-behavior-detail data-trap="/bd/t" data-cookie defer></script></head>
 <body><h1>Sản phẩm ${n}</h1><p><a href="/">Trang chủ</a></p>
 <p>${Array.from({ length: 30 }, (_, i) => `<a href="/p/${i + 1}">${i + 1}</a>`).join(' ')}</p></body></html>`
 app.get('/p/:n', (req, res) => {
   const n = Number(req.params.n)
   if (!(Number.isInteger(n) && n >= 1 && n <= 30)) return res.sendStatus(404)
-  res.type('html').send(page(n))
+  res.type('html').send(page(n, req.bot))
 })
 app.use(express.static(fileURLToPath(new URL('public', import.meta.url))))
 
