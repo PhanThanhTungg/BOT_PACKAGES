@@ -12,6 +12,8 @@ Nguyên tắc riêng tư giữ nguyên MVP1: **không gửi toạ độ, không 
 
 **Bật bằng option client** `init({ behaviorDetail: true })`, mặc định `false`. Không có option thì không gắn listener nào của phần này và không gửi `bx`; bộ đếm C5a của MVP1 vẫn chạy như cũ. Tắt mặc định vì thống kê nhịp gõ phím có thể bị coi là sinh trắc hành vi: bên dùng bật khi pháp lý của mình đồng ý ([00 §2](00-scope.md#2-điều-kiện-bắt-đầu)). Server không cần option: có `bx` thì chấm, không có thì bỏ qua luật §2.
 
+**Theo consent của khách.** Chỉ thu `bx` khi có option **và** `consent()` không trả `false` ([MVP1 01 §5](../mvp1/01-storefront-script.md#5-consent-quyền-riêng-tư)). Với `requireConsent: false` (mặc định), khách từ chối thì client vẫn chạy và gửi beacon như MVP1 (bộ đếm C5a vẫn có), nhưng không gắn listener của phần này, không gửi `bx`. Option của site là "pháp lý của site cho phép thu", consent là "khách này cho phép": thiếu một trong hai thì không thu. Hệ quả: bot không bấm đồng ý trên site có banner thì không có `bx`, cùng loại với giới hạn "bot gỡ `bx`" bên dưới.
+
 **Giới hạn đã biết: bot gỡ `bx`.** Server không phân biệt được "site không bật `behaviorDetail`" với "bot đã bỏ `bx` khỏi beacon". Bot stealth chặn request beacon (ví dụ `page.route`) và xoá `bx` là né được cả C5b lẫn C5c, rẻ hơn nhiều so với giả chuột / phím. Cùng loại với giới hạn beacon giả của [MVP2 00 §4](../mvp2/00-scope.md#botmiddleware); C5b chỉ bắt bot không can thiệp vào beacon. Xem lại khi số liệu cho thấy nhiều session có tương tác mà thiếu `bx` trên site đã bật option; cách sửa khi đó là option server theo site (`behaviorDetail: true`) để beacon `leave` có tương tác mà thiếu `bx` thành dữ liệu / tín hiệu shadow.
 
 Mọi số liệu cộng dồn online (thuật toán Welford cho trung bình / phương sai), bộ nhớ O(1), listener `passive`. Gửi trong trường `bx` ở **cấp ngoài cùng** của beacon `leave` / `load-leave` (ngang hàng `signals`, không nằm trong `signals`).
@@ -172,4 +174,6 @@ Spike ghi thêm `outerHeight` / `innerHeight` của Chrome headless (mới và c
 | Người dùng gõ một nửa form, chuyển tab, quay lại gõ tiếp rồi gửi | `bx` chỉ có phần trước khi chuyển tab (§1, thời điểm gửi) |
 | Chrome headless (Puppeteer) có `outerHeight === innerHeight` | Không đếm `scrEq` |
 | `init()` không có `behaviorDetail` | Không gắn listener `pointermove` / `keydown` / `wheel` của phần này, beacon không có `bx`; bộ đếm C5a vẫn gửi |
+| `init({ behaviorDetail: true, consent: () => false })` (`requireConsent` mặc định `false`) | Vẫn gửi beacon như MVP1, bộ đếm C5a vẫn gửi; không gắn listener của phần này, beacon không có `bx` |
+| `init({ behaviorDetail: true, consent })`, `consent()` ném lỗi | Như `consent()` trả `false` (cùng cách xử lý của MVP1): không có `bx` |
 | Beacon không có `bx` (client cũ, hoặc không bật option) | Không xét luật §2, không lỗi |

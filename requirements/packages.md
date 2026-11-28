@@ -182,7 +182,7 @@ MVP2–3, MVP10–11 thêm trường: `asn`, `asns`, `asnOrg`, `country`, `tz`, 
 | `bot.close()` | MVP2 | Xả hàng đợi khi tắt process (SIGTERM) | [mvp2/07](mvp2/07-infra-scale.md) |
 | `toFeatures(session)` | MVP2 | Hàm thuần trích đặc trưng không PII cho dữ liệu train. Bên dùng tự gọi khi coi session đã kết thúc | [mvp2/06](mvp2/06-labels-and-data.md) |
 | `collect({ ..., rawHeaders })` | MVP2 | Header theo thứ tự gốc, để ghi `headerSig` (chỉ làm dữ liệu) | [mvp2/06](mvp2/06-labels-and-data.md) |
-| Client `init({ behaviorDetail })` | MVP3 | Thu đặc trưng hành vi chi tiết `bx` (chuột, phím, cuộn); tắt mặc định | [mvp3/02](mvp3/02-behavior-detail.md) |
+| Client `init({ behaviorDetail })` | MVP3 | Thu đặc trưng hành vi chi tiết `bx` (chuột, phím, cuộn); tắt mặc định; `consent()` trả `false` thì không thu | [mvp3/02](mvp3/02-behavior-detail.md) |
 | `crossSite`, `fpPepper`; `resolveSite()` trả thêm `networkSharing`; client `init({ fingerprint, fpConsent })` | MVP10 | Chỉ cho bên vận hành nhiều site. Bật ở cả hai phía: client `fingerprint: true` để gửi `fpc`, server `crossSite: true` + `redis` để dùng; Redis không được chạy cluster mode | [mvp10/01](mvp10/01-cross-shop.md) |
 | `extraSignals: { [id]: { ..., derived? } }` | MVP10 | Khai id của bên dùng là tín hiệu dẫn xuất (lấy từ kết luận của hệ thống phát hiện khác): không góp vào bộ đếm xuyên site, không tạo nhãn | [mvp10/04 §2](mvp10/04-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất) |
 | `mlModel`, `mlModelVersion` | MVP11 | Ghi đè mô hình mặc định kèm package | [mvp11/01](mvp11/01-ml-model.md) |
