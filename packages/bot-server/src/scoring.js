@@ -86,6 +86,7 @@ const TABLE = {
   // mvp4/00 §4 — 0 (shadow) tới bản minor bật trọng số của MVP4 (T4.9). Dự kiến 40. Luôn môi trường: bộ đếm IP + UA
   'html.no-assets': [0, E],
   'nav.direct-entry': [0, D], // mvp4/02, dự kiến 40
+  'client.gpu-mismatch': [0, D], // mvp4/03 §1, dự kiến 50
 }
 // Họ: các tín hiệu cùng một sự việc, chỉ tính cái nặng nhất. Id khác là họ riêng.
 const FAMILY = {
@@ -94,6 +95,7 @@ const FAMILY = {
   'client.uach-mismatch': 'ua',
   'client.worker-ua-mismatch': 'ua',
   'client.touch-mismatch': 'ua',
+  'client.gpu-mismatch': 'ua', // mvp4/00 §4: cùng sự việc "khai nền tảng sai"
   'header.ch-mismatch': 'ua',
   'header.ch-on-non-chromium': 'ua',
 

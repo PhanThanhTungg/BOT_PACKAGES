@@ -42,15 +42,17 @@ test('mỗi luật C1–C3d kích hoạt đúng khi giá trị thô lệch', () 
     [{ worker: { ...human().worker, hc: 4 } }, 'client.worker-mismatch'],
     [{ worker: { ...human().worker, ua: 'x' } }, 'client.worker-ua-mismatch'],
     [{ tamperedRender: ['HTMLCanvasElement.toDataURL'] }, 'client.tampered-render'],
+    [{ renderer: 'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)', worker: undefined }, 'client.gpu-mismatch'],
   ]
   for (const [o, id] of cases) assert.deepEqual(ids(o), [id], id)
 })
 
 test('ngoại lệ mobile / iOS / WebView: không no-window-chrome, no-plugins, no-browser-ui', () => {
-  const o = { ua: IPHONE, platform: 'iPhone', chrome: false, plugins: 0, oh: 700, uach: undefined, worker: undefined }
+  const o = { ua: IPHONE, platform: 'iPhone', chrome: false, plugins: 0, oh: 700, uach: undefined, worker: undefined, renderer: 'Apple GPU' }
   assert.deepEqual(loadSignals(human(o), { 'user-agent': IPHONE }), [])
   const wv = 'Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/154.0.0.0 Mobile Safari/537.36'
-  assert.deepEqual(loadSignals(human({ ua: wv, platform: 'Linux armv8l', chrome: false, plugins: 0, oh: 700, uach: undefined, worker: undefined }), { 'user-agent': wv }), [])
+  const android = { ua: wv, platform: 'Linux armv8l', chrome: false, plugins: 0, oh: 700, uach: undefined, worker: undefined, renderer: 'Adreno (TM) 740' }
+  assert.deepEqual(loadSignals(human(android), { 'user-agent': wv }), [])
 })
 
 test('thiếu header / thiếu giá trị / sai kiểu → không tín hiệu (fail open)', () => {

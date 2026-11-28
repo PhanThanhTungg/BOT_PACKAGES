@@ -1,5 +1,6 @@
 // 02 — quy giá trị thô của bot-client ra id tín hiệu. Trọng số / nhóm / họ ở scoring (06).
 // Payload chưa qua schema (03) → mọi phép so sánh tự kiểm kiểu, sai kiểu thì coi như không có (fail open).
+import { uaFeatures } from '../features.js'
 
 const str = (x) => typeof x == 'string'
 const count = (x) => (typeof x == 'number' && x > 0 && x < Infinity ? x : 0)
@@ -36,6 +37,27 @@ const WORKER_KEYS = ['hc', 'dm', 'langs', 'renderer']
 const same = (a, b) => a == null || b == null || String(a) === String(b)
 const differ = (a, b) => str(a) && str(b) && a !== b
 
+// mvp4/03 §1: renderer phần mềm (đã có client.headless-renderer) và máy ảo / VDI (người thật) không xét
+const VIRTUAL = /SwiftShader|llvmpipe|Software|VMware|VirtualBox|Parallels|Microsoft Basic Render/i
+const MOBILE_GPU = /Adreno|Mali|PowerVR/
+// Hệ điều hành theo UA → renderer mâu thuẫn chắc chắn
+const GPU_CONFLICT = {
+  windows: (r) => /Apple M|Apple GPU|Metal/.test(r) || (MOBILE_GPU.test(r) && !(/ANGLE/.test(r) && /Direct3D/.test(r))),
+  macos: (r) => /Direct3D|D3D11/.test(r) || MOBILE_GPU.test(r),
+  android: (r) => /Direct3D|Metal|Apple/.test(r),
+  // 'WebKit WebGL': WebKit không có WEBGL_debug_renderer_info → chuỗi chung, không phải GPU khác
+  ios: (r) => !/^Apple( GPU)?$/.test(r) && !/^(WebKit|Mozilla)\b/.test(r),
+}
+
+/**
+ * mvp4/03 §1 (C3e): GPU thật lộ ra dưới UA giả của anti-detect browser. `ua` = uaFeatures(UA), `renderer` = WebGL renderer.
+ * Chỉ cặp chắc chắn mâu thuẫn; renderer rỗng / phần mềm / máy ảo → false.
+ */
+export function gpuMismatch(ua, renderer) {
+  if (!str(renderer) || !renderer || VIRTUAL.test(renderer)) return false
+  return !!GPU_CONFLICT[ua.os]?.(renderer)
+}
+
 /** Tín hiệu từ beacon `load` / `load-leave` (C1–C3d). `headers` là header của chính beacon. */
 export function loadSignals(s, headers = {}) {
   const out = []
@@ -67,6 +89,7 @@ export function loadSignals(s, headers = {}) {
   add('client.worker-ua-mismatch', !!w && (differ(w.ua, s.ua) || differ(w.platform, s.platform)))
   add('client.tampered-render', has(s.tamperedRender))
   add('client.touch-mismatch', touchUa && s.mtp === 0)
+  add('client.gpu-mismatch', gpuMismatch(uaFeatures(ua), s.renderer))
   return out
 }
 

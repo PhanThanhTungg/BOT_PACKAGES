@@ -16,6 +16,11 @@ Bản patch `1.0.x` đổi hành vi Web Bot Auth, đọc trước khi nâng cấ
 - Server không cần cấu hình: có `bx` thì chấm, không có thì bỏ qua. Tín hiệu `behavior.robotic-mouse` / `synthetic-input` / `robotic-typing` / `uniform-scroll` có trọng số **0** (chỉ nằm trong `reasons`) cho tới bản minor bật trọng số của MVP3.
 - **Store tự viết:** `mergeSession` phải nối `delta.bx` vào `session.bx`, giữ 10 phần tử đầu (xem `examples/mongo-store`). Không làm thì mất `bx`, không lỗi.
 
+## GPU lệch nền tảng (MVP4, shadow): `client.gpu-mismatch`
+
+- Anti-detect browser (GoLogin, AdsPower…) giả UA / fingerprint nhất quán nhưng WebGL vẫn lộ GPU của máy thật: hồ sơ khai Windows chạy trên Mac báo `Apple M2`. Server so `renderer` (đã thu từ MVP1) với hệ điều hành của UA, chỉ bắt cặp chắc chắn mâu thuẫn. Trọng số **0** tới bản minor bật trọng số của MVP4; cùng họ `ua` với `client.platform-mismatch`.
+- Không xét renderer phần mềm (`SwiftShader`, `llvmpipe`: đã có `client.headless-renderer`) và máy ảo / VDI (`Parallels`, `VMware`, `VirtualBox`, `Microsoft Basic Render`): Windows trong Parallels trên Mac là người thật.
+
 ## Mẫu điều hướng (MVP4, shadow): `nav.direct-entry`
 
 - `bot-client` gửi `nav` (loại điều hướng theo Navigation Timing: `navigate` / `reload` / `back_forward` / `prerender`) trong beacon load đầu tiên của trang; load của SPA và bfcache không có `nav`. Không gửi URL.
