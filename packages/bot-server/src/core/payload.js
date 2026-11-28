@@ -22,6 +22,7 @@ export const validate = new Ajv({ removeAdditional: true }).compile({
     pageviewId: ID,
     path: { type: 'string', maxLength: 2048 },
     referrerHost: { type: 'string', maxLength: 253 },
+    nav: { type: 'string', enum: ['navigate', 'reload', 'back_forward', 'prerender'] }, // mvp4/02 §1
     signals: { type: 'object' },
     bx: {}, // mvp3/02 §1: kiểm tra riêng (cleanBx) — sai thì chỉ bỏ bx, không bỏ cả beacon
   },

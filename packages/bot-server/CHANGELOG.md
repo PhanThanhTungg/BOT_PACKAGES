@@ -19,6 +19,7 @@ Bản shadow đầu tiên của MVP3 cũng là bản npm đầu tiên chứa cod
 
 - CSS mồi (A9): option `assetPath` (mặc định `/_s/site.css`), adapter `h.asset`, method `assetHit({ ip, ua })`, `req.bot.assetTag` trên route `middleware({ html })`. Tín hiệu `html.no-assets` (trọng số 0, môi trường, chỉ trong `req.bot`): IP + UA ≥ 20 trang HTML / 10 phút mà không tải CSS mồi lần nào — xét **cả** request có `_bds` / IP + UA có beacon.
 - `onNoScriptTraffic` gọi khi có `html.no-beacon` **hoặc** `html.no-assets`, nhận thêm `noAssets`, `noBeacon`; `noCookie` chỉ có khi có `html.no-beacon`. Request `Sec-Purpose` / `Purpose: prefetch` không tính vào bộ đếm trang.
+- Beacon `load` / `load-leave` nhận trường `nav` (`navigate` / `reload` / `back_forward` / `prerender`, loại điều hướng theo Navigation Timing). `bot-client` chỉ gửi ở beacon load đầu tiên của document. Server cũ bỏ trường này, không lỗi.
 - `middleware({ anonymousClearance: false })`: clearance không session không tính là `cleared` trên route đó (không thêm reason). Mặc định `true`, hành vi cũ. Dùng cho API trả dữ liệu quý (giá, tồn kho).
 
 

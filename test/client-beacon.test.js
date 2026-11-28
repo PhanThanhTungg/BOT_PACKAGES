@@ -76,6 +76,37 @@ test('đóng trước lúc rảnh → load-leave; SPA đổi pathname → leave 
   assert.equal(new Set(sent.map((b) => b.sessionId)).size, 1)
 })
 
+// mvp4/02 §1
+test('nav: bốn loại điều hướng gửi ở beacon load đầu; load của SPA / leave không có nav', async (t) => {
+  const real = performance
+  t.after(() => { g.performance = real })
+  for (const type of ['navigate', 'reload', 'back_forward', 'prerender']) {
+    sent = []
+    g.__bd = undefined
+    g.location.pathname = '/a'
+    g.performance = { now: () => real.now(), getEntriesByType: (k) => (k === 'navigation' ? [{ type }] : []) }
+    init(opts)
+    await runIdle()
+    g.location.pathname = '/b'; fire(g.navigation, 'currententrychange')
+    assert.deepEqual(types(), ['load', 'leave', 'load'])
+    assert.deepEqual(sent.map((b) => b.nav), [type, undefined, undefined])
+  }
+})
+
+test('nav: không có Navigation Timing (hoặc ném lỗi) → không gửi nav, beacon vẫn đi', async (t) => {
+  const real = performance
+  t.after(() => { g.performance = real })
+  for (const getEntriesByType of [undefined, () => [], () => { throw new Error('x') }]) {
+    sent = []
+    g.__bd = undefined
+    g.performance = { now: () => real.now(), getEntriesByType }
+    init(opts)
+    await runIdle()
+    assert.deepEqual(types(), ['load'])
+    assert.ok(!('nav' in sent[0]))
+  }
+})
+
 test('consent / requireConsent; init lần hai trả cùng object', () => {
   assert.equal(init({ ...opts, consent: () => false, requireConsent: true }), undefined)
   assert.deepEqual(g.localStorage, {})

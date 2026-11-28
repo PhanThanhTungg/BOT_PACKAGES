@@ -87,8 +87,14 @@ export function init(opts = {}) {
     let loaded
     let left
     let ready
+    // mvp4/02 §1: loại điều hướng của document, chỉ gửi ở beacon load đầu tiên — load của SPA / bfcache không phải điều hướng mới
+    let navType
+    try {
+      navType = performance.getEntriesByType('navigation')[0]?.type
+    } catch {}
 
     const send = (type, signals, bx) => {
+      const isLoad = type == 'load' || type == 'load-leave'
       const body = JSON.stringify({
         v: V,
         siteId: opts.siteId,
@@ -98,9 +104,11 @@ export function init(opts = {}) {
         pageviewId,
         path,
         referrerHost: doc.referrer && new URL(doc.referrer).host,
+        nav: isLoad ? navType : undefined,
         signals,
         bx,
       })
+      if (isLoad) navType = undefined
       post(opts.endpoint, body)
     }
 
