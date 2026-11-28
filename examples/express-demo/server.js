@@ -52,6 +52,19 @@ app.get('/bd/c', h.challenge)
 app.get('/_s/site.css', h.asset) // mvp4/01: CSS mồi, trước middleware HTML
 app.post('/bd/c', h.challenge)
 
+// mvp4/00 T4.7 (a): dữ liệu quý (giá) chỉ qua API, chỉ nhận clearance gắn với session (không nhận bài không session:
+// ai cũng giải được, kể cả client HTTP không chạy JS). Mount trước app.use('/api') để một request chỉ được chấm một lần.
+// Số trang trong query, không trong path: api.burst-session đếm theo route = path.
+app.get('/api/price', bot.middleware({ siteId: SITE, anonymousClearance: false, apiRateLimit: { session: 60, ip: 300 } }), (req, res) => {
+  const { type, cleared, reasons } = req.bot
+  console.log('price', req.query.n, type, cleared, reasons.join(' '))
+  if (type === 'bot' || !cleared) return res.status(403).json({ challenge: true })
+  if (reasons.includes('api.burst-session')) return res.status(429).json({ error: 'slow down' })
+  const n = Number(req.query.n)
+  if (!(Number.isInteger(n) && n >= 1 && n <= 30)) return res.sendStatus(404)
+  res.json({ price: 100_000 + n * 5_000 })
+})
+
 // mvp2/00 §4: middleware chỉ gắn nhãn req.bot. Chỉ mount lên route do trình duyệt gọi; webhook / app mobile → skip.
 // Body parse trước middleware để authKey đọc được email (auth.key-targeted)
 app.use('/api', express.urlencoded({ extended: false }), bot.middleware({
@@ -122,10 +135,24 @@ app.use('/assets', express.static(dirname(fileURLToPath(import.meta.resolve('@ph
 // mvp2/00 §4 route HTML: đếm trang không có beacon (scraper không chạy JS) → onNoScriptTraffic. Chỉ báo cáo, không chặn.
 // cookie: true đặt _bdc — không bật trên route có cache công khai ở CDN.
 app.use(bot.middleware({ siteId: SITE, html: { cookie: true } }))
-// 30 trang sản phẩm trỏ lẫn nhau để thử wget -r. assetTag: CSS mồi (mvp4/01)
+// 30 trang sản phẩm trỏ lẫn nhau để thử wget -r. assetTag: CSS mồi (mvp4/01).
+// Giá nạp qua /api/price (T4.7 a): 403 → bot.challenge() → thử lại đúng một lần → thông báo, không lặp
 const page = (n, bot) => `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Sản phẩm ${n}</title>${bot.assetTag ?? ''}
-<script src="/assets/bot-client.js" data-endpoint="/bd/e" data-site="demo" data-behavior-detail data-trap="/bd/t" data-cookie defer></script></head>
-<body><h1>Sản phẩm ${n}</h1><p><a href="/">Trang chủ</a></p>
+<script src="/assets/bot-client.js" data-endpoint="/bd/e" data-site="demo" data-behavior-detail data-trap="/bd/t" data-cookie data-challenge="/bd/c" defer></script>
+<script>
+addEventListener('load', async () => {
+  const el = document.getElementById('price')
+  const get = () => fetch('/api/price?n=${n}', { headers: self.__bd?.headers?.() ?? {} })
+  try {
+    let r = await get()
+    if (r.status === 403 && (await self.__bd?.challenge?.())) r = await get()
+    el.textContent = r.ok ? (await r.json()).price.toLocaleString('vi-VN') + ' ₫' : 'Không tải được giá. Tắt chặn script của trang này rồi tải lại.'
+  } catch {
+    el.textContent = 'Không tải được giá. Kiểm tra mạng rồi tải lại.'
+  }
+})
+</script></head>
+<body><h1>Sản phẩm ${n}</h1><p>Giá: <b id="price">đang tải…</b><noscript> Bật JavaScript để xem giá.</noscript></p><p><a href="/">Trang chủ</a></p>
 <p>${Array.from({ length: 30 }, (_, i) => `<a href="/p/${i + 1}">${i + 1}</a>`).join(' ')}</p></body></html>`
 app.get('/p/:n', (req, res) => {
   const n = Number(req.params.n)
