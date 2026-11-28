@@ -68,7 +68,7 @@ export function beacons(ctx) {
   // mvp4/02 §2: load `navigate` theo site trong 24 giờ, và số có referrer cùng site
   const navPerSite = counter('nav', 86_400)
   const navSamePerSite = counter('nav-same', 86_400)
-  const navWarned = shared.flags('nav-warn', { max: 10_000, ttl: DAY })
+  const navOff = shared.flags('nav-off', { max: 10_000, ttl: DAY }) // site đã tắt luật: giữ 24 giờ qua lúc bộ đếm đặt lại
 
   // ponytail: Array.shift O(n), maxQueue 10k thì ổn; đổi sang ring buffer nếu profiler chỉ ra
   async function drain() {
@@ -109,10 +109,11 @@ export function beacons(ctx) {
   // mvp4/02 §2 chốt chặn theo site: Referrer-Policy: no-referrer làm mọi khách đều "vào thẳng"
   // → tỷ lệ cùng site < 2% trên ≥ 500 load thì không chạy luật, onError một lần / ngày
   async function sendsReferrer(siteId) {
+    if ((await navOff.get(siteId)) !== undefined) return false
     const [all, same] = await Promise.all([navPerSite.get(siteId), navSamePerSite.get(siteId)])
     const n = all?.consumedPoints ?? 0
     if (n < 500 || (same?.consumedPoints ?? 0) >= n * 0.02) return true
-    if (await navWarned.claim(siteId)) {
+    if (await navOff.claim(siteId)) {
       report(new Error(`nav.direct-entry: site '${siteId}' gần như không có referrer cùng site (Referrer-Policy?) — không chạy luật`))
     }
     return false

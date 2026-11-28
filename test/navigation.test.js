@@ -77,6 +77,17 @@ test('chốt chặn theo site: Referrer-Policy no-referrer (helmet) → ≥ 500 
   assert.equal(errors.filter((m) => m.startsWith('nav.direct-entry')).length, 1)
 })
 
+test('chốt chặn theo site: đã tắt thì giữ tắt 24 giờ, kể cả khi bộ đếm của site vừa đặt lại', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+  const { visit, errors } = make()
+  await visit(direct(1)) // cửa sổ 24 giờ của bộ đếm bắt đầu
+  t.mock.timers.tick(12 * 3_600_000)
+  for (let i = 0; i < 100; i++) await visit(direct(5)) // đủ 500 load → tắt luật từ giờ thứ 12
+  t.mock.timers.tick(12 * 3_600_000 + 60_000) // bộ đếm đặt lại, chưa đủ 500 load mới
+  assert.equal(hit(await visit(direct(5))), false)
+  assert.equal(errors.filter((m) => m.startsWith('nav.direct-entry')).length, 1)
+})
+
 test('chốt chặn theo site: strict-origin-when-cross-origin (mặc định) — khách bấm link có referrer → luật vẫn chạy', async () => {
   const { visit } = make()
   for (let i = 0; i < 100; i++) await visit([['navigate', 'www.google.com'], ['navigate', SAME], ['navigate', SAME], ['navigate', SAME], ['navigate', SAME]])
