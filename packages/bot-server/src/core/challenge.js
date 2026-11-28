@@ -5,11 +5,12 @@ import { UUID, ipBucket, normIp, sha256, uaHash, uaOf } from './net.js'
 // Lời giải đúng theo IP trong 10 phút: độ khó × 2^(⌊a / 10⌋ + ⌊b / 50⌋),
 //   a = lời giải không phải session human cùng UA,
 //   b = của session human (mọi tuổi: login.html giải lúc tải trang).
-// Trần CH_MAX (~5–15 s JS). IP relay không đếm.
+// Trần CH_MAX (~1 s desktop, ~5–7 s Android tầm trung — người thật trên CGNAT cũng chịu). IP relay không đếm.
+// shortcut: chưa đo trên Android thật, đo rồi chỉnh
 // ponytail: chỉ theo ipBucket; bot xoay proxy dân cư không bị tăng (giới hạn đã biết của PoW)
 const CH_STEP = 10
 const CH_STEP_HUMAN = 50
-const CH_MAX = 5_000_000
+const CH_MAX = 1_000_000
 const CHALLENGE_TTL = 5 * 60_000
 
 // Session trẻ hơn (giờ server, client không giả được) chưa được bài human — chỉ để chọn bài gốc

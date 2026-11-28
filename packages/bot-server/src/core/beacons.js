@@ -234,7 +234,11 @@ export function beacons(ctx) {
         const beacon = parse(body)
         // URL dài không biến khách thành "IP gửi beacon hỏng"
         if (typeof beacon?.path == 'string') beacon.path = beacon.path.slice(0, 2048)
-        const site = beacon && validate(beacon) && okVersion(beacon.v) && (await sites.fetch(beacon.siteId))
+        const valid = beacon && validate(beacon)
+        // Lệch phiên bản (client cache cũ / client publish trước server) không phải beacon rác:
+        // không đếm vào hạn mức beacon hỏng, không thì làm rơi cả beacon hợp lệ của người cùng IP
+        if (valid && !okVersion(beacon.v)) return
+        const site = valid && (await sites.fetch(beacon.siteId))
         if (!site) {
           if (byIp) await countBad(ip, ipb)
           return

@@ -10,7 +10,7 @@ Gộp mọi tín hiệu của một session (nhiều beacon, nhiều trang) thà
 
 - Session = `sessionId` ([01](01-storefront-script.md#2-định-danh)). Mọi beacon cùng `sessionId` cộng dồn vào một bản ghi.
 - Mỗi tín hiệu tính **tối đa một lần cho mỗi session** (lần thứ hai không cộng thêm). Bản ghi giữ tập `reasons` kèm số lần xuất hiện, để debug.
-- Điểm chấm lại mỗi khi session có tín hiệu mới. Nhãn có thể đổi theo thời gian (ví dụ `human` → `bot` khi beacon sau có `untrusted-events`).
+- Điểm chấm lại mỗi khi session có tín hiệu mới. Nhãn có thể đổi theo thời gian (ví dụ `human` → `bot` khi beacon sau có `webdriver`).
 - Nhãn chỉ được **nâng** lên mức nặng hơn, không hạ xuống trong cùng session (bot không "tẩy" được bằng cách cư xử tốt về sau). Ngoại lệ: xác thực DNS thành công → `good-bot`.
 - Session mới chưa có nhãn (`typeRank = -1`). Lần phân loại đầu, kể cả khi ra `human`, cũng tính là một lần đổi nhãn: gọi `onSessionChange(session, null)`. Thiếu bước này thì thống kê theo ngày không đếm được `human`.
 
@@ -80,7 +80,7 @@ Ba tín hiệu MVP2.1 `client.touch-mismatch`, `client.state-changed`, `behavior
 | `client.tampered-render` | 0 | — | [02](02-client-signals.md#c3d--api-bị-sửa--lệch-ngữ-cảnh-beacon-load) |
 | `client.touch-mismatch` | 50 | trực tiếp | [MVP2.1 02 §1](../mvp2.1/02-consistency-signals.md#1-cảm-ứng--ua-clienttouch-mismatch) |
 | `client.state-changed` | 50 | trực tiếp | [MVP2.1 02 §2](../mvp2.1/02-consistency-signals.md#2-phần-cứng-đổi-trong-session-clientstate-changed) |
-| `behavior.untrusted-events` | 80 | trực tiếp | [02](02-client-signals.md) |
+| `behavior.untrusted-events` | 60 | trực tiếp | [02](02-client-signals.md) |
 | `behavior.click-without-pointer` | 50 | trực tiếp | [02](02-client-signals.md) |
 | `behavior.no-interaction` | 40 | trực tiếp | [02](02-client-signals.md) |
 | `behavior.no-leave` | 40 | trực tiếp | [02](02-client-signals.md) |
@@ -175,7 +175,7 @@ Các dòng có `client.cdp` giả định spike C2 đạt ([02](02-client-signal
 - Họ `tamper`: `client.tampered-api` + `client.worker-mismatch` → điểm 60, `suspicious`; thêm `behavior.no-interaction` → `bot`.
 - Tín hiệu môi trường tổng 80 + một tín hiệu trực tiếp 30 → `suspicious`.
 - Tín hiệu môi trường 40 + một tín hiệu trực tiếp 50 → `suspicious` (một họ trực tiếp); + thêm tín hiệu trực tiếp 40 họ khác → `bot`.
-- Một tín hiệu trực tiếp 80 (`behavior.untrusted-events`) → `bot` dù chỉ một họ.
+- `behavior.untrusted-events` một mình → `suspicious` (60: script của theme / app / extension cũng dispatch sự kiện giả); thêm một họ trực tiếp khác → `bot`.
 - `rate.pageviews-high` rồi `rate.pageviews-very-high` trong cùng session → điểm 80 (họ `pageviews`), không phải 120.
 - `thresholds.directFamilies = 1` → quay về luật cũ (một tín hiệu trực tiếp ≥ 40 cộng môi trường là `bot`).
 - Session mới, lần phân loại đầu ra `human` → `onSessionChange(session, null)` đúng một lần.

@@ -96,7 +96,7 @@ Script **chỉ đếm**, không lưu toạ độ hay nội dung phím.
 
 | id | Server kết luận khi | Trọng số |
 |---|---|---|
-| `behavior.untrusted-events` | Số event giả ở trên > 0 **và** page view không có tương tác trusted nào | 80 |
+| `behavior.untrusted-events` | Số event giả ở trên > 0 **và** page view không có tương tác trusted nào | 60 |
 | `behavior.click-without-pointer` | Page view có `click` không trusted mà **cả page view** không có tương tác nào | 50 |
 | `behavior.no-interaction` | **Ở cấp session:** ≥ 3 page view, mỗi trang hiển thị ≥ 2 giây, mà tổng tương tác = 0 | 40 |
 | `behavior.no-leave` | **Ở cấp session:** ≥ 3 beacon `load` mà 0 beacon `leave` / `load-leave`, **và** beacon `load` cuối đã cũ ≥ 60 giây. Trình duyệt thật gần như luôn bắn `pagehide` / `visibilitychange` khi rời trang; bot đóng context thẳng thì không. Điều kiện 60 giây vì Chrome và Firefox sao chép `sessionStorage` sang tab mở bằng Ctrl+click: khách mở 3 tab sản phẩm từ trang collection là 3 `load` cùng `sessionId` và 0 `leave` ngay lúc đó (kiểm chứng thêm trên Safari). Xét lại ở beacon kế tiếp và ở `getVerdict()` ([06](06-scoring.md#tổng-hợp-điểm)) | 40 |
@@ -137,7 +137,7 @@ Ca còn hở: người thật **không** tương tác trên trang có thư việ
 | Script bắn `dispatchEvent(new MouseEvent('mousemove'))` để giả tương tác | `behavior.untrusted-events` |
 | Theme tự gọi `el.click()` / jQuery `.trigger('click')` / bắn `scroll` lúc tải, người thật có di chuột | Không tín hiệu hành vi |
 | Site có thư viện tự `dispatchEvent` `mousemove` / `keydown`, người thật có di chuột / chạm | Không `behavior.untrusted-events` |
-| Trang có accessibility overlay tự bắn `mousemove` / `keydown` lúc tải, người thật chỉ đọc, không tương tác | Ghi lại kết quả thực tế; có `behavior.untrusted-events` thì hạ trọng số xuống 60 trước pilot |
+| Trang có accessibility overlay tự bắn `mousemove` / `keydown` lúc tải, người thật chỉ đọc, không tương tác | Ghi lại kết quả thực tế; Có `behavior.untrusted-events` → `suspicious`, không `bot` (đã hạ trọng số xuống 60) |
 | Screen reader (NVDA browse mode, VoiceOver iOS) đi ≥ 3 trang, kích hoạt link | Không tín hiệu hành vi |
 | Puppeteer `page.click()` (di chuột trusted trước khi click) | Không `click-without-pointer` — ghi lại để không kỳ vọng sai |
 | Bot cuộn bằng `window.scrollTo`, không chuột / phím, ≥ 3 trang | `behavior.no-interaction` |

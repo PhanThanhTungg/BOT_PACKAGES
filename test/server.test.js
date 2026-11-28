@@ -281,6 +281,16 @@ test('path dài hơn 2048 → vẫn nhận beacon (cắt path), không tính là
   assert.equal(spy.calls, 1)
 })
 
+test('100 beacon lệch phiên bản từ một IP (client cache cũ) → bỏ, nhưng beacon hợp lệ cùng IP vẫn nhận', async () => {
+  const spy = spyStore()
+  const bot = make({ store: spy.store })
+  const h = { 'user-agent': 'UA', origin: ORIGIN }
+  for (let i = 0; i < 100; i++) await bot.collect({ body: beacon({ v: '0.1.0' }), headers: h, ip: '9.9.9.9' })
+  await bot.collect({ body: beacon(), headers: h, ip: '9.9.9.9' })
+  await flush()
+  assert.equal(spy.calls, 1)
+})
+
 test('IPv6: hạn mức theo /64 — bot đổi địa chỉ trong cùng /64 vẫn bị giới hạn', async () => {
   const bot = make({ rateLimitPerIp: 1 })
   const h = { 'user-agent': 'UA', origin: ORIGIN }

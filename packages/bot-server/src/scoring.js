@@ -24,7 +24,8 @@ const TABLE = {
   'client.touch-mismatch': [0, D], // mvp2.1/02
   'client.state-changed': [0, D],
   'behavior.click-teleport': [0, D], // mvp2.1/03 §1, họ riêng
-  'behavior.untrusted-events': [80, D],
+  // mvp1/02 §C5: 60 (< 70) — người thật chỉ đọc trên trang có script / extension dispatch sự kiện giả; cần thêm một họ trực tiếp
+  'behavior.untrusted-events': [60, D],
   'behavior.click-without-pointer': [50, D],
   'behavior.no-interaction': [40, D],
   'behavior.no-leave': [40, D],

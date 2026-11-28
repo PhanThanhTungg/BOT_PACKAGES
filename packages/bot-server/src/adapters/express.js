@@ -7,13 +7,14 @@ const PREFLIGHT_HEADERS = {
 }
 
 // 05 bước 2: prefetch / prerender / preview của trình duyệt, request từ site khác
-// và tài nguyên nhúng (<img src=bẫy> trong nội dung khách đăng, cùng site) → không tính
+// và tài nguyên nhúng (<img src=bẫy> trong nội dung khách đăng, cùng site) → không tính.
+// fetch / XHR (`empty`) cũng bỏ: Quicklink trên Safari prefetch link trong màn hình bằng XHR, không có Sec-Purpose
 function isTrapNoise(req) {
   const h = (name) => req.get(name) ?? ''
   if (/prefetch/i.test(h('sec-purpose') + h('purpose') + h('x-moz'))) return true
   if (/preview/i.test(h('x-purpose'))) return true
   if (h('sec-fetch-site') === 'cross-site') return true
-  return !['', 'document', 'empty'].includes(h('sec-fetch-dest'))
+  return !['', 'document'].includes(h('sec-fetch-dest'))
 }
 
 /** Adapter Express 5. Dùng req.ip → bên dùng tự cấu hình `trust proxy`. */

@@ -63,8 +63,9 @@ test('nhóm: môi trường không mở khoá bot', () => {
   assert.equal(v(['client.headless-renderer', 'client.zero-window', 'header.no-accept-language']).type, 'suspicious')
   assert.equal(v(['client.headless-renderer', 'behavior.click-without-pointer']).type, 'suspicious')
   assert.equal(v(['client.headless-renderer', 'behavior.click-without-pointer', 'header.no-sec-fetch']).type, 'bot')
-  const u = v(['behavior.untrusted-events'])
-  assert.deepEqual([u.type, u.rank], ['bot', 3])
+  // page view không tương tác + script của trang dispatch sự kiện giả: một mình không ra bot
+  assert.equal(v(['behavior.untrusted-events']).type, 'suspicious')
+  assert.equal(v(['behavior.untrusted-events', 'header.no-sec-fetch']).type, 'bot')
   const env = v(['client.cdp', 'client.headless-renderer'])
   assert.deepEqual([env.score, env.type, env.rank], [100, 'suspicious', 1])
 })
