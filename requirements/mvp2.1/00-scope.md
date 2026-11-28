@@ -79,7 +79,7 @@ Không tín hiệu mới nào ≥ 70: một mình không bao giờ thành `bot`,
 | Yêu cầu | Chi tiết |
 |---|---|
 | `bot-client` | Mục tiêu thêm < 0,5 KB gzip, cho phép tới 0,7 KB nếu đo thật vượt ([03 §1](03-ai-agents.md)). Hiện tại 4,6 KB, trần vẫn là 10 KB |
-| `bot-server` | Vẫn p95 < 20 ms, kể cả lúc nạp lại danh sách Private Relay ([01 §1](01-reduce-false-positives.md)). Tra Private Relay phải là **tìm nhị phân** trên mảng khoảng đã sắp xếp, không dùng `net.BlockList` (danh sách hàng trăm nghìn dải; BlockList quét tuyến tính, [ip-reputation.js](../../packages/bot-server/src/ip-reputation.js) đã ghi giới hạn này với ~20 nghìn dải cloud) |
+| `bot-server` | Vẫn p95 < 20 ms, kể cả lúc nạp lại danh sách Private Relay ([01 §1](01-reduce-false-positives.md)). Tra Private Relay phải là **tìm nhị phân** trên mảng khoảng đã sắp xếp, không dùng `net.BlockList` (danh sách hàng trăm nghìn dải; BlockList quét tuyến tính, [ip-reputation.js](../../packages/bot-server/src/signals/ip-reputation.js) đã ghi giới hạn này với ~20 nghìn dải cloud) |
 | Fail open | Danh sách Private Relay chưa tải → coi như không phải relay (hành vi như MVP2) |
 | Quyền riêng tư | Không gửi toạ độ chuột / click. Toạ độ con trỏ cuối chỉ nằm trong `sessionStorage` của tab, không rời trình duyệt ([03 §1](03-ai-agents.md)). `toFeatures()` thêm trường màn hình dạng số, không thêm PII |
 | Hỗ trợ tiếp cận | Không luật nào trong MVP2.1 được tính trên thao tác từ bàn phím / công nghệ hỗ trợ dùng accessibility API (không sinh `pointerdown`) hay cảm ứng / bút (`pointerType` khác `mouse`) |

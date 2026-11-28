@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setImmediate as tick } from 'node:timers/promises'
 import { BX_THRESHOLDS, bxSignals, createBotServer, memoryStore, score, toFeatures } from '@phanthanhtungg/bot-server'
-import { cleanBx } from '../packages/bot-server/src/behavior-detail.js'
+import { cleanBx } from '../packages/bot-server/src/signals/behavior-detail.js'
 
 // mvp3/02 §1–2, 06 §1 — Test case phía server
 const BOT_MOUSE = { mN: 120, segN: 5, segStraight: 1, stepCv: 0.01, scrEq: 0, movZero: 0, kN: 0, sN: 0 }

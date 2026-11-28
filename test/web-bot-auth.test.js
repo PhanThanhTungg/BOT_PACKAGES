@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { Resolver } from 'node:dns/promises'
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
-import { ipReputation } from '../packages/bot-server/src/ip-reputation.js'
-import { serverSignals } from '../packages/bot-server/src/server-signals.js'
+import { ipReputation } from '../packages/bot-server/src/signals/ip-reputation.js'
+import { serverSignals } from '../packages/bot-server/src/signals/server.js'
 
 // draft-ietf-webbotauth-httpsig-protocol-01 Appendix E.2 (khoá Ed25519 của RFC 9421 B.1.4)
 const AGENT = 'https://signature-agent.test'
@@ -216,7 +216,7 @@ test('checkRequest / middleware: chữ ký hợp lệ → good-bot, agent: true 
 })
 
 test('header chữ ký dài / dạng xấu → không ReDoS (< 20 ms)', async () => {
-  const { webBotAuth } = await import('../packages/bot-server/src/web-bot-auth.js')
+  const { webBotAuth } = await import('../packages/bot-server/src/signals/web-bot-auth.js')
   const big = 'a'.repeat(15_000), commas = 'a=(,'.repeat(4000)
   for (const h of [{ 'signature-input': big, signature: 'x' }, { 'signature-input': 'x', signature: big }, { 'signature-input': commas, signature: commas }]) {
     const t0 = performance.now()

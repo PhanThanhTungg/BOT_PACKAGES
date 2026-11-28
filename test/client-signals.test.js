@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate as tick } from 'node:timers/promises'
 import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
-import { loadSignals, leaveSignals, sessionSignals } from '../packages/bot-server/src/client-signals.js'
+import { loadSignals, leaveSignals, sessionSignals } from '../packages/bot-server/src/signals/client.js'
 
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36'
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/154.0 Mobile/15E148 Safari/604.1'

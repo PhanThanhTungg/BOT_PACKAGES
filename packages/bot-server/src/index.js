@@ -4,17 +4,17 @@ import { createHmac, hash, randomBytes, randomInt, timingSafeEqual } from 'node:
 import { Ajv } from 'ajv'
 import { LRUCache } from 'lru-cache'
 import { isBuiltin, score } from './scoring.js'
-import { clickCounters, formSignals, hwChanged, loadSignals, leaveSignals, sessionSignals, tzSignals } from './client-signals.js'
-import { serverSignals } from './server-signals.js'
-import { ipReputation, v6head } from './ip-reputation.js'
-import { sharedState } from './shared-state.js'
+import { clickCounters, formSignals, hwChanged, loadSignals, leaveSignals, sessionSignals, tzSignals } from './signals/client.js'
+import { serverSignals } from './signals/server.js'
+import { ipReputation, v6head } from './signals/ip-reputation.js'
+import { sharedState } from './store/shared-state.js'
 import { clientValues, headerSig, toFeatures, uaFeatures } from './features.js'
-import { bxSignals, cleanBx } from './behavior-detail.js'
+import { bxSignals, cleanBx } from './signals/behavior-detail.js'
 
-export { memoryStore } from './store-memory.js'
+export { memoryStore } from './store/memory.js'
 export { toFeatures } from './features.js'
 // mvp3/06 §1: công cụ đo cổng bật (T3.7) chấm thử bằng đúng hàm luật / hàm điểm của package
-export { bxSignals, bxEvaluable, BX_THRESHOLDS } from './behavior-detail.js'
+export { bxSignals, bxEvaluable, BX_THRESHOLDS } from './signals/behavior-detail.js'
 export { score } from './scoring.js'
 
 const DAY = 864e5
@@ -25,7 +25,7 @@ const [MAJOR, MINOR] = createRequire(import.meta.url)('../package.json').version
 const PRIVATE = /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|127\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|169\.254\.|::1$|f[cd]|fe[89ab])/i
 const BAD_PER_MIN = 60
 
-// 03 bước 3 — payload 01 §6. ponytail: `signals` để tự do (client-signals.js chỉ đọc khoá đã biết, tự kiểm kiểu; body ≤ maxBodyBytes); liệt kê khoá nếu có chỗ lưu nguyên signals
+// 03 bước 3 — payload 01 §6. ponytail: `signals` để tự do (signals/client.js chỉ đọc khoá đã biết, tự kiểm kiểu; body ≤ maxBodyBytes); liệt kê khoá nếu có chỗ lưu nguyên signals
 const ID = { type: 'string', pattern: UUID_RE }
 const validate = new Ajv({ removeAdditional: true }).compile({
   type: 'object',

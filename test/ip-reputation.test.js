@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate as tick } from 'node:timers/promises'
 import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
-import { ipReputation } from '../packages/bot-server/src/ip-reputation.js'
+import { ipReputation } from '../packages/bot-server/src/signals/ip-reputation.js'
 import { score } from '../packages/bot-server/src/scoring.js'
 
 const SID = '11111111-1111-4111-8111-111111111111'

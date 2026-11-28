@@ -13,7 +13,7 @@ const DAY = 24 * HOUR
 const TOR_URL = 'https://check.torproject.org/torbulkexitlist'
 // mvp2.1/01 §1: CSV `prefix,country,region,city,` (kiểm 26/11/2026: ~285 nghìn dải, ~12 MB, IPv6 không hẹp hơn /64)
 const PRIVATE_RELAY_URL = 'https://mask-api.icloud.com/egress-ip-ranges.csv'
-// §5: dải IP bot công bố, kiểm URL 14/11/2026. Khoá = verifiedBot trong server-signals.js.
+// §5: dải IP bot công bố, kiểm URL 14/11/2026. Khoá = verifiedBot trong signals/server.js.
 // Không lấy user-triggered-fetchers*.json của Google: UA của chúng không thuộc token googlebot.
 const GOOGLE = 'https://developers.google.com/static/search/apis/ipranges/'
 const BOT_RANGES = {
@@ -39,9 +39,9 @@ const CLOUD_RANGES = {
 // Tên file theo tháng; đầu tháng chưa phát hành (404) thì lấy tháng trước.
 const dbipUrl = (kind, d) => `https://download.db-ip.com/free/dbip-${kind}-lite-${d.toISOString().slice(0, 7)}.mmdb.gz`
 const require = createRequire(import.meta.url)
-const HOSTING = new Set(require('../data/hosting-asn.json').map((x) => x.asn))
-const ZONES = require('../data/country-zones.json')
-const AGENTS = require('../data/signature-agents.json')
+const HOSTING = new Set(require('../../data/hosting-asn.json').map((x) => x.asn))
+const ZONES = require('../../data/country-zones.json')
+const AGENTS = require('../../data/signature-agents.json')
 
 // IP không có trong DB → AddressNotFoundError; IP sai định dạng → ValueError. Cả hai: không có dữ liệu.
 const safe = (fn) => { try { return fn() } catch { return null } }

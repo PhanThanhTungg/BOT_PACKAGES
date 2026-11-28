@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import { ipReputation } from '../packages/bot-server/src/ip-reputation.js'
+import { ipReputation } from '../packages/bot-server/src/signals/ip-reputation.js'
 
 const quiet = () => {}
 const AWS = 'https://ip-ranges.amazonaws.com/ip-ranges.json'

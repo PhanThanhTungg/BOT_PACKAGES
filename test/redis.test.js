@@ -45,7 +45,7 @@ test('Redis treo: trapHit không treo, cờ đọc lỗi = không có cờ', asy
 })
 
 test('lời giải đã claim lúc Redis lỗi → Redis lên lại vẫn không claim được lần hai', async () => {
-  const { sharedState } = await import('../packages/bot-server/src/shared-state.js')
+  const { sharedState } = await import('../packages/bot-server/src/store/shared-state.js')
   let up = false
   const seen = new Set()
   const redis = { set: async (k) => { if (!up) throw new Error('down'); if (seen.has(k)) return null; seen.add(k); return 'OK' } }
@@ -134,7 +134,7 @@ class DeadRedis {
 }
 
 test('Redis chậm: mỗi penalty đếm 1 lần trong RAM, không đếm đôi', async () => {
-  const { sharedState } = await import('../packages/bot-server/src/shared-state.js')
+  const { sharedState } = await import('../packages/bot-server/src/store/shared-state.js')
   const pv = sharedState({ redis: new SlowRedis(), report: () => {} }).limiter('pv', 1, 60)
   await pv.penalty('k')
   await pv.penalty('k')
@@ -143,7 +143,7 @@ test('Redis chậm: mỗi penalty đếm 1 lần trong RAM, không đếm đôi'
 })
 
 test('Redis lỗi ngay: bộ đếm báo onError và ngắt (không bị insurance nuốt lỗi)', async () => {
-  const { sharedState } = await import('../packages/bot-server/src/shared-state.js')
+  const { sharedState } = await import('../packages/bot-server/src/store/shared-state.js')
   const errors = []
   const s = sharedState({ redis: new DeadRedis(), report: (e) => errors.push(e) })
   const c = s.limiter('c', 1, 60)
