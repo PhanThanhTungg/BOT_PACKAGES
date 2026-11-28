@@ -1,5 +1,7 @@
 // 06 — chấm điểm & phân loại. Bảng tín hiệu: requirements/mvp1/06-scoring.md (nguồn chính).
-const D = 'direct', E = 'env'
+const D = 'direct'
+const E = 'env'
+
 const TABLE = {
   'client.webdriver': [100, D],
   'client.automation-globals': [100, D],
@@ -83,13 +85,29 @@ const TABLE = {
 }
 // Họ: các tín hiệu cùng một sự việc, chỉ tính cái nặng nhất. Id khác là họ riêng.
 const FAMILY = {
-  'client.ua-mismatch': 'ua', 'client.platform-mismatch': 'ua', 'client.uach-mismatch': 'ua',
-  'client.worker-ua-mismatch': 'ua', 'header.ch-mismatch': 'ua', 'header.ch-on-non-chromium': 'ua', 'client.touch-mismatch': 'ua',
-  'client.tampered-api': 'tamper', 'client.worker-mismatch': 'tamper', 'client.state-changed': 'tamper',
-  'rate.pageviews-high': 'pageviews', 'rate.pageviews-very-high': 'pageviews',
-  'client.tz-utc': 'tz', 'client.tz-mismatch': 'tz',
-  'behavior.robotic-mouse': 'mouse', 'behavior.synthetic-input': 'mouse', // mvp3/06 §1: cùng luồng pointermove
+  'client.ua-mismatch': 'ua',
+  'client.platform-mismatch': 'ua',
+  'client.uach-mismatch': 'ua',
+  'client.worker-ua-mismatch': 'ua',
+  'client.touch-mismatch': 'ua',
+  'header.ch-mismatch': 'ua',
+  'header.ch-on-non-chromium': 'ua',
+
+  'client.tampered-api': 'tamper',
+  'client.worker-mismatch': 'tamper',
+  'client.state-changed': 'tamper',
+
+  'rate.pageviews-high': 'pageviews',
+  'rate.pageviews-very-high': 'pageviews',
+
+  'client.tz-utc': 'tz',
+  'client.tz-mismatch': 'tz',
+
+  // mvp3/06 §1: cùng luồng pointermove
+  'behavior.robotic-mouse': 'mouse',
+  'behavior.synthetic-input': 'mouse',
 }
+
 const DECLARED = ['ua.known-bot', 'ua.ai-crawler', 'verify.unknown']
 const RANK = { human: 0, suspicious: 1, 'declared-bot': 2, bot: 3, 'good-bot': 4 }
 const THRESHOLDS = { bot: 70, suspicious: 40, direct: 40, directFamilies: 2 }
@@ -103,33 +121,51 @@ export const toCounts = (ids) => Object.fromEntries(ids.map((id) => [id, 1]))
 
 const sum = (o) => Math.min(100, Object.values(o).reduce((a, b) => a + b, 0))
 
+// Trọng số / nhóm / họ của một id.
+// Id của bên dùng (extraSignals, không trùng id package) → theo khai báo; họ tách không gian tên với họ của package.
+// Id lạ khác: trọng số từ `weights`, nhóm môi trường, họ riêng.
+function ruleOf(id, weights, extra) {
+  const builtin = TABLE[id]
+  const x = !builtin && Object.hasOwn(extra, id) ? extra[id] : null
+  return {
+    weight: weights[id] ?? builtin?.[0] ?? (Number(x?.weight) || 0),
+    group: builtin?.[1] ?? (x?.group === 'direct' ? D : E),
+    family: FAMILY[id] ?? (x?.family ? 'x:' + x.family : id),
+  }
+}
+
 /** session: { signals: { id: count }, verifiedBot? }. opts: { weights?, thresholds?, extraSignals? } (packages.md §5, mvp2/08 §2). */
 export function score(session, opts = {}) {
+  const signals = session.signals ?? {}
   const weights = opts.weights ?? {}
   const extra = opts.extraSignals ?? {}
   const t = { ...THRESHOLDS, ...opts.thresholds }
-  const reasons = Object.keys(session.signals ?? {})
-  const all = {}, direct = {}
+  const reasons = Object.keys(signals)
+  const tor = 'ip.tor' in signals
+
+  const all = {} // họ → trọng số lớn nhất
+  const direct = {} // như trên, chỉ tín hiệu trực tiếp
   let maxDirect = 0
-  const tor = 'ip.tor' in (session.signals ?? {})
   for (const id of reasons) {
     if (tor && id.startsWith('client.tz-')) continue // mvp2/08 §2
-    // Id của bên dùng (extraSignals, không trùng id package) → trọng số / nhóm / họ đã khai; họ tách không gian tên với họ của package.
-    // Id lạ khác: trọng số từ `weights`, nhóm môi trường, họ riêng.
-    const x = TABLE[id] ? null : Object.hasOwn(extra, id) ? extra[id] : null
-    const w = weights[id] ?? TABLE[id]?.[0] ?? (Number(x?.weight) || 0)
-    const f = FAMILY[id] ?? (x?.family ? 'x:' + x.family : id)
-    all[f] = Math.max(all[f] ?? 0, w)
-    if ((TABLE[id]?.[1] ?? (x?.group === 'direct' ? D : E)) === D && w > 0) {
-      direct[f] = Math.max(direct[f] ?? 0, w)
-      maxDirect = Math.max(maxDirect, w)
+
+    const { weight, group, family } = ruleOf(id, weights, extra)
+    all[family] = Math.max(all[family] ?? 0, weight)
+    if (group === D && weight > 0) {
+      direct[family] = Math.max(direct[family] ?? 0, weight)
+      maxDirect = Math.max(maxDirect, weight)
     }
   }
+
   const sc = sum(all)
-  const type = session.verifiedBot ? 'good-bot'
-    : sc >= t.bot && sum(direct) >= t.direct && (Object.keys(direct).length >= t.directFamilies || maxDirect >= STRONG) ? 'bot'
-    : DECLARED.some((id) => id in (session.signals ?? {})) ? 'declared-bot'
-    : sc >= t.suspicious ? 'suspicious'
-    : 'human'
+  // bot cần đủ bằng chứng trực tiếp: nhiều họ, hoặc một tín hiệu mạnh
+  const enoughDirect = sum(direct) >= t.direct && (Object.keys(direct).length >= t.directFamilies || maxDirect >= STRONG)
+
+  let type = 'human'
+  if (session.verifiedBot) type = 'good-bot'
+  else if (sc >= t.bot && enoughDirect) type = 'bot'
+  else if (DECLARED.some((id) => id in signals)) type = 'declared-bot'
+  else if (sc >= t.suspicious) type = 'suspicious'
+
   return { type, rank: RANK[type], score: sc, reasons }
 }

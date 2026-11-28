@@ -8,7 +8,8 @@ const sum = (o, keys) => keys.reduce((a, k) => a + count(o?.[k]), 0)
 // Ngoại lệ của no-window-chrome / no-plugins / no-browser-ui: mobile, iOS, Android WebView, in-app browser
 const NOT_DESKTOP = /Mobi|Android|iPhone|iPad|iPod|CriOS|FxiOS|EdgiOS|; wv\)|FBAN|FBAV|Instagram|Zalo|Line\//i
 
-// UA → regex mà navigator.platform phải khớp. Android trước Linux (UA Android có chữ Linux); iPadOS bản desktop báo Mac.
+// UA → regex mà navigator.platform phải khớp.
+// Android trước Linux (UA Android có chữ Linux); iPadOS bản desktop báo Mac.
 const OS = [
   [/Windows/, /^Win/],
   [/Android/, /Linux|Android|arm/i],
@@ -21,15 +22,19 @@ const brands = (h) => [...h.matchAll(/"([^"]*)";\s*v="([^"]*)"/g)].map((m) => m[
 
 function uachMismatch(u, h) {
   if (!u || typeof u != 'object') return false
-  const ua = h['sec-ch-ua'], platform = h['sec-ch-ua-platform'], mobile = h['sec-ch-ua-mobile']
+  const ua = h['sec-ch-ua']
+  const platform = h['sec-ch-ua-platform']
+  const mobile = h['sec-ch-ua-mobile']
   if (str(ua) && Array.isArray(u.brands) && brands(ua) !== [...u.brands].map(String).sort().join()) return true
   if (str(platform) && str(u.platform) && platform.replace(/"/g, '') !== u.platform) return true
   return str(mobile) && typeof u.mobile == 'boolean' && (mobile === '?1') !== u.mobile
 }
 
-// worker-mismatch so sánh các khoá này giữa window và Worker. Trình duyệt thật làm lệch khoá nào (ma trận 00 §9) thì bỏ khoá đó.
+// worker-mismatch so sánh các khoá này giữa window và Worker.
+// Trình duyệt thật làm lệch khoá nào (ma trận 00 §9) thì bỏ khoá đó.
 const WORKER_KEYS = ['hc', 'dm', 'langs', 'renderer']
 const same = (a, b) => a == null || b == null || String(a) === String(b)
+const differ = (a, b) => str(a) && str(b) && a !== b
 
 /** Tín hiệu từ beacon `load` / `load-leave` (C1–C3d). `headers` là header của chính beacon. */
 export function loadSignals(s, headers = {}) {
@@ -38,6 +43,11 @@ export function loadSignals(s, headers = {}) {
   const ua = str(headers['user-agent']) ? headers['user-agent'] : ''
   const desktop = !NOT_DESKTOP.test(ua)
   const has = (a) => Array.isArray(a) && a.length > 0
+  const os = OS.find(([re]) => re.test(ua))
+  const w = s.worker && typeof s.worker == 'object' ? s.worker : null
+  const browserMajor = Number(ua.match(/(?:Chrome|Firefox)\/(\d+)/)?.[1])
+  // mvp2.1/02 §1: chỉ chiều "UA mobile mà không cảm ứng". KaiOS (phím bấm, có Android Mobile trong UA) loại trừ
+  const touchUa = (/iPhone|iPad/.test(ua) || (/Android/.test(ua) && /Mobile/.test(ua))) && !/KAIOS/i.test(ua)
 
   add('client.webdriver', s.webdriver === true)
   add('client.automation-globals', has(s.globals))
@@ -47,26 +57,24 @@ export function loadSignals(s, headers = {}) {
   add('client.zero-window', s.ow === 0 && s.oh === 0)
   add('client.no-window-chrome', desktop && /Chrome\//.test(ua) && s.chrome === false)
   add('client.no-languages', Array.isArray(s.langs) && s.langs.length === 0)
-  add('client.no-plugins', desktop && Number(ua.match(/(?:Chrome|Firefox)\/(\d+)/)?.[1]) >= 100 && s.plugins === 0)
-  const os = OS.find(([re]) => re.test(ua))
+  add('client.no-plugins', desktop && browserMajor >= 100 && s.plugins === 0)
   add('client.platform-mismatch', !!os && str(s.platform) && s.platform !== '' && !os[1].test(s.platform))
   add('client.no-browser-ui', desktop && typeof s.ow == 'number' && s.ow > 0 && s.ow === s.iw && s.oh === s.ih)
   add('client.uach-mismatch', uachMismatch(s.uach, headers))
   add('client.notification-mismatch', Array.isArray(s.notif) && s.notif[0] === 'denied' && s.notif[1] === 'prompt')
   add('client.tampered-api', has(s.tampered))
-  const w = s.worker && typeof s.worker == 'object' ? s.worker : null
   add('client.worker-mismatch', !!w && WORKER_KEYS.some((k) => !same(w[k], s[k])))
-  add('client.worker-ua-mismatch', !!w && ((str(w.ua) && str(s.ua) && w.ua !== s.ua) || (str(w.platform) && str(s.platform) && w.platform !== s.platform)))
+  add('client.worker-ua-mismatch', !!w && (differ(w.ua, s.ua) || differ(w.platform, s.platform)))
   add('client.tampered-render', has(s.tamperedRender))
-  // mvp2.1/02 §1: chỉ chiều "UA mobile mà không cảm ứng". KaiOS (phím bấm, có Android Mobile trong UA) loại trừ
-  add('client.touch-mismatch', (/iPhone|iPad/.test(ua) || (/Android/.test(ua) && /Mobile/.test(ua))) && !/KAIOS/i.test(ua) && s.mtp === 0)
+  add('client.touch-mismatch', touchUa && s.mtp === 0)
   return out
 }
 
 /**
- * mvp2.1/02 §2: `first` = session.client (beacon load đầu), `cur` = clientValues của beacon load hiện tại. Bên nào thiếu thì bỏ qua.
- * Brave làm nhiễu hc theo seed, seed đổi khi tắt Shields / khởi động lại → bỏ hc. dm vẫn so (02 §2): ma trận người thật T21.9
- * và nhóm ua.browser = brave lúc log-only cho biết Brave có đổi dm không; có thì bỏ luôn dm.
+ * mvp2.1/02 §2: `first` = session.client (beacon load đầu), `cur` = clientValues của beacon load hiện tại.
+ * Bên nào thiếu thì bỏ qua.
+ * Brave làm nhiễu hc theo seed, seed đổi khi tắt Shields / khởi động lại → bỏ hc. dm vẫn so (02 §2):
+ * ma trận người thật T21.9 và nhóm ua.browser = brave lúc log-only cho biết Brave có đổi dm không; có thì bỏ luôn dm.
  */
 export function hwChanged(first, cur) {
   // Chỉ beacon đầu: sec-ch-ua do script tự gửi được, thêm "Brave" ở beacon sau không được tắt so hc
@@ -77,8 +85,10 @@ export function hwChanged(first, cur) {
 const UTC = ['UTC', 'Etc/UTC', 'Etc/GMT', 'GMT']
 
 /**
- * mvp2/01 §4 (C3c), beacon `load`. `offsets`: tập offset hiện tại của quốc gia theo IP (undefined → không xét tz-mismatch).
- * So offset chứ không so tên zone: Chrome Windows ở VN báo `Asia/Bangkok`. tz-utc loại trừ tz-mismatch (cùng một sự việc).
+ * mvp2/01 §4 (C3c), beacon `load`.
+ * `offsets`: tập offset hiện tại của quốc gia theo IP (undefined → không xét tz-mismatch).
+ * So offset chứ không so tên zone: Chrome Windows ở VN báo `Asia/Bangkok`.
+ * tz-utc loại trừ tz-mismatch (cùng một sự việc).
  */
 export function tzSignals(s, ua, offsets) {
   if (!str(s.tz) || s.tz.length > 64 || !Number.isInteger(s.tzo)) return []
@@ -92,17 +102,27 @@ const FAKE = ['mousemove', 'pointerdown', 'keydown', 'touchstart']
 /** mvp2.1/03 §1: bộ đếm click dịch chuyển của beacon `leave` / `load-leave` / `form` → cộng vào session.counters. */
 export function clickCounters(s) {
   const out = {}
-  for (const k of ['ck', 'tp', 'tr']) if (count(s?.[k])) out[k] = Math.round(count(s[k]))
+  for (const k of ['ck', 'tp', 'tr']) {
+    if (count(s?.[k])) out[k] = Math.round(count(s[k]))
+  }
   return out
 }
 
 /** Beacon `leave` / `load-leave` (C5): tín hiệu cấp page view + bộ đếm cộng vào session. */
 export function leaveSignals(s) {
   const interactions = sum(s.trusted, INTERACTION)
+  const visibleMs = count(s.visibleMs)
   const signals = []
   if (!interactions && sum(s.untrusted, FAKE) > 0) signals.push('behavior.untrusted-events')
   if (!interactions && count(s.untrusted?.click) > 0) signals.push('behavior.click-without-pointer')
-  return { signals, counters: { interactions, longViews: count(s.visibleMs) >= 2000 ? 1 : 0, visibleMs: Math.round(count(s.visibleMs)), ...clickCounters(s) } }
+
+  const counters = {
+    interactions,
+    longViews: visibleMs >= 2000 ? 1 : 0,
+    visibleMs: Math.round(visibleMs),
+    ...clickCounters(s),
+  }
+  return { signals, counters }
 }
 
 /** mvp2/04 §4: beacon `form`. Form đăng nhập chỉ xét honeypot — trình quản lý mật khẩu điền và gửi ngay. */
@@ -111,10 +131,12 @@ export function formSignals(s) {
   s ??= {}
   if (s.hp === true) out.push('form.honeypot')
   if (s.formType === 'login') return out
+
   const filled = count(s.filled)
   const untrusted = filled >= 2 && s.trusted === 0
+  const fast = filled >= 2 && typeof s.fillMs == 'number' && s.fillMs >= 0 && s.fillMs < 1500
   // §4: fast-submit chỉ góp khi đã có bằng chứng trực tiếp khác — Chrome autofill / 1Password rồi bấm gửi dễ < 1,5 s
-  if ((s.hp === true || untrusted) && filled >= 2 && typeof s.fillMs == 'number' && s.fillMs >= 0 && s.fillMs < 1500) out.push('form.fast-submit')
+  if (fast && (s.hp === true || untrusted)) out.push('form.fast-submit')
   if (untrusted) out.push('form.untrusted-fill')
   return out
 }
@@ -123,15 +145,24 @@ export function formSignals(s) {
 export function sessionSignals(session, now) {
   const c = session.counters ?? {}
   const out = []
+
   if ((c.longViews ?? 0) >= 3 && !c.interactions) out.push('behavior.no-interaction')
-  // mvp2.1/03 §1: tỷ lệ cộng dồn, hoặc một chuỗi ≥ 3 lần bấm dịch chuyển liên tiếp (agent trong tab người dùng, click pha loãng)
+
+  // mvp2.1/03 §1: tỷ lệ cộng dồn, hoặc một chuỗi ≥ 3 lần bấm dịch chuyển liên tiếp
+  // (agent trong tab người dùng, click pha loãng)
   const ck = c.ck ?? 0
-  if ((ck >= 3 && (c.tp ?? 0) / ck >= 0.8) || (c.tr ?? 0) >= 1) out.push('behavior.click-teleport')
+  const teleportRatio = ck >= 3 && (c.tp ?? 0) / ck >= 0.8
+  if (teleportRatio || (c.tr ?? 0) >= 1) out.push('behavior.click-teleport')
+
   // 60 giây: Ctrl+click chép sessionStorage sang tab mới → vài `load` cùng sessionId, chưa có `leave` ngay
   if (session.pageviews >= 3 && !session.leaves && now - session.lastSeen >= 60_000) out.push('behavior.no-leave')
-  // mvp2/01 §3: Wi-Fi ↔ 4G chỉ 2 ASN. Chỉ xét khi session còn trẻ (≤ 30 phút): proxy xoay theo request đủ 3 ASN trong vài
-  // giây, còn tab mở nhiều giờ / nhiều ngày đi nhà → văn phòng → quán thì không. Tín hiệu đã gắn thì giữ (lọc ở dưới).
+
+  // mvp2/01 §3: Wi-Fi ↔ 4G chỉ 2 ASN. Chỉ xét khi session còn trẻ (≤ 30 phút): proxy xoay theo request đủ 3 ASN
+  // trong vài giây, còn tab mở nhiều giờ / nhiều ngày đi nhà → văn phòng → quán thì không.
+  // Tín hiệu đã gắn thì giữ (lọc ở dưới).
   // ponytail: không lưu thời điểm từng ASN; bot giữ session > 30 phút rồi mới xoay thì lọt
-  if ((session.asns?.length ?? 0) >= 3 && session.lastSeen - session.firstSeen <= 30 * 60_000) out.push('ip.asn-hopping')
+  const young = session.lastSeen - session.firstSeen <= 30 * 60_000
+  if ((session.asns?.length ?? 0) >= 3 && young) out.push('ip.asn-hopping')
+
   return out.filter((id) => !session.signals?.[id])
 }
