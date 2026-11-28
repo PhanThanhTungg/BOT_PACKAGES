@@ -301,3 +301,29 @@ await db.sessions.updateOne({ _id }, { $set: { featuresLoggedAt: new Date() } })
 - Đo gắn nhầm theo nhóm (mvp2.1): chọn một **tín hiệu đối chứng** — bằng chứng người thật của site (đăng nhập thành công, đã có đơn), khai trong `extraSignals` (trọng số 0, `env`) và gọi `addSignals()` khi sự việc xảy ra; ghi 100% bản ghi đặc trưng của session có tín hiệu đó. `examples/express-demo/weekly-stats.js --control <id>` in tần suất tín hiệu trên nhóm đối chứng theo trình duyệt / hệ điều hành / in-app / hosting / Private Relay / ASN, cảnh báo khi > 1% và ≥ 5 session trong một nhóm ≥ 200 bản ghi.
 - Lấy mẫu, lưu, TTL (13 tháng), xoá theo yêu cầu GDPR là việc của bạn — xem `examples/express-demo/features.js`. Cập nhật privacy policy: dữ liệu ẩn danh dùng để cải thiện phát hiện.
 - `session.headerSig`: thứ tự header của beacon `load` đầu tiên, chỉ header do trình duyệt sinh ra (bỏ `x-forwarded-*`, `via`, `cf-*`…). Adapter Express tự truyền `req.rawHeaders`; gọi `collect()` trực tiếp thì truyền `rawHeaders` (không có → theo thứ tự của object `headers`). Chỉ làm dữ liệu, không phải luật.
+
+## Cấu trúc mã nguồn
+
+```
+src/
+  index.js          API công khai (chỉ re-export)
+  bot-server.js     createBotServer(): dựng các module core/ trên một ngữ cảnh chung
+  adapters/
+    express.js      subpath `@phanthanhtungg/bot-server/express`
+  core/             mỗi file một nhóm phương thức của bot (có trạng thái, nhận ngữ cảnh từ bot-server.js)
+    beacons.js      collect, trapHit, close, stats — hàng đợi beacon và bẫy
+    requests.js     checkRequest, middleware, reportOutcome
+    sessions.js     getVerdict, addSignals — đọc / ghi / chấm lại session
+    challenge.js    issueChallenge, redeemChallenge — PoW + clearance
+    auth-attack.js  bộ đếm dò mật khẩu (dùng trong requests.js)
+    proxy-trust.js  tự kiểm `trust proxy`
+    net.js          hàm thuần: chuẩn hoá IP / UA / cookie, khoá bộ đếm
+    payload.js      schema Ajv + kiểm phiên bản beacon
+  signals/          luật sinh tín hiệu (hàm thuần): client, server, uy tín IP, Web Bot Auth, bx
+  scoring.js        score(): tín hiệu → điểm, nhãn
+  features.js       toFeatures(): bản ghi đặc trưng không PII
+  store/
+    memory.js       memoryStore (store session mẫu)
+    shared-state.js bộ đếm / cờ / limiter dùng chung (RAM hoặc Redis)
+data/               danh sách sinh sẵn (scripts/): dải ASN hosting, múi giờ theo nước, AI crawler, agent ký
+```

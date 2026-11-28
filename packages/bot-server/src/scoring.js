@@ -98,6 +98,9 @@ const STRONG = 70 // một tín hiệu trực tiếp ≥ 70 một mình đủ th
 /** Id do package định nghĩa — extraSignals không được trùng. */
 export const isBuiltin = (id) => Object.hasOwn(TABLE, id)
 
+/** Mảng id → { id: 1 }, dạng `signals` mà score() và store nhận. */
+export const toCounts = (ids) => Object.fromEntries(ids.map((id) => [id, 1]))
+
 const sum = (o) => Math.min(100, Object.values(o).reduce((a, b) => a + b, 0))
 
 /** session: { signals: { id: count }, verifiedBot? }. opts: { weights?, thresholds?, extraSignals? } (packages.md §5, mvp2/08 §2). */

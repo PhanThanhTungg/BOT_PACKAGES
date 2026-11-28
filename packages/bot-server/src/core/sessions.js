@@ -1,9 +1,8 @@
-import { isBuiltin, score } from '../scoring.js'
+import { isBuiltin, score, toCounts } from '../scoring.js'
 import { sessionSignals } from '../signals/client.js'
 import { normIp, uaOf } from './net.js'
 
 const DAY = 864e5
-export const toCounts = (ids) => Object.fromEntries(ids.map((id) => [id, 1]))
 
 /** Đọc / ghi thêm tín hiệu / chấm lại session trong store — dùng chung cho beacon, bẫy, challenge, middleware. */
 export function sessions({ opts, store, report, ipInfo, trust }) {

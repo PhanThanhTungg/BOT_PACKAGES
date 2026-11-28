@@ -1,9 +1,8 @@
 import { randomBytes } from 'node:crypto'
-import { score } from '../scoring.js'
+import { score, toCounts } from '../scoring.js'
 import { sessionSignals } from '../signals/client.js'
 import { count } from '../store/shared-state.js'
 import { UUID, addCookie, cookieOf, ipBucket, isPage, normIp, uaHash, uaOf } from './net.js'
-import { toCounts } from './sessions.js'
 
 const SKIPPED = () => ({ type: 'skipped', score: 0, reasons: [], cleared: false })
 

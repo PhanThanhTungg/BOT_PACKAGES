@@ -28,7 +28,7 @@ const SUFFIXES = Object.fromEntries(GOOD_BOTS.map(([name, , s]) => [name, s]))
 // Khớp nguyên token sản phẩm (`Name/…`, `; Name;`): danh sách có tên chung chung (`Code`, `Cursor`, `Dot`)
 // trùng app Electron → UA có `Electron/` là người thật (§1), không xét.
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const AI = new RegExp(`(?:^|[\\s;(])(?:${createRequire(import.meta.url)('./ai-robots.json').map(esc).join('|')})(?=[/;)\\s]|$)`, 'i')
+const AI = new RegExp(`(?:^|[\\s;(])(?:${createRequire(import.meta.url)('../../data/ai-robots.json').map(esc).join('|')})(?=[/;)\\s]|$)`, 'i')
 
 /** §1: `{ signal }` (tool / declared-bot), `{ bot }` (bot tốt tự nhận, chờ DNS) hoặc `{}` (browser). */
 export function uaInfo(ua) {

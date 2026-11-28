@@ -3,9 +3,9 @@ import { count } from '../store/shared-state.js'
 import { clickCounters, formSignals, hwChanged, loadSignals, leaveSignals, tzSignals } from '../signals/client.js'
 import { bxSignals, cleanBx } from '../signals/behavior-detail.js'
 import { clientValues, headerSig, uaFeatures } from '../features.js'
+import { toCounts } from '../scoring.js'
 import { UUID, ipBucket, ipKey, normIp, uaHash, uaOf } from './net.js'
 import { okVersion, parse, validate } from './payload.js'
-import { toCounts } from './sessions.js'
 
 const DAY = 864e5
 const BAD_PER_MIN = 60
