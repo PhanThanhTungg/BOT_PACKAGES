@@ -154,9 +154,14 @@ addEventListener('load', async () => {
 </script></head>
 <body><h1>Sản phẩm ${n}</h1><p>Giá: <b id="price">đang tải…</b><noscript> Bật JavaScript để xem giá.</noscript></p><p><a href="/">Trang chủ</a></p>
 <p>${Array.from({ length: 30 }, (_, i) => `<a href="/p/${i + 1}">${i + 1}</a>`).join(' ')}</p></body></html>`
+// T4.7 (b): IP + UA ≥ 20 trang mà chưa tải CSS mồi → trang xác minh chỉ có thẻ CSS mồi, tự tải lại sau 1 giây.
+// Trình duyệt (kể cả tắt JS) tải CSS nên lần tải lại qua; client HTTP chỉ nhận trang này. Không PoW: người tắt JS cũng phải qua
+const verify = (bot) => `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta http-equiv="refresh" content="1">
+<title>Đang kiểm tra trình duyệt</title>${bot.assetTag}</head><body><p>Đang kiểm tra trình duyệt…</p></body></html>`
 app.get('/p/:n', (req, res) => {
   const n = Number(req.params.n)
   if (!(Number.isInteger(n) && n >= 1 && n <= 30)) return res.sendStatus(404)
+  if (req.bot.reasons.includes('html.no-assets')) return res.status(403).set('Cache-Control', 'no-store').type('html').send(verify(req.bot))
   res.type('html').send(page(n, req.bot))
 })
 app.use(express.static(fileURLToPath(new URL('public', import.meta.url))))

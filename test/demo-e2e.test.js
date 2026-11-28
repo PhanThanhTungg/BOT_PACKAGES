@@ -151,6 +151,20 @@ describe('express-demo e2e', () => {
     assert.deepEqual(JSON.parse(r.body), { price: 110_000 })
   })
 
+  test('T4.7 (b): client HTTP không tải CSS mồi → từ trang 20 nhận trang xác minh; tải CSS mồi một lần → qua', async () => {
+    const headers = { ...CHROME, 'user-agent': CHROME_UA.replace('130.0', '130.1'), accept: 'text/html', 'sec-fetch-dest': 'document', 'sec-fetch-mode': 'navigate' }
+    const pages = []
+    for (let i = 1; i <= 20; i++) pages.push(await req('GET', `/p/${i}`, { headers }))
+    assert.deepEqual(pages.slice(0, 19).map((p) => p.status), Array(19).fill(200))
+    assert.equal(pages[19].status, 403)
+    assert.match(pages[19].body, /<link rel="stylesheet" href="\/_s\/site\.css">/)
+    assert.match(pages[19].body, /http-equiv="refresh"/)
+    const css = await req('GET', '/_s/site.css', { headers: { ...headers, accept: 'text/css,*/*;q=0.1', 'sec-fetch-dest': 'style' } })
+    assert.equal(css.status, 200)
+    assert.equal(css.headers['cache-control'], 'no-store')
+    assert.equal((await req('GET', '/p/1', { headers })).status, 200)
+  })
+
   test('form POST có ô bẫy bd_* mang giá trị (bot gọi form.submit() / điền mọi ô) → 204, không xử lý; ô bẫy rỗng → 200', async () => {
     const signup = (trap) => req('POST', '/signup', { headers: FORM, body: `name=A&email=a%40b.vn&password=x&bd_a1b2c3=${trap}` })
     assert.equal((await signup('')).status, 200)
