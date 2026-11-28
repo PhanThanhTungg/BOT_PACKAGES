@@ -57,7 +57,7 @@ Vài tín hiệu khác nhau thật ra sinh ra từ **một** sự việc; cộng
 
 Đây là **nguồn chính**: file khác lệch với bảng này thì theo bảng này.
 
-Ba tín hiệu MVP2.1 `client.touch-mismatch`, `client.state-changed`, `behavior.click-teleport`: trọng số ghi ở đây là mức bật từ bản `1.1.0` (T21.9). Các bản `1.0.x` để 0 trong `TABLE` ([MVP2.1 00 §3](../mvp2.1/00-scope.md#3-tín-hiệu-mới)).
+Ba tín hiệu MVP2.1 `client.touch-mismatch`, `client.state-changed`, `behavior.click-teleport`: trọng số ghi ở đây là mức bật từ bản minor của T21.9 (dự kiến `1.2.0`, [MVP2.1 00 §3](../mvp2.1/00-scope.md#3-tín-hiệu-mới)). Các bản `1.0.x` để 0 trong `TABLE` ([MVP2.1 00 §3](../mvp2.1/00-scope.md#3-tín-hiệu-mới)).
 
 | id | Trọng số | Nhóm | Nguồn |
 |---|---|---|---|

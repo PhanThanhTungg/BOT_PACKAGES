@@ -104,6 +104,7 @@ Spike ghi thêm `outerHeight` / `innerHeight` của Chrome headless (mới và c
 - Mọi trọng số đều < 70 → một mình chỉ ra `suspicious`. Hai tín hiệu hành vi **khác họ** cùng lúc mới thành `bot`.
 - Họ `mouse`: `robotic-mouse` và `synthetic-input` cùng đo một luồng `pointermove`. Puppeteer `mouse.move` có `steps` có thể dính cả hai; tính hai lần là đếm một sự việc hai lần ([MVP1 06 §Họ](../mvp1/06-scoring.md#họ-tín-hiệu)).
 - Nhánh `kHoldStd` chỉ xét khi có chuột (`mN > 0`): bàn phím ảo trên điện thoại (đặc biệt iOS Safari) có thể bắn `keydown` / `keyup` gần như cùng lúc nên thời gian giữ phím gần 0 và đều. **Kiểm chứng khi làm T3.2** trên iPhone và Android thật; nếu bàn phím ảo không bị ảnh hưởng thì bỏ điều kiện `mN > 0`.
+- `synthetic-input` trong shadow (T3.2b → T3.4): xét trên **mọi** họ trình duyệt và cả hai trường `scrEq`, `movZero`, để số liệu shadow có tỷ lệ dính theo từng họ / trường. Bộ lọc "chỉ trường / họ đã qua spike" thêm ở T3.4, trước khi bật trọng số.
 - Ngưỡng ở trên là **điểm xuất phát**. Sau ≥ 2 tuần shadow, chọn lại ngưỡng sao cho tín hiệu qua cổng bật ([06 §1](06-scoring.md#cổng-bật-trọng-số)), rồi ghi lại ngưỡng đã chọn.
 
 ## 3. Nhóm người dùng dễ bị gắn nhầm
@@ -122,7 +123,7 @@ Spike ghi thêm `outerHeight` / `innerHeight` của Chrome headless (mới và c
 | Bàn phím cơ cuộn từng nấc | `deltaY` giống nhau nhưng thời gian không đều | Điều kiện thời gian loại ra |
 | Chuột có bánh cuộn tự do (Logitech MX MagSpeed…) | Quay một lần ra hàng chục `wheel` cùng `deltaY`, khoảng thời gian tăng dần khi bánh chậm lại | Xét độ lệch chuẩn cả đợt nên bị loại ra. Có trong ma trận người thật |
 
-**Ca ghép (người thuộc hai nhóm rủi ro).** Nhân viên làm việc qua Remote Desktop / VDI (rủi ro `behavior.click-teleport` của MVP2.1) và đăng nhập bằng KeePass auto-type (rủi ro `robotic-typing`) có hai họ trực tiếp: dính cả hai là `bot`. Tổ hợp này phổ biến ở doanh nghiệp, nên là ca bắt buộc của ma trận người thật ([00 §8](00-scope.md#8-kiểm-thử--definition-of-done)), kỳ vọng tối đa `suspicious`. Không đạt thì áp điều kiện "≥ 2 cụm gõ" ở trên trước khi bật `robotic-typing`. T21.9 đã chuyển `click-teleport` sang nhóm môi trường thì ca này tự an toàn, vẫn chạy để xác nhận.
+**Ca ghép (người thuộc hai nhóm rủi ro).** Nhân viên làm việc qua Remote Desktop / VDI (rủi ro `behavior.click-teleport` của MVP2.1) và đăng nhập bằng KeePass auto-type (rủi ro `robotic-typing`) có hai họ trực tiếp: dính cả hai là `bot`. Tổ hợp này phổ biến ở doanh nghiệp, nên là ca bắt buộc của ma trận người thật ([00 §8](00-scope.md#8-kiểm-thử--definition-of-done)), kỳ vọng tối đa `suspicious`. Không đạt thì áp điều kiện "≥ 2 cụm gõ" ở trên trước khi bật `robotic-typing`. T21.9 đã chuyển `click-teleport` sang nhóm môi trường thì ca này tự an toàn, vẫn chạy để xác nhận. T21.9 chưa làm (MVP2.1 hoãn, [00 §2](00-scope.md#2-điều-kiện-bắt-đầu)) thì chấm ca này với `click-teleport` = 50 trực tiếp.
 
 ## Test case
 

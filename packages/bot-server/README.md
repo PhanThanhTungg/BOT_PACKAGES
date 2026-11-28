@@ -4,11 +4,11 @@
 
 ## Thay đổi hành vi (MVP2.1)
 
-Bản patch `1.0.x` (trước `1.1.0`) đổi hành vi Web Bot Auth, đọc trước khi nâng cấp:
+Bản patch `1.0.x` đổi hành vi Web Bot Auth, đọc trước khi nâng cấp:
 
 - **Chữ ký Web Bot Auth sai / hết hạn không còn là `bot`.** Trước: `ua.fake-good-bot` (100) → `bot`. Nay: `agent.signature-invalid` (0, môi trường), xét tiếp như request không ký (luật UA, header, IP). Proxy đổi `Host` hay cắt header `Signature*` từng làm ChatGPT agent thật bị gắn `bot`; còn kẻ giả mạo chỉ cần bỏ chữ ký là né được, nên phạt nặng không thêm bảo vệ.
 - **Site không khai `origins` → không xét Web Bot Auth** (như không ký: không `good-bot`, không `agent.signature-invalid`), `onError` nhắc một lần / site. Trước: tính `@authority` từ header `Host`, nên request đã ký của agent phát lại sang site khác kèm `Host` giả vẫn ra `good-bot`. Muốn nhận diện agent có chữ ký: khai **đủ mọi host** trong `origins` (xem [Web Bot Auth](#uy-tín-ip-geoip-tor-dải-ip-cloud-web-bot-auth)).
-- Tín hiệu mới `client.touch-mismatch`, `client.state-changed`, `behavior.click-teleport` có trọng số mặc định **0** (chỉ nằm trong `reasons`) cho tới bản `1.1.0`. Đo / thử với trọng số thật: `weights: { 'behavior.click-teleport': 50, … }`.
+- Tín hiệu mới `client.touch-mismatch`, `client.state-changed`, `behavior.click-teleport` có trọng số mặc định **0** (chỉ nằm trong `reasons`) cho tới bản minor bật trọng số của MVP2.1 (dự kiến `1.2.0`; `1.1.0` dự kiến là bản bật trọng số MVP3). Đo / thử với trọng số thật: `weights: { 'behavior.click-teleport': 50, … }`.
 
 ## `resolveSite(siteId)` → `{ origins }`
 
@@ -24,7 +24,7 @@ Mỗi session có một nhãn, chỉ nâng không hạ: `human` < `suspicious` <
 
 - `bot` cần `score ≥ 70`, tín hiệu **trực tiếp** ≥ 40 và đến từ ≥ 2 họ khác nhau, hoặc một tín hiệu trực tiếp ≥ 70. Tín hiệu môi trường (DevTools, máy ảo, IP dùng chung…) chỉ góp điểm, một mình không bao giờ ra `bot`.
 - `weights: { [id]: số }` ghi đè trọng số (0 = tắt, vẫn nằm trong `reasons`). `thresholds` mặc định `{ bot: 70, suspicious: 40, direct: 40, directFamilies: 2 }`, ghi đè từng khoá.
-- Tín hiệu MVP2.1 chưa bật (trọng số mặc định 0 tới `1.1.0`, xem [Thay đổi hành vi](#thay-đổi-hành-vi-mvp21)): `client.touch-mismatch` (UA mobile mà không cảm ứng, họ `ua`), `client.state-changed` (phần cứng đổi giữa các lần tải trang trong một tab, họ `tamper`), `behavior.click-teleport` (click mà con trỏ nhảy thẳng tới đích, xem [`protectForms()`](#bẫy-trong-form-botprotectforms)). Trọng số thật khi bật: 50, trực tiếp.
+- Tín hiệu MVP2.1 chưa bật (trọng số mặc định 0 tới bản minor bật trọng số của MVP2.1, dự kiến `1.2.0`, xem [Thay đổi hành vi](#thay-đổi-hành-vi-mvp21)): `client.touch-mismatch` (UA mobile mà không cảm ứng, họ `ua`), `client.state-changed` (phần cứng đổi giữa các lần tải trang trong một tab, họ `tamper`), `behavior.click-teleport` (click mà con trỏ nhảy thẳng tới đích, xem [`protectForms()`](#bẫy-trong-form-botprotectforms)). Trọng số thật khi bật: 50, trực tiếp.
 - Bảng trọng số, nhóm, họ: [requirements/mvp1/06-scoring.md](../../requirements/mvp1/06-scoring.md) + [requirements/mvp2/08-scoring.md](../../requirements/mvp2/08-scoring.md) §1. Tín hiệu mạng (`ip.*`, `client.tz-*`) và mọi bộ đếm theo IP là môi trường: người dùng VPN / Tor / VDI tối đa `suspicious`.
 - Session gắn với trình duyệt tạo ra nó: beacon mang `sessionId` đã có nhưng UA khác bị bỏ (`stats.sessionMismatch`). Khi hỏi nhãn cho một request, truyền `getVerdict({ siteId, sessionId, ua, ip })`: UA khác, hoặc ASN (khi có GeoIP) khác ASN lúc tạo session → `null`, như không có session (người đổi Wi-Fi ↔ 4G giữa chừng chỉ bị challenge).
 
