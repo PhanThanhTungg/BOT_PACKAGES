@@ -1,6 +1,20 @@
 # Changelog — @phanthanhtungg/bot-server
 
-## Chưa phát hành (1.0.x, MVP2.1)
+## Chưa phát hành (1.0.x: MVP2.1 + MVP3 shadow)
+
+Bản shadow đầu tiên của MVP3 cũng là bản npm đầu tiên chứa code MVP2.1. Phát hành `bot-server` **trước** `bot-client` (server cũ bỏ beacon có minor mới hơn).
+
+### Đổi hợp đồng store (MVP3)
+
+- `mergeSession(delta)`: delta có thể có `bx` (một object / page view). Store nối vào mảng `session.bx`, giữ tối đa **10 phần tử đầu**; server đã bỏ `bx` rỗng trước khi gọi. `memoryStore` và store mẫu MongoDB (`$slice` + `$concatArrays`) đã làm. Store tự viết chưa xử lý thì mất `bx`, không lỗi.
+
+### Thêm (MVP3, shadow)
+
+- Beacon `leave` / `load-leave` nhận trường `bx` ở cấp ngoài cùng (client `init({ behaviorDetail: true })`). Kiểm tra riêng: sai kiểu / ngoài khoảng thì bỏ cả `bx`, phần còn lại của beacon vẫn xử lý; khoá lạ bị bỏ.
+- Tín hiệu `behavior.robotic-mouse`, `behavior.synthetic-input` (cùng họ `mouse`), `behavior.robotic-typing`, `behavior.uniform-scroll` — **trọng số mặc định 0** tới bản minor bật trọng số của MVP3 (dự kiến `1.1.0`); thử bằng `weights`.
+- Export `bxSignals(bx, browser, thresholds)`, `bxEvaluable`, `BX_THRESHOLDS` (luật C5b / C5c, để chấm thử với ngưỡng khác) và `score`.
+- `toFeatures()` v3: thêm `bx` (mảng, tối đa 10 page view đầu).
+
 
 ### Thay đổi hành vi
 

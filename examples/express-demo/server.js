@@ -123,7 +123,7 @@ app.use('/assets', express.static(dirname(fileURLToPath(import.meta.resolve('@ph
 app.use(bot.middleware({ siteId: SITE, html: { cookie: true } }))
 // 30 trang sản phẩm trỏ lẫn nhau để thử wget -r
 const page = (n) => `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Sản phẩm ${n}</title>
-<script src="/assets/bot-client.js" data-endpoint="/bd/e" data-site="demo" data-trap="/bd/t" data-cookie defer></script></head>
+<script src="/assets/bot-client.js" data-endpoint="/bd/e" data-site="demo" data-behavior-detail data-trap="/bd/t" data-cookie defer></script></head>
 <body><h1>Sản phẩm ${n}</h1><p><a href="/">Trang chủ</a></p>
 <p>${Array.from({ length: 30 }, (_, i) => `<a href="/p/${i + 1}">${i + 1}</a>`).join(' ')}</p></body></html>`
 app.get('/p/:n', (req, res) => {

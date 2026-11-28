@@ -8,10 +8,14 @@ import { clickCounters, formSignals, hwChanged, loadSignals, leaveSignals, sessi
 import { serverSignals } from './server-signals.js'
 import { ipReputation, v6head } from './ip-reputation.js'
 import { sharedState } from './shared-state.js'
-import { clientValues, headerSig, toFeatures } from './features.js'
+import { clientValues, headerSig, toFeatures, uaFeatures } from './features.js'
+import { bxSignals, cleanBx } from './behavior-detail.js'
 
 export { memoryStore } from './store-memory.js'
 export { toFeatures } from './features.js'
+// mvp3/06 §1: công cụ đo cổng bật (T3.7) chấm thử bằng đúng hàm luật / hàm điểm của package
+export { bxSignals, bxEvaluable, BX_THRESHOLDS } from './behavior-detail.js'
+export { score } from './scoring.js'
 
 const DAY = 864e5
 const UUID_RE = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
@@ -35,6 +39,7 @@ const validate = new Ajv({ removeAdditional: true }).compile({
     path: { type: 'string', maxLength: 2048 },
     referrerHost: { type: 'string', maxLength: 253 },
     signals: { type: 'object' },
+    bx: {}, // mvp3/02 §1: kiểm tra riêng (cleanBx) — sai thì chỉ bỏ bx, không bỏ cả beacon
   },
 })
 // packages.md §6: cùng major, minor hiện tại và 2 bản trước
@@ -330,10 +335,14 @@ export function createBotServer(opts = {}) {
     const flagged = async (k) => { const t = await trapIps.get(k); return t !== undefined && t !== sessionId }
     if (byIp && !relay && ((await flagged(ipKey(siteId, ip, ua))) || (await flagged(ipKey(siteId, ip, ''))))) ids.push('honeypot.ip-ua')
     let counters = {}
+    let bx = null
     if (isLeave) {
       const l = leaveSignals(raw)
       ids.push(...l.signals)
       counters = l.counters
+      // mvp3/02: luật xét trên từng bx (một page view); bx rỗng / sai không lưu
+      bx = cleanBx(beacon.bx)
+      if (bx) ids.push(...bxSignals(bx, uaFeatures(ua).browser))
     }
     // mvp2/04 §5: báo cáo "form bị spam" theo formType (+ số lượt đã chặn) qua session.counters
     // mvp2.1/03 §1: ck / tp / tr cộng cả khi form sạch — agent điền form không sinh form.* nào
@@ -365,7 +374,7 @@ export function createBotServer(opts = {}) {
       siteId, sessionId, visitorId: beacon.visitorId, ip, ua, v: beacon.v,
       ...(isLoad && { headerSig: headerSig(rawHeaders ?? Object.keys(headers).flatMap((k) => [k, ''])), client, ...(typeof raw.tz == 'string' && raw.tz.length <= 64 && { tz: raw.tz }) }),
       asn: net.asn, asnOrg: net.asnOrg, country: net.country,
-      signals: toCounts(ids), counters, verifiedBot: server.verifiedBot,
+      signals: toCounts(ids), counters, verifiedBot: server.verifiedBot, ...(bx && { bx }),
       pageviews: isLoad ? 1 : 0,
       leaves: isLeave ? 1 : 0,
       firstSeen: now, lastSeen: now,

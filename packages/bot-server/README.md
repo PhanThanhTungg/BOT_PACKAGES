@@ -10,6 +10,12 @@ Bản patch `1.0.x` đổi hành vi Web Bot Auth, đọc trước khi nâng cấ
 - **Site không khai `origins` → không xét Web Bot Auth** (như không ký: không `good-bot`, không `agent.signature-invalid`), `onError` nhắc một lần / site. Trước: tính `@authority` từ header `Host`, nên request đã ký của agent phát lại sang site khác kèm `Host` giả vẫn ra `good-bot`. Muốn nhận diện agent có chữ ký: khai **đủ mọi host** trong `origins` (xem [Web Bot Auth](#uy-tín-ip-geoip-tor-dải-ip-cloud-web-bot-auth)).
 - Tín hiệu mới `client.touch-mismatch`, `client.state-changed`, `behavior.click-teleport` có trọng số mặc định **0** (chỉ nằm trong `reasons`) cho tới bản minor bật trọng số của MVP2.1 (dự kiến `1.2.0`; `1.1.0` dự kiến là bản bật trọng số MVP3). Đo / thử với trọng số thật: `weights: { 'behavior.click-teleport': 50, … }`.
 
+## Hành vi chi tiết (MVP3, shadow): `behaviorDetail`
+
+- Client `init({ behaviorDetail: true })` (script tag: `data-behavior-detail`) thu thống kê chuột / phím / cuộn của từng page view, gửi trong `bx` của beacon `leave`. Không toạ độ, không phím đã gõ. **Tắt mặc định**: thống kê nhịp gõ phím có thể bị coi là sinh trắc hành vi, chỉ bật khi pháp lý của bạn đồng ý. `consent()` trả `false` thì không thu, dù đã bật option.
+- Server không cần cấu hình: có `bx` thì chấm, không có thì bỏ qua. Tín hiệu `behavior.robotic-mouse` / `synthetic-input` / `robotic-typing` / `uniform-scroll` có trọng số **0** (chỉ nằm trong `reasons`) cho tới bản minor bật trọng số của MVP3.
+- **Store tự viết:** `mergeSession` phải nối `delta.bx` vào `session.bx`, giữ 10 phần tử đầu (xem `examples/mongo-store`). Không làm thì mất `bx`, không lỗi.
+
 ## `resolveSite(siteId)` → `{ origins }`
 
 - `origins`: các origin trang của site gắn script, ví dụ `['https://shop.example', 'https://www.shop.example']`. Beacon có `Origin` ngoài danh sách bị gắn `server.origin-mismatch` (40, trực tiếp) và không góp vào bộ đếm theo IP. `Origin: null` (sendBeacon trên trang `Referrer-Policy: no-referrer`, mặc định của helmet) không bị gắn tín hiệu nhưng cũng không góp vào bộ đếm theo IP.
@@ -291,7 +297,7 @@ await db.sessions.updateOne({ _id }, { $set: { featuresLoggedAt: new Date() } })
 ```
 
 - Hàm thuần, không ghi gì. **Không trả IP, `visitorId`, `path`, `referrer`.** Gồm: định danh (`siteId`, `sessionId`, `createdAt`, `scriptVersion`, `featureVersion`), UA đã tách (`browser` — `brave` khi `sec-ch-ua` khai Brave, chỉ có qua HTTPS; `major`, `os`, `mobile`, `inApp`), `asn` / `asnKind` / `country`, `privateRelay` (boolean), giá trị thô của client (chỉ số / boolean), `behavior` (bộ đếm C5a + `pageviews`, `leaves`, `visibleMs`), `headerBits` / `headerSig`, `signals`, `score`, `type`.
-- `featureVersion` 2 (mvp2.1): thêm `ua.browser = 'brave'`, `privateRelay`, `client.brave`, `client.mtp` / `sw` / `sh` / `dpr`.
+- `featureVersion` 2 (mvp2.1): thêm `ua.browser = 'brave'`, `privateRelay`, `client.brave`, `client.mtp` / `sw` / `sh` / `dpr`. `featureVersion` 3 (mvp3): thêm `bx` (mảng, tối đa 10 page view đầu có `bx`).
 - Đo gắn nhầm theo nhóm (mvp2.1): chọn một **tín hiệu đối chứng** — bằng chứng người thật của site (đăng nhập thành công, đã có đơn), khai trong `extraSignals` (trọng số 0, `env`) và gọi `addSignals()` khi sự việc xảy ra; ghi 100% bản ghi đặc trưng của session có tín hiệu đó. `examples/express-demo/weekly-stats.js --control <id>` in tần suất tín hiệu trên nhóm đối chứng theo trình duyệt / hệ điều hành / in-app / hosting / Private Relay / ASN, cảnh báo khi > 1% và ≥ 5 session trong một nhóm ≥ 200 bản ghi.
 - Lấy mẫu, lưu, TTL (13 tháng), xoá theo yêu cầu GDPR là việc của bạn — xem `examples/express-demo/features.js`. Cập nhật privacy policy: dữ liệu ẩn danh dùng để cải thiện phát hiện.
 - `session.headerSig`: thứ tự header của beacon `load` đầu tiên, chỉ header do trình duyệt sinh ra (bỏ `x-forwarded-*`, `via`, `cf-*`…). Adapter Express tự truyền `req.rawHeaders`; gọi `collect()` trực tiếp thì truyền `rawHeaders` (không có → theo thứ tự của object `headers`). Chỉ làm dữ liệu, không phải luật.

@@ -3,6 +3,7 @@ import { behavior } from './behavior.js'
 import { trapHtml } from './trap.js'
 import { solveChallenge } from './challenge.js'
 import { formTraps } from './form.js'
+import { detail } from './detail.js'
 
 const V = '1.0.1'
 
@@ -36,14 +37,16 @@ export function init(opts = {}) {
       document.addEventListener('submit', ck, true)
     }
     const b = behavior()
+    // mvp3/02 §1: option của site (pháp lý cho phép) và consent của khách — thiếu một trong hai thì không gắn listener, không có bx
+    const d = opts.behaviorDetail && ok && detail()
     const env = cheap()
     // Page view hiện tại. Chưa có pageviewId = trang chưa từng hiện (prerender / tab nền) → không beacon nào
     let pageviewId, path, loaded, left, ready
 
-    const send = (type, signals) => {
+    const send = (type, signals, bx) => {
       const body = JSON.stringify({
         v: V, siteId: opts.siteId, type, visitorId: bot.visitorId, sessionId: bot.sessionId, pageviewId,
-        path, referrerHost: doc.referrer && new URL(doc.referrer).host, signals,
+        path, referrerHost: doc.referrer && new URL(doc.referrer).host, signals, bx,
       })
       try { if (navigator.sendBeacon(opts.endpoint, body)) return } catch {}
       fetch(opts.endpoint, { method: 'POST', body, keepalive: true }).catch(() => {})
@@ -55,10 +58,11 @@ export function init(opts = {}) {
     const leave = () => {
       if (left || !pageviewId) return
       left = true
-      if (loaded) send('leave', b.snapshot())
-      else { loaded = true; send('load-leave', { ...env, ...b.snapshot() }) }
+      const bx = d ? d.snapshot() : undefined
+      if (loaded) send('leave', b.snapshot(), bx)
+      else { loaded = true; send('load-leave', { ...env, ...b.snapshot() }, bx) }
     }
-    const begin = () => { pageviewId = uuid(); path = location.pathname; loaded = left = false; b.reset() }
+    const begin = () => { pageviewId = uuid(); path = location.pathname; loaded = left = false; b.reset(); d && d.reset() }
     // 01 §3 bfcache / SPA: page view mới không chạy lại phần nặng. Phần nặng chưa xong → load của page view mới chờ nó
     // (đổi route ngay sau khi tải trang không làm mất tín hiệu nặng)
     const next = () => { leave(); begin(); if (ready) load(env) }

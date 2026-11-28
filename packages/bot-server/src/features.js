@@ -1,7 +1,7 @@
 // mvp2/06 §3 — dữ liệu đặc trưng cho MVP3. Không IP, visitorId, path, referrer.
 
 /** Tăng khi đổi ý nghĩa / cấu trúc bản ghi. */
-export const FEATURE_VERSION = 2 // mvp2.1/01 §3 — ua.browser 'brave', privateRelay, client.brave, client.mtp / sw / sh / dpr
+export const FEATURE_VERSION = 3 // 2: mvp2.1/01 §3 (brave, privateRelay, mtp / sw / sh / dpr); 3: mvp3/02 bx
 
 // §3.1: chỉ header do trình duyệt sinh ra; thứ tự trong mảng = bit trong headerBits
 const BROWSER_HEADERS = ['host', 'connection', 'content-length', 'sec-ch-ua', 'sec-ch-ua-mobile', 'sec-ch-ua-platform', 'user-agent', 'content-type', 'accept', 'origin', 'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest', 'referer', 'accept-encoding', 'accept-language', 'priority']
@@ -39,7 +39,7 @@ const BROWSERS = [
 const OSES = [['windows', /Windows/], ['android', /Android/], ['ios', /iPhone|iPad|iPod/], ['macos', /Macintosh|Mac OS X/], ['chromeos', /CrOS/], ['linux', /Linux/]]
 const IN_APP = /FBAN|FBAV|Instagram|Zalo|Line\/|; wv\)/
 
-function uaFeatures(ua) {
+export function uaFeatures(ua) {
   const b = BROWSERS.map(([name, re]) => [name, re.exec(ua)]).find(([, m]) => m)
   return {
     browser: b?.[0] ?? 'other',
@@ -74,6 +74,7 @@ export function toFeatures(session) {
     headerBits: BROWSER_HEADERS.reduce((bits, h, i) => (names.includes(h) ? bits | (1 << i) : bits), 0),
     headerSig: s.headerSig ?? null,
     signals: { ...sig },
+    bx: (s.bx ?? []).map((x) => ({ ...x })), // mvp3/02 §1: tối đa 10 page view đầu có bx
     score: s.score ?? 0,
     type: s.type ?? null,
   }

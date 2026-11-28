@@ -68,6 +68,7 @@ Qua thẻ script (bản IIFE, site tự host file trong `dist/`):
 | `trapPath` | | không chèn bẫy | Đường dẫn gốc của link bẫy ([mvp1/05](mvp1/05-honeypot.md)) |
 | `consent` | | `() => true` | Trả `false` thì không lưu ID bền ([mvp1/01 §5](mvp1/01-storefront-script.md#5-consent-quyền-riêng-tư)) |
 | `requireConsent` | | `false` | `true`: chỉ chạy khi `consent()` trả `true` |
+| `behaviorDetail` | | `false` | MVP3 — thu thống kê chuột / phím / cuộn `bx` gửi kèm beacon `leave`; `consent()` trả `false` thì không thu (`data-behavior-detail` với bản IIFE) ([mvp3/02](mvp3/02-behavior-detail.md)) |
 | `cookie` | | `false` | MVP2 — ghi thêm `sessionId` vào cookie first-party `_bds` để `bot.middleware()` đọc được ở request không gắn được header (form POST, điều hướng). Chỉ cho site tự host; theo cùng chế độ consent với `localStorage` (`data-cookie` với bản IIFE) ([mvp2/00](mvp2/00-scope.md#botmiddleware)) |
 
 ### Trả về

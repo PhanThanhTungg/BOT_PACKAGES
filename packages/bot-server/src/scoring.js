@@ -26,6 +26,11 @@ const TABLE = {
   'behavior.click-without-pointer': [50, D],
   'behavior.no-interaction': [40, D],
   'behavior.no-leave': [40, D],
+  // mvp3/06 §1 — 0 (shadow) tới bản minor bật trọng số của MVP3 (T3.5b, qua cổng bật). Dự kiến: mouse 50, synthetic 50, typing 60, scroll 40
+  'behavior.robotic-mouse': [0, D],
+  'behavior.synthetic-input': [0, D],
+  'behavior.robotic-typing': [0, D],
+  'behavior.uniform-scroll': [0, D],
   'ua.empty': [80, D],
   'ua.headless': [100, D],
   'ua.http-library': [100, D],
@@ -83,6 +88,7 @@ const FAMILY = {
   'client.tampered-api': 'tamper', 'client.worker-mismatch': 'tamper', 'client.state-changed': 'tamper',
   'rate.pageviews-high': 'pageviews', 'rate.pageviews-very-high': 'pageviews',
   'client.tz-utc': 'tz', 'client.tz-mismatch': 'tz',
+  'behavior.robotic-mouse': 'mouse', 'behavior.synthetic-input': 'mouse', // mvp3/06 §1: cùng luồng pointermove
 }
 const DECLARED = ['ua.known-bot', 'ua.ai-crawler', 'verify.unknown']
 const RANK = { human: 0, suspicious: 1, 'declared-bot': 2, bot: 3, 'good-bot': 4 }

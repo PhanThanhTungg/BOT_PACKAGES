@@ -140,4 +140,16 @@ describe('mongo-store', { skip: !MONGO_URL && 'không có MONGO_URL' }, () => {
     await store.markLogged(s, Date.now())
     assert.ok(!(await store.idle(2000)).some((x) => x.sessionId === sid))
   })
+
+  test('mvp3/02 §1: bx nối theo thứ tự, giữ 10 phần tử đầu; delta không có bx không đổi mảng', async () => {
+    const store = mongoStore({ db, batchMs: 20 })
+    const sid = randomUUID()
+    const d = (o) => ({ siteId: 'demo', sessionId: sid, ua: UA, signals: {}, counters: {}, pageviews: 0, leaves: 1, firstSeen: 1000, lastSeen: 1000, ...o })
+    for (let i = 1; i <= 12; i++) await store.mergeSession(d({ bx: { mN: i, kN: 0, sN: 0 } }))
+    await store.mergeSession(d({}))
+    await store.close()
+    const s = await store.getSession('demo', sid)
+    assert.deepEqual(s.bx.map((x) => x.mN), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    assert.deepEqual(toFeatures(s).bx.length, 10)
+  })
 })

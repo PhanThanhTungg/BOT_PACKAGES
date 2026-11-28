@@ -85,3 +85,45 @@ test('nhóm asn: chỉ 20 ASN nhiều session nhất', () => {
   const asns = [...groupCounts(rows).values()].filter((e) => e.group === 'asn').map((e) => Number(e.value))
   assert.deepEqual(asns.sort((a, b) => a - b), Array.from({ length: 20 }, (_, i) => i + 5))
 })
+
+// mvp3/06 §1 — công cụ đo cổng bật (T3.7)
+import { BX_WEIGHTS, MVP21_WEIGHTS, bxGate1, bxGate2, bxGate4 } from '../examples/express-demo/weekly-stats.js'
+const TYPING = { mN: 3, kN: 15, kIntN: 14, kIntStd: 0.5, kHoldN: 15, kHoldStd: 0.2 }
+const HUMAN_TYPING = { mN: 40, kN: 15, kIntN: 14, kIntStd: 60, kHoldN: 15, kHoldStd: 25 }
+const SCROLL = { sN: 25, sUniform: 1 }
+const fx = (sessionId, bx, signals = {}) => ({ siteId: 'demo', sessionId, ua: { browser: 'chrome', os: 'windows', inApp: false }, behavior: { interactions: 3 }, signals: { 'demo.login-ok': 1, ...signals }, bx })
+const ih = (sessionId, visitorId) => ({ siteId: 'demo', sessionId, label: 'human', source: 'internal-human', ...(visitorId && { visitorId }) })
+
+test('bxGate1: không nhóm nào ≥ 200 → null (điều 1 không đủ mẫu); đủ nhóm → tỷ lệ chấm lại theo ngưỡng đang cân nhắc', () => {
+  assert.equal(bxGate1([fx('a', [TYPING])], {}), null)
+  const rows = Array.from({ length: 300 }, (_, i) => fx('c' + i, [i < 6 ? TYPING : HUMAN_TYPING]))
+  const r = bxGate1(rows, {}).find((x) => x.id === 'behavior.robotic-typing' && x.nhóm === 'ua.browser')
+  assert.deepEqual([r.session, r.dính, r.đạt], [300, 6, false]) // 2% và ≥ 5 session
+  const loose = bxGate1(rows, { typingIntStd: 0.1, typingHoldStd: 0.1 }).find((x) => x.id === 'behavior.robotic-typing' && x.nhóm === 'ua.browser')
+  assert.deepEqual([loose.dính, loose.đạt], [0, true])
+})
+
+test('bxGate2: chỉ nhãn có visitorId; đếm session xét được, số máy, máy nhiều nhất, cận trên 3 / n', () => {
+  const features = [], labels = []
+  for (let i = 0; i < 660; i++) { features.push(fx('q' + i, [HUMAN_TYPING])); labels.push(ih('q' + i, 'm' + (i % 11))) }
+  features.push(fx('nov', [TYPING])); labels.push(ih('nov')) // nhãn cũ không visitorId → không tính
+  features.push(fx('noev', [{ mN: 3, kN: 4, kIntN: 3, kIntStd: 1, kHoldN: 4, kHoldStd: 1 }])); labels.push(ih('noev', 'm0')) // không xét được
+  const r = bxGate2(features, labels, {}).find((x) => x.id === 'behavior.robotic-typing')
+  assert.deepEqual([r.session, r.máy, r.dính, r.cận_trên_3_n, r.đạt], [660, 11, 0, '0.5%', true])
+  // Một máy chiếm > 20% → không đạt
+  for (let i = 0; i < 200; i++) { features.push(fx('x' + i, [HUMAN_TYPING])); labels.push(ih('x' + i, 'm0')) }
+  assert.equal(bxGate2(features, labels, {}).find((x) => x.id === 'behavior.robotic-typing').đạt, false)
+})
+
+test('bxGate4: chấm chung cả bộ — typing 60 + scroll 40 → bot dù từng tín hiệu riêng chỉ suspicious; MVP2.1 tính ở 50', () => {
+  const W = { ...BX_WEIGHTS, ...MVP21_WEIGHTS }
+  const groups = {
+    'đối chứng': [fx('both', [TYPING, SCROLL], { 'behavior.robotic-typing': 1 }), fx('one', [TYPING]), fx('tele', [TYPING], { 'behavior.click-teleport': 1 }), fx('none', [HUMAN_TYPING])],
+    'internal-human': [fx('ten', Array(10).fill(HUMAN_TYPING))],
+  }
+  const r = bxGate4(groups, W, {})
+  assert.deepEqual(r.bot.map((x) => [x.nhóm, x.sessionId, x.mới]), [['đối chứng', 'both', 'behavior.robotic-typing behavior.uniform-scroll'], ['đối chứng', 'tele', 'behavior.robotic-typing']])
+  assert.equal(r.full, 1)
+  // Không định bật uniform-scroll → 'both' chỉ còn typing 60 → suspicious
+  assert.deepEqual(bxGate4(groups, { ...W, 'behavior.uniform-scroll': 0 }, {}).bot.map((x) => x.sessionId), ['tele'])
+})

@@ -1,10 +1,11 @@
-// mvp2/06 §4, 08 §3, mvp2.1/01 §3, mvp2.1/02 §2–3 — số liệu nội bộ hằng tuần từ data/features.jsonl + data/labels.jsonl của express-demo. In bảng, không dashboard.
-//   node weekly-stats.js [--days 7] [--dir data] [--control demo.login-ok]
+// mvp2/06 §4, 08 §3, mvp2.1/01 §3, mvp2.1/02 §2–3, mvp3/06 §1 — số liệu nội bộ hằng tuần từ data/features.jsonl + data/labels.jsonl của express-demo. In bảng, không dashboard.
+//   node weekly-stats.js [--days 7] [--dir data] [--control demo.login-ok] [--bx-thresholds '{"mouseStepCv":0.12}'] [--bx-weights '{…}'] [--mvp21-enabled]
 // Site dùng DB: cùng các phép tính bằng aggregate trên collection features / labels. Site thật: --control <tín hiệu đối chứng của site>.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { bxEvaluable, bxSignals, score } from '@phanthanhtungg/bot-server'
 
 const key = (x) => x.siteId + '\n' + x.sessionId
 const pct = (a, b) => (b ? ((100 * a) / b).toFixed(1) + '%' : '—')
@@ -95,8 +96,91 @@ export function toolTable(features, labels) {
   return { rows, warn }
 }
 
+// mvp3/06 §1 — cổng bật của tín hiệu MVP3. Luật chấm lại bằng đúng hàm của bot-server (bxSignals), không viết lại ở đây.
+export const BX_IDS = ['behavior.robotic-mouse', 'behavior.synthetic-input', 'behavior.robotic-typing', 'behavior.uniform-scroll']
+export const BX_WEIGHTS = { 'behavior.robotic-mouse': 50, 'behavior.synthetic-input': 50, 'behavior.robotic-typing': 60, 'behavior.uniform-scroll': 40 }
+// Điều 4: MVP2.1 chưa bật trọng số → chấm thử với cả ba ở mức xấu nhất (50, trực tiếp)
+export const MVP21_WEIGHTS = { 'client.touch-mismatch': 50, 'client.state-changed': 50, 'behavior.click-teleport': 50 }
+
+/** Id MVP3 dính trên bản ghi features với ngưỡng `t` (mỗi id tối đa một lần, xét từng phần tử của features.bx). */
+export const bxHits = (f, t) => new Set((f.bx ?? []).flatMap((x) => bxSignals(x, f.ua?.browser, t)))
+
+/** Điều 1: nhóm có ≥ minGroup session đối chứng; null = không nhóm nào đủ ("điều 1 không đủ mẫu"). */
+export function bxGate1(ctl, t, { minGroup = 200, minCount = 5 } = {}) {
+  const counts = groupCounts(ctl.map((f) => ({ ...f, signals: Object.fromEntries([...bxHits(f, t)].map((id) => [id, 1])) })))
+  const groups = [...counts.values()].filter((e) => e.n >= minGroup)
+  if (!groups.length) return null
+  return groups.flatMap((e) => BX_IDS.map((id) => {
+    const c = e.c[id] ?? 0
+    return { id, nhóm: e.group, giá_trị: e.value, session: e.n, dính: c, tỷ_lệ: pct(c, e.n), đạt: !(c / e.n > 0.01 && c >= minCount) }
+  }))
+}
+
+/**
+ * Điều 2: session internal-human xét được từng luật, chỉ nhãn có visitorId (máy QA). Đạt: ≥ minN session, ≥ minMachines máy,
+ * không máy nào > maxShare, tỷ lệ dính < maxRate. Không ca dính → cận trên 95% ≈ 3 / n.
+ */
+export function bxGate2(features, labels, t, { minN = 600, minMachines = 10, maxShare = 0.2, maxRate = 0.005 } = {}) {
+  const vid = new Map(labels.filter((l) => l.source === 'internal-human' && l.visitorId).map((l) => [key(l), l.visitorId]))
+  const rows = features.filter((f) => vid.has(key(f)))
+  return BX_IDS.map((id) => {
+    const ev = rows.filter((f) => (f.bx ?? []).some((x) => bxEvaluable(x, t)[id]))
+    const per = new Map()
+    for (const f of ev) per.set(vid.get(key(f)), (per.get(vid.get(key(f))) ?? 0) + 1)
+    const n = ev.length, hit = ev.filter((f) => bxHits(f, t).has(id)).length
+    const top = n ? Math.max(...per.values()) / n : 0
+    return {
+      id, session: n, máy: per.size, máy_nhiều_nhất: pct(top, 1), dính: hit, tỷ_lệ: pct(hit, n), cận_trên_3_n: !hit && n ? pct(3 / n, 1) : '—',
+      đạt: n >= minN && per.size >= minMachines && top <= maxShare && hit / n < maxRate,
+    }
+  })
+}
+
+/**
+ * Điều 4: chấm lại với trọng số dự kiến W của cả bản phát hành. base = signals bỏ id MVP3 (bản shadow dính theo ngưỡng xuất phát);
+ * hit = id định bật (có trong W) dính với ngưỡng `t`. Trả session đổi sang bot để xem tay + số session có đủ 10 bx (xét thiếu).
+ */
+export function bxGate4(groups, W, t) {
+  const planned = BX_IDS.filter((id) => W[id] > 0)
+  const out = { bot: [], full: 0 }
+  for (const [nhóm, rows] of Object.entries(groups)) {
+    for (const f of rows) {
+      if ((f.bx?.length ?? 0) >= 10) out.full++
+      const hit = [...bxHits(f, t)].filter((id) => planned.includes(id))
+      if (!hit.length) continue
+      const base = Object.fromEntries(Object.entries(f.signals ?? {}).filter(([id]) => !BX_IDS.includes(id)))
+      const before = score({ signals: base }).type
+      const after = score({ signals: { ...base, ...Object.fromEntries(hit.map((id) => [id, 1])) } }, { weights: W }).type
+      if (after === 'bot' && before !== 'bot') out.bot.push({ nhóm, sessionId: f.sessionId, mới: hit.join(' '), kèm: Object.keys(base).join(' ') })
+    }
+  }
+  return out
+}
+
+function bxReport({ features, labels, ctl, t, W }) {
+  console.log(`
+MVP3 — cổng bật (mvp3/06 §1). Ngưỡng: ${JSON.stringify(t)}. Trọng số chấm thử: ${JSON.stringify(W)}`)
+  const g1 = bxGate1(ctl, t)
+  if (g1) console.table(g1)
+  else console.log('Điều 1: không đủ mẫu (không nhóm nào ≥ 200 session đối chứng) — không tính là đạt')
+  console.log('Điều 2: internal-human (chỉ nhãn có visitorId)')
+  console.table(bxGate2(features, labels, t))
+  console.log('Điều 3: ma trận người thật — ghi tay ở kết quả T3.6, script không đo')
+  const ih = new Set(labels.filter((l) => l.source === 'internal-human').map(key))
+  const g4 = bxGate4({ 'đối chứng': ctl.filter((f) => !ih.has(key(f))), 'internal-human': features.filter((f) => ih.has(key(f))) }, W, t)
+  console.log(`Điều 4: ${g4.bot.length} session đổi sang bot${g4.bot.length ? ' — xem tay từng session, internal-human phải là 0' : ''}`)
+  if (g4.bot.length) console.table(g4.bot)
+  console.log(`Giới hạn: ${g4.full} session có đủ 10 bx (page view sau thứ 10 không được chấm lại)`)
+}
+
 function main() {
-  const { values: o } = parseArgs({ options: { days: { type: 'string', default: '7' }, dir: { type: 'string', default: fileURLToPath(new URL('data', import.meta.url)) }, control: { type: 'string', default: 'demo.login-ok' } } })
+  const { values: o } = parseArgs({
+    options: {
+      days: { type: 'string', default: '7' }, dir: { type: 'string', default: fileURLToPath(new URL('data', import.meta.url)) }, control: { type: 'string', default: 'demo.login-ok' },
+      // mvp3/06 §1: ngưỡng đang cân nhắc (ghi đè BX_THRESHOLDS), trọng số định bật của bản phát hành, MVP2.1 đã bật trọng số chưa
+      'bx-thresholds': { type: 'string', default: '{}' }, 'bx-weights': { type: 'string', default: JSON.stringify(BX_WEIGHTS) }, 'mvp21-enabled': { type: 'boolean', default: false },
+    },
+  })
   const span = Number(o.days) * 864e5, since = Date.now() - span
   const read = (f) => { try { return readFileSync(join(o.dir, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
   const all = read('features.jsonl')
@@ -132,6 +216,8 @@ function main() {
   const h = freq(human, w), s = freq(synth, () => 1)
   console.log(`\nTham khảo — human có tương tác thật: ${human.length} bản ghi (≈ ${Math.round(h.n)} session sau hiệu chỉnh), synthetic: ${synth.length}`)
   console.table(Object.keys({ ...h.c, ...s.c }).sort().map((id) => ({ id, human: pct(h.c[id] ?? 0, h.n), synthetic: pct(s.c[id] ?? 0, s.n), cảnh_báo: (h.c[id] ?? 0) / h.n > 0.01 ? '> 1% trên human' : '' })))
+
+  bxReport({ features, labels, ctl, t: JSON.parse(o['bx-thresholds']), W: { ...JSON.parse(o['bx-weights']), ...(!o['mvp21-enabled'] && MVP21_WEIGHTS) } })
 
   // Số nhãn theo source và tuần (điều kiện bắt đầu MVP3)
   const week = (iso) => { const d = new Date(iso); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10) }

@@ -43,6 +43,8 @@ test('session dính bẫy → honeypot; visitorId QA → internal-human; còn l�
     [trap, 'bot', 'honeypot', 1], [form, 'bot', 'honeypot', 1], [human, 'human', 'internal-human', 1],
   ].sort())
   assert.ok(got.every((l) => l.siteId === 'demo' && l.createdAt))
+  // mvp3/06 §1 điều 2: nhãn internal-human mang visitorId của máy QA; nhãn khác không
+  assert.deepEqual(got.filter((l) => l.visitorId).map((l) => [l.source, l.visitorId]), [['internal-human', qaVid]])
   // human có nhãn → features 100%; human không nhãn với random 0.99 → không ghi
   assert.equal(rows.find((r) => r.sessionId === human)?.sampleRate, 1)
   assert.ok(!rows.some((r) => r.sessionId === other))

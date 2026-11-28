@@ -9,15 +9,18 @@ const lines = (path) => {
 }
 const key = (siteId, sessionId) => siteId + '\n' + sessionId
 
-/** { siteId, sessionId, label: 'bot' | 'human' | 'fraud', source, weight, tool?, createdAt } (tool: ca của bot-matrix, mvp2.1/02 §3). has() → session đã có nhãn (lấy mẫu features 100%). */
+/**
+ * { siteId, sessionId, label: 'bot' | 'human' | 'fraud', source, weight, tool?, visitorId?, createdAt } (tool: ca của bot-matrix, mvp2.1/02 §3;
+ * visitorId: máy QA của nhãn internal-human — features không có visitorId, mvp3/06 §1 điều 2 đếm số máy). has() → session đã có nhãn (lấy mẫu features 100%).
+ */
 export function labelStore(path) {
   const write = jsonl(path)
   const seen = new Set(lines(path).map((l) => key(l.siteId, l.sessionId)))
   return {
     has: (siteId, sessionId) => seen.has(key(siteId, sessionId)),
-    async add({ siteId, sessionId, label, source, weight = 1, tool }) {
+    async add({ siteId, sessionId, label, source, weight = 1, tool, visitorId }) {
       seen.add(key(siteId, sessionId))
-      await write({ siteId, sessionId, label, source, weight, ...(tool && { tool }), createdAt: new Date().toISOString() })
+      await write({ siteId, sessionId, label, source, weight, ...(tool && { tool }), ...(visitorId && { visitorId }), createdAt: new Date().toISOString() })
     },
   }
 }
@@ -45,7 +48,7 @@ const HONEYPOT = ['honeypot.link', 'form.honeypot']
 export function autoLabel({ labels, qa }) {
   return async (s) => {
     if (HONEYPOT.some((id) => s.signals?.[id])) await labels.add({ siteId: s.siteId, sessionId: s.sessionId, label: 'bot', source: 'honeypot' })
-    else if (qa.has(s.visitorId)) await labels.add({ siteId: s.siteId, sessionId: s.sessionId, label: 'human', source: 'internal-human' })
+    else if (qa.has(s.visitorId)) await labels.add({ siteId: s.siteId, sessionId: s.sessionId, label: 'human', source: 'internal-human', visitorId: s.visitorId })
     return labels.has(s.siteId, s.sessionId)
   }
 }

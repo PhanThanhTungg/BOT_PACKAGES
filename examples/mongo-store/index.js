@@ -42,6 +42,8 @@ function pipeline(d) {
   }
   for (const f of ['headerSig', 'client', 'tz']) if (d[f] !== undefined) set[f] = keep(f, d[f]) // mvp2/06: của beacon load đầu tiên
   if (d.verifiedBot) set.verifiedBot = lit(d.verifiedBot)
+  // mvp3/02 §1: nối bx của page view, giữ 10 phần tử đầu (server đã bỏ bx rỗng)
+  if (d.bx) set.bx = { $slice: [{ $concatArrays: [{ $ifNull: ['$bx', []] }, [lit(d.bx)]] }, 10] }
   for (const [k, n] of Object.entries(d.signals ?? {})) set['signals.' + enc(k)] = add('signals.' + enc(k), n)
   for (const [k, n] of Object.entries(d.counters ?? {})) set['counters.' + enc(k)] = add('counters.' + enc(k), n)
   return [{ $set: set }, { $set: { lastSeenAt: { $toDate: { $toLong: '$lastSeen' } } } }] // lastSeenAt: Date cho TTL index

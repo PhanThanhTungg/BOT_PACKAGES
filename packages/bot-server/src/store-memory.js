@@ -38,6 +38,8 @@ export function memoryStore({ max = 100_000, ttl = DAY } = {}) {
       if (d.verifiedBot) s.verifiedBot = d.verifiedBot // 04 §3: xác thực DNS thành công
       // mvp2/06 §3: của beacon load đầu tiên
       for (const f of ['headerSig', 'client', 'tz']) if (d[f] !== undefined && s[f] === undefined) s[f] = d[f]
+      // mvp3/02 §1: nối bx của page view, giữ 10 phần tử đầu (server đã bỏ bx rỗng)
+      if (d.bx) { s.bx ??= []; if (s.bx.length < 10) s.bx.push(d.bx) }
       add(s.signals, d.signals)
       add(s.counters, d.counters)
       s.pageviews += d.pageviews ?? 0
