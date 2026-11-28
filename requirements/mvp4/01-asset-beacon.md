@@ -31,7 +31,9 @@ Thiết kế khác: in token `HMAC(site|ts)` vào URL CSS, chỉ đếm lượt 
 |---|---|
 | Trình duyệt thật, JS bật hoặc tắt | Tải CSS → không dính |
 | Client HTTP giả Chrome tải ≥ 20 trang | `html.no-beacon` + `html.no-assets` |
-| Crawler parse HTML rồi tải luôn CSS mồi | Không dính: giới hạn đã biết, xem [00 §10](00-scope.md#10-rủi-ro) |
+| Crawler tải luôn mọi stylesheet trong HTML (vòng lặp chung, không cần nhắm riêng site) | Không dính: giới hạn đã biết, xem [00 §1](00-scope.md#1-mục-tiêu) |
+| Client HTTP đổi UA hoặc xoay IP theo request (mặc định của Crawlee / `got-scraping`) | Mỗi khoá IP + UA < 20 trang → không dính: giới hạn đã biết |
+| Trình duyệt thật chặn script `bot-client` | Có tải CSS → không dính; không có session. Chỉ T4.7 (a) chặn được |
 | Link preview (Slack, Zalo, iMessage), reader mode | Thường < 20 trang / IP + UA; phần lớn tự khai UA bot (`ua.known-bot`). Kiểm ở T4.2: nếu dính thì thêm điều kiện bỏ qua UA đã khai là bot |
 | Trình duyệt văn bản (Lynx, w3m) | Dính, nhóm môi trường: không lên `bot` |
 | Nhiều người sau một NAT, cùng UA | Đã có người tải CSS → không dính (fail open) |

@@ -62,8 +62,8 @@ Cột "Chạy ở": **Client** = `bot-client` · **Server** = `bot-server` · **
 | A6 | Uy tín IP (datacenter theo dải IP cloud công bố + ASN, Tor, đổi ASN liên tục trong session) | Server | Bot chạy trên cloud, bot xoay proxy dân cư theo request | Trung bình | MVP2 |
 | A7 | Tần suất (page view / phút theo session, beacon / phút theo IP) | Server | Crawler chạy JS | Trung bình | MVP1 |
 | A8 | Không giữ cookie | Server | Scraper HTTP không giữ cookie (chỉ báo cáo) | Dễ | MVP2, chỉ tự host: `middleware({ html: { cookie: true } })` ([mvp2/00](mvp2/00-scope.md#middleware-trên-route-html)). Shopify: không làm được. ID chính vẫn nằm trong `localStorage` |
-| A9 | Không tải tài nguyên (CSS mồi trên route HTML) | Server | Client HTTP giả header / TLS của Chrome không chạy JS (`curl_cffi`, `got-scraping`) | Trung bình (crawler nhắm riêng site tải luôn CSS) | MVP4, chỉ tự host ([mvp4/01](mvp4/01-asset-beacon.md)). Shopify: không làm được |
-| A12 | Mẫu điều hướng: mọi trang đều vào thẳng, không qua link của site | Client + Server | Crawler chạy trình duyệt đi theo danh sách URL, kể cả anti-detect | Trung bình | MVP4 ([mvp4/02](mvp4/02-navigation-pattern.md)) |
+| A9 | Không tải tài nguyên (CSS mồi trên route HTML) | Server | Client HTTP giả header / TLS của Chrome không chạy JS (`curl_cffi`, `got-scraping`) | Dễ (tải mọi stylesheet; đổi UA / xoay IP theo request là mặc định của Crawlee / `got-scraping`) | MVP4, chỉ tự host ([mvp4/01](mvp4/01-asset-beacon.md)). Shopify: không làm được |
+| A12 | Mẫu điều hướng: mọi trang đều vào thẳng, không qua link của site | Client + Server | Crawler chạy trình duyệt đi theo danh sách URL, kể cả anti-detect | Dễ (`page.goto(url, { referer })`, một tham số) | MVP4 ([mvp4/02](mvp4/02-navigation-pattern.md)) |
 | A10 | Fingerprint TLS / HTTP2 | — | — | — | Không làm: TLS thường do CDN / load balancer terminate |
 | A11 | Lộ IP thật qua WebRTC (STUN) | Client + Server | Proxy dân cư giữ cố định IP | Trung bình (anti-detect browser giả được) | MVP10, tuỳ chọn, cần pháp lý ([mvp10/02](mvp10/02-webrtc-proxy.md)) |
 | B1 | Link bẫy | Client + Server | Crawler đi theo link (kể cả không chạy JS) | Khó | MVP1 |
@@ -76,7 +76,7 @@ Cột "Chạy ở": **Client** = `bot-client` · **Server** = `bot-server` · **
 | C3b | UA trong JS khác UA trong header | Client + Server | Bot sửa UA không đồng bộ | Trung bình | MVP1 |
 | C3c | Timezone lệch quốc gia của IP | Client + Server | Bot dùng proxy nước khác | Trung bình | MVP2 |
 | C3d | API bị sửa (getter không native) & lệch giữa window / Web Worker | Client | Stealth plugin, script vá thuộc tính `navigator` | Khó | MVP1 ([mvp1/02](mvp1/02-client-signals.md#c3d--api-bị-sửa--lệch-ngữ-cảnh-beacon-load)) |
-| C3e | Nhất quán của anti-detect browser (GPU lệch nền tảng, canvas có nhiễu mỗi lần đọc) | Client + Server | GoLogin, AdsPower, Camoufox | Khó | MVP4, canvas cần spike ([mvp4/03](mvp4/03-antidetect-consistency.md)) |
+| C3e | Nhất quán của anti-detect browser (GPU lệch nền tảng, canvas có nhiễu mỗi lần đọc) | Client + Server | GoLogin, AdsPower, Camoufox | Khó | MVP4 phần GPU; canvas hoãn ([mvp4/03](mvp4/03-antidetect-consistency.md)) |
 | C4 | Fingerprint nhất quán — **xuyên nhiều site** | Client + Server | Bot farm, bot đi càn nhiều site | Khó | MVP10, chỉ có nghĩa với bên vận hành nhiều site (app Shopify), cần pháp lý ([mvp10/01](mvp10/01-cross-shop.md)) |
 | C5a | Hành vi tóm tắt (có / không tương tác, event `isTrusted = false`) | Client | Bot không giả tương tác | Trung bình | MVP1 |
 | C5b | Hành vi chi tiết (quỹ đạo chuột, nhịp phím) | Client | Bot tinh vi | Rất khó | MVP3 |
@@ -149,7 +149,7 @@ Các kỹ thuật A1–A7, C1, C3, C5, D1, D2 áp lên **beacon** ở cả hai m
 | **MVP1** | Client (C1, C2, C3, C3b, C3d, C5a) · Server (A1, A2, A3, A5, A7, D1) · Link bẫy (B1), bẫy robots.txt (B3) · Adapter Express, `memoryStore`, site demo | App embed, app proxy, dashboard, cờ đơn hàng (E1) qua cart attribute + webhook | [mvp1/](mvp1/00-scope.md) |
 | **MVP2** | A6 (+ dải IP cloud), C3c · A5 theo dải IP (gồm AI crawler) + Web Bot Auth · B2 · B4 PoW + clearance · M1 middleware (+ cookie, `skip`) · M2 tín hiệu theo tài khoản · A8 (route HTML) · gắn session với trình duyệt · Redis · hook dữ liệu cho MVP3 | Web pixel, E2, E3, uy tín IP trên đơn không có session | [mvp2/](mvp2/00-scope.md) |
 | **MVP3** | C5b, C5c (làm được ngay, không chờ pháp lý / nhãn) | — (E4 theo lộ trình riêng ở [shopify/](shopify/01-roadmap.md)) | [mvp3/](mvp3/00-scope.md) |
-| **MVP4** | Chống cào nội dung: A9 CSS mồi, A12 mẫu điều hướng, C3e GPU / canvas · công thức chặn cào trên `express-demo` | — | [mvp4/](mvp4/00-scope.md) |
+| **MVP4** | Chống cào nội dung: công thức chặn cào trên `express-demo` (lớp chính) · A9 CSS mồi, A12 mẫu điều hướng, C3e GPU | — | [mvp4/](mvp4/00-scope.md) |
 | **MVP10** | C4 xuyên site (bên vận hành nhiều site) · A11 WebRTC (tuỳ chọn) · hiệu chỉnh trọng số từ nhãn — cần pháp lý, ≥ 200 site hoặc ≥ 8 tuần nhãn | C4 xuyên shop | [mvp10/](mvp10/00-scope.md) |
 | **MVP11** | D2 mô hình ML (GBDT) · phát hiện bất thường không nhãn (nội bộ) | Mô hình riêng từ traffic Shopify | [mvp11/](mvp11/00-scope.md) |
 

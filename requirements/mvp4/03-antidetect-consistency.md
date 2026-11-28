@@ -31,6 +31,8 @@ Bảng luật xuất phát, **chỉ cặp chắc chắn mâu thuẫn**, chọn l
 
 ## 2. Canvas có nhiễu (`client.canvas-noise`, cần spike)
 
+> **Hoãn khỏi MVP4** (28/11/2026, [00 §9](00-scope.md#9-quyết-định-đã-chốt-trong-tài-liệu-này)): nhóm môi trường nên không góp vào `bot`; anti-detect cộng nhiễu theo seed cố định thì không bắt được. Thiết kế dưới đây giữ lại cho lần làm sau.
+
 Client vẽ cùng một cảnh nhỏ (chữ + gradient, 64 × 16) lên hai canvas riêng, đọc `getImageData` của cả hai, so từng byte. Khác nhau → `true`. Chỉ gửi bit này, **không** gửi hash canvas. Lỗi / bị chặn → không gửi (fail open). Chạy trong `heavy` cùng các kiểm tra hiện có.
 
 **Spike (T4.6)**, ghi bảng kết quả vào đây:

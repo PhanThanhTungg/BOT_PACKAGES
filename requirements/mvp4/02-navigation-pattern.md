@@ -4,7 +4,15 @@
 
 Crawler chạy trình duyệt (stealth, anti-detect, Crawl4AI, Firecrawl, AI agent) thường có sẵn **danh sách URL** (sitemap, trang danh mục đã cào) rồi `page.goto` từng URL. Môi trường của nó có thể sạch, chuột có thể giống người, nhưng **cách đi** giữa các trang thì khác: mỗi trang là một lần điều hướng mới, không qua link của site, nên không có referrer cùng site. Người thật đi bằng cách bấm link: trang thứ hai trở đi gần như luôn có referrer cùng site, hoặc là back / forward / reload.
 
-Tín hiệu này không phụ thuộc fingerprint, nên vượt được anti-detect browser. Muốn né thì crawler phải bấm link thật trên trang hoặc tự đặt `referer` cho từng lần `goto`: làm được, nhưng chậm hơn và phải viết riêng theo site.
+Tín hiệu này không phụ thuộc fingerprint, nên vượt được anti-detect browser. Nhưng **né rất rẻ**, không cần viết riêng theo site. Đã kiểm bằng Playwright + Chrome (28/11/2026):
+
+| Cách điều hướng | `document.referrer` | `nav` | Dính |
+|---|---|---|---|
+| `page.goto(url)` | rỗng, kể cả khi đang ở trang cùng site | `navigate` | Có |
+| `page.goto(url, { referer: 'https://site/...' })` | URL cùng site | `navigate` | Không |
+| `page.evaluate(u => location.href = u, url)` | trang trước, cùng site | `navigate` | Không |
+
+Giữ tín hiệu vì Crawl4AI, Firecrawl, Browser Use mặc định dùng `goto` thường. Dữ liệu quý vẫn phải nằm sau T4.7 (a) ([00 §1](00-scope.md#1-mục-tiêu)).
 
 ## 1. Client
 
@@ -33,7 +41,8 @@ Site đặt `Referrer-Policy: no-referrer` thì mọi trang của người thậ
 | Site có link nội bộ `rel=noreferrer` | Người đi qua các link đó dính. Giới hạn đã biết; chốt chặn theo site chỉ bắt trường hợp toàn site |
 | SPA chuyển trang bằng `history.pushState` | Không có beacon `load` mới → không tính (không bắt được crawler trên SPA, chấp nhận) |
 | Crawler `page.goto` theo danh sách URL | Dính sau 5 trang |
-| Crawler bấm link thật / tự đặt `referer` | Không dính: giới hạn đã biết |
+| Crawler bấm link thật / tự đặt `referer` / gán `location.href` | Không dính: giới hạn đã biết, né bằng một tham số (§Mục đích) |
+| Crawler mở mỗi trang trong browser context mới | Mỗi session 1 load, dưới `navLoads` tối thiểu → không dính |
 
 ## Test case
 
