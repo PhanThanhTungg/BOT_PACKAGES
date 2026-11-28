@@ -23,6 +23,7 @@ Repo: JavaScript ESM thuần (không TypeScript), Node ≥ 22, npm workspaces. H
 |---|---|---|
 | Đặt tên | Tên nói *cái gì*. Scope hẹp → tên ngắn (`r`, `s`, `c`), scope rộng → đủ nghĩa. Id tín hiệu theo dạng `nhóm.tên-gạch-ngang` (`client.cdp`, `ip.datacenter`) | `utils`, `helpers`, `common`, `manager`, `data2` |
 | Hàm | Một việc, early return, đọc từ trên xuống. Quá ~40 dòng thì xem lại | Tham số `bool` khiến hàm làm hai việc khác nhau |
+| Trình bày | Dòng ≤ ~120 ký tự; mỗi khai báo một dòng; dòng trống tách các bước của hàm; điều kiện dài → đặt tên bằng `const` (`const mature = …`) | Nhiều lệnh trên một dòng (`a; b`, `if (x) { a; b }`), `const a = 1, b = 2`, object / lời gọi dài trên một dòng |
 | Abstraction | Lặp lần 3 mới tách. Interface chỉ khi có ≥ 2 implementation (vd `store`: memory / Redis / Mongo) | Class bọc hàm thuần, wrapper mỏng quanh lib đã cài, file mới cho một hàm dùng một chỗ |
 | Option | Destructure kèm default ngay đầu hàm (`{ max = 100_000, ttl = DAY } = {}`), như `createBotServer` | Option không ai yêu cầu; object config lồng nhiều tầng |
 | Dữ liệu | Giữ nguyên dạng platform đưa (object thuần, `Buffer`, chuỗi ISO); schema payload ở **một** chỗ (Ajv) | Viết lại kiểm tra kiểu tay cho thứ Ajv đã kiểm; chuyển qua lại giữa các object giống nhau |
