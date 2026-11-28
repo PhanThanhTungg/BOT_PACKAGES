@@ -12,7 +12,7 @@ Repo: JavaScript ESM thuần (không TypeScript), Node ≥ 22, npm workspaces. H
 ## Thang quyết định (dừng ở bậc đầu tiên đủ dùng)
 
 1. Có thật sự cần không? Spec trong `requirements/` không yêu cầu → không làm (option, config, "để sau dùng").
-2. Repo đã có chưa? (`report`/`onError`, `sharedState`, `memoryStore` và interface `store`, `score`, `toFeatures`, `validate` Ajv trong `bot-server/src/index.js`, `S('…')` ở client…) → dùng lại đúng như code xung quanh.
+2. Repo đã có chưa? (`report`/`onError`, `sharedState`, `memoryStore` và interface `store`, `score`, `toFeatures`, `validate` Ajv trong `bot-server/src/core/payload.js`, `count` trong `store/shared-state.js`, `S('…')` ở client…) → dùng lại đúng như code xung quanh.
 3. Stdlib / platform có sẵn? (`node:crypto` `hash`/`createHmac`/`timingSafeEqual`, `node:test`, `node:assert/strict`, `fetch`, `navigator.sendBeacon`) → dùng.
 4. Dependency đã cài? (`ajv`, `lru-cache`, `rate-limiter-flexible`, `isbot`, `@maxmind/geoip2-node`) → dùng. **Không thêm dependency cho vài dòng code.** `bot-client` không có dependency runtime nào và bundle ≤ 10 KB gzip — giữ nguyên.
 5. Viết phần tối thiểu chạy đúng.

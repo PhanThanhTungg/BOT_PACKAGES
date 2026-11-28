@@ -14,6 +14,9 @@ const DOWN_MS = 5000, TRIP = 3
 // Không dùng EXPIRE … NX: lệnh đó chỉ có từ Redis 7, Redis 6 báo lỗi trong pipeline → khoá không bao giờ hết hạn.
 const SADD_TTL = "redis.call('SADD', KEYS[1], ARGV[1]) if redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], ARGV[2]) end return redis.call('SCARD', KEYS[1])"
 
+/** Bộ đếm cửa sổ cố định (04 §4): penalty() đếm, không chặn → số lượt trong cửa sổ. */
+export const count = async (rl, key) => (await rl.penalty(key)).consumedPoints
+
 const within = (p) => {
   let timer
   return Promise.race([p, new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('redis timeout')), TIMEOUT) })]).finally(() => clearTimeout(timer))
