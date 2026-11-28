@@ -2,33 +2,63 @@
 
 import { S } from './s.js'
 
-const GLOBALS = [S('__playwright__binding__'), S('__pwInitScripts'), S('_phantom'), S('callPhantom'), S('__nightmare'), S('domAutomation'), S('__selenium_unwrapped'), S('__webdriver_evaluate')]
+const GLOBALS = [
+  S('__playwright__binding__'),
+  S('__pwInitScripts'),
+  S('_phantom'),
+  S('callPhantom'),
+  S('__nightmare'),
+  S('domAutomation'),
+  S('__selenium_unwrapped'),
+  S('__webdriver_evaluate'),
+]
 const WD = S('webdriver')
 const CDC = new RegExp('^\\$?' + S('cdc_'))
 const API = [WD, 'plugins', 'mimeTypes', 'languages', 'hardwareConcurrency', 'deviceMemory']
-const RENDER = [['HTMLCanvasElement', 'toDataURL'], ['CanvasRenderingContext2D', 'getImageData'], ['WebGLRenderingContext', 'getParameter'], ['AudioBuffer', 'getChannelData']]
+const RENDER = [
+  ['HTMLCanvasElement', 'toDataURL'],
+  ['CanvasRenderingContext2D', 'getImageData'],
+  ['WebGLRenderingContext', 'getParameter'],
+  ['AudioBuffer', 'getChannelData'],
+]
 const NATIVE = /^function [^(]*\(\) \{\s*\[native code\]\s*\}$/
 
-const t = async (f) => { try { return await f() } catch {} }
+const t = async (f) => {
+  try {
+    return await f()
+  } catch {}
+}
 
 /** Kiểm tra rẻ, chạy ngay (C1, C3). */
 export function cheap() {
-  const w = window, d = document, n = navigator, u = n.userAgentData
+  const w = window
+  const d = document
+  const n = navigator
+  const u = n.userAgentData
+
   const globals = GLOBALS.filter((k) => k in w || k in d)
-  for (const k of [...Object.getOwnPropertyNames(w), ...Object.getOwnPropertyNames(d)]) if (CDC.test(k)) globals.push(k)
+  for (const k of [...Object.getOwnPropertyNames(w), ...Object.getOwnPropertyNames(d)]) {
+    if (CDC.test(k)) globals.push(k)
+  }
+
   return {
     [WD]: n[WD] === true, // khoá payload vẫn là `webdriver` (server không cần keymap)
     globals,
     ua: n.userAgent,
     platform: n.platform,
-    ow: w.outerWidth, oh: w.outerHeight, iw: w.innerWidth, ih: w.innerHeight,
+    ow: w.outerWidth,
+    oh: w.outerHeight,
+    iw: w.innerWidth,
+    ih: w.innerHeight,
     chrome: typeof w.chrome != 'undefined',
     langs: [...(n.languages || [])],
     plugins: n.plugins?.length,
     hc: n.hardwareConcurrency,
     dm: n.deviceMemory,
     mtp: n.maxTouchPoints, // mvp2.1/02 §1
-    sw: w.screen?.width, sh: w.screen?.height, dpr: Math.round(w.devicePixelRatio * 100) / 100,
+    sw: w.screen?.width,
+    sh: w.screen?.height,
+    dpr: Math.round(w.devicePixelRatio * 100) / 100,
     uach: u && { brands: u.brands?.map((b) => b.brand + ';' + b.version), platform: u.platform, mobile: u.mobile },
     tz: Intl.DateTimeFormat().resolvedOptions().timeZone, // mvp2/01 §4
     tzo: new Date().getTimezoneOffset(),
@@ -40,13 +70,9 @@ export async function heavy() {
   const hit = cdp()
   const out = {
     renderer: await t(() => renderer(document.createElement('canvas'))),
-    notif: await t(async () => [Notification.permission, (await navigator.permissions.query({ name: 'notifications' })).state]),
+    notif: await t(notifications),
     tampered: await t(tamperedApi),
-    tamperedRender: await t(async () => {
-      const r = []
-      for (const [c, m] of RENDER) if (await fake(self[c]?.prototype[m])) r.push(c + '.' + m)
-      return r
-    }),
+    tamperedRender: await t(tamperedRender),
     worker: await t(worker),
   }
   out.cdp = hit()
@@ -58,7 +84,12 @@ export async function heavy() {
 function cdp() {
   let hit = false
   try {
-    class E extends Error { get stack() { hit = true; return '' } }
+    class E extends Error {
+      get stack() {
+        hit = true
+        return ''
+      }
+    }
     const e = new E()
     delete e.stack
     console.debug(e)
@@ -77,18 +108,33 @@ function renderer(c) {
   return r
 }
 
+async function notifications() {
+  const permission = Notification.permission
+  const status = await navigator.permissions.query({ name: 'notifications' })
+  return [permission, status.state]
+}
+
 // Bộ phép thử kiểu CreepJS. Chỉ `toString` không đủ (stealth vá cả Function.prototype.toString), nên thêm:
 // có `prototype`, chuỗi prototype, gọi bằng `new`, gọi với `this` sai (hàm native luôn ném / reject vì kiểm tra brand).
 async function fake(f) {
   if (typeof f != 'function') return false
-  if (!NATIVE.test(Function.prototype.toString.call(f)) || 'prototype' in f || Object.getPrototypeOf(f) !== Function.prototype) return true
-  try { new f(); return true } catch {}
-  try { await f.call({}, { name: 'notifications' }); return true } catch {}
+
+  const looksNative = NATIVE.test(Function.prototype.toString.call(f))
+  if (!looksNative || 'prototype' in f || Object.getPrototypeOf(f) !== Function.prototype) return true
+  try {
+    new f()
+    return true
+  } catch {}
+  try {
+    await f.call({}, { name: 'notifications' })
+    return true
+  } catch {}
   return false
 }
 
 async function tamperedApi() {
-  const n = navigator, p = Navigator.prototype
+  const n = navigator
+  const p = Navigator.prototype
   const out = Object.getPrototypeOf(n) === p ? [] : ['prototype']
   for (const k of API) {
     const d = Object.getOwnPropertyDescriptor(p, k)
@@ -98,19 +144,39 @@ async function tamperedApi() {
   return out
 }
 
+async function tamperedRender() {
+  const out = []
+  for (const [c, m] of RENDER) {
+    if (await fake(self[c]?.prototype[m])) out.push(c + '.' + m)
+  }
+  return out
+}
+
 // CSP chặn `worker-src blob:`, lỗi, quá 500 ms → undefined (fail open).
 function worker() {
   return new Promise((res) => {
-    let w, u
-    const done = (v) => { clearTimeout(timer); try { w?.terminate(); URL.revokeObjectURL(u) } catch {} res(v) }
+    let w
+    let u
+    const done = (v) => {
+      clearTimeout(timer)
+      try {
+        w?.terminate()
+        URL.revokeObjectURL(u)
+      } catch {}
+      res(v)
+    }
     const timer = setTimeout(done, 500)
+
     try {
       const src = `const n=navigator,f=${renderer};let r;try{r=f(new OffscreenCanvas(1,1))}catch{}` +
-        'postMessage({hc:n.hardwareConcurrency,dm:n.deviceMemory,langs:[...(n.languages||[])],renderer:r,ua:n.userAgent,platform:n.platform})'
+        'postMessage({hc:n.hardwareConcurrency,dm:n.deviceMemory,langs:[...(n.languages||[])],' +
+        'renderer:r,ua:n.userAgent,platform:n.platform})'
       u = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))
       w = new Worker(u)
       w.onmessage = (e) => done(e.data)
       w.onerror = () => done()
-    } catch { done() }
+    } catch {
+      done()
+    }
   })
 }

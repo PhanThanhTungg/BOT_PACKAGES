@@ -7,13 +7,17 @@ const LIMIT = 10 * 1024 // 00 §7: ≤ 10 KB gzip
 // mvp2/02 §3: S('…') → XOR với khoá theo phiên bản + base64. shortcut: khoá nằm ngay trong bundle — chỉ chặn mức grep,
 // trình duyệt không giữ được bí mật nào (BotD đã công khai danh sách này); đổi khoá mỗi phiên bản.
 const KEY = 'bd' + JSON.parse(readFileSync('package.json', 'utf8')).version
-const encode = (s) => Buffer.from([...Buffer.from(s)].map((b, i) => b ^ KEY.charCodeAt(i % KEY.length))).toString('base64')
+const xor = (bytes) => bytes.map((b, i) => b ^ KEY.charCodeAt(i % KEY.length))
+const encode = (s) => Buffer.from(xor([...Buffer.from(s)])).toString('base64')
+const DECODE = `const K=${JSON.stringify(KEY)};` +
+  'export const S=(b)=>[...atob(b)].map((c,i)=>String.fromCharCode(c.charCodeAt(0)^K.charCodeAt(i%K.length))).join(\'\')'
+
 const strings = {
   name: 'strings',
   setup(b) {
     b.onLoad({ filter: /[\\/]src[\\/]s\.js$/ }, () => ({
       loader: 'js',
-      contents: `const K=${JSON.stringify(KEY)};export const S=(b)=>[...atob(b)].map((c,i)=>String.fromCharCode(c.charCodeAt(0)^K.charCodeAt(i%K.length))).join('')`,
+      contents: DECODE,
     }))
     b.onLoad({ filter: /[\\/]src[\\/][^\\/]+\.js$/ }, async (a) => ({
       loader: 'js',
@@ -21,7 +25,14 @@ const strings = {
     }))
   },
 }
-const common = { bundle: true, minify: true, target: 'es2020', sourcemap: false, logLevel: 'warning', plugins: [strings] }
+const common = {
+  bundle: true,
+  minify: true,
+  target: 'es2020',
+  sourcemap: false,
+  logLevel: 'warning',
+  plugins: [strings],
+}
 
 await build({ ...common, entryPoints: ['src/index.js'], format: 'esm', outfile: 'dist/bot-client.mjs' })
 await build({ ...common, entryPoints: ['src/iife.js'], format: 'iife', outfile: 'dist/bot-client.js' })
