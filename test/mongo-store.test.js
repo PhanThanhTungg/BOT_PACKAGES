@@ -152,4 +152,16 @@ describe('mongo-store', { skip: !MONGO_URL && 'không có MONGO_URL' }, () => {
     assert.deepEqual(s.bx.map((x) => x.mN), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
     assert.deepEqual(toFeatures(s).bx.length, 10)
   })
+
+  test('mvp4/02 §2: navLoads / directLoads cộng dồn; delta thiếu trường không đổi', async () => {
+    const store = mongoStore({ db, batchMs: 20 })
+    const sid = randomUUID()
+    const d = (o) => ({ siteId: 'demo', sessionId: sid, ua: UA, signals: {}, counters: {}, pageviews: 1, leaves: 0, firstSeen: 1000, lastSeen: 1000, ...o })
+    await store.mergeSession(d({ navLoads: 1, directLoads: 1 }))
+    await store.mergeSession(d({ navLoads: 1, directLoads: 0 }))
+    await store.mergeSession(d({}))
+    await store.close()
+    const s = await store.getSession('demo', sid)
+    assert.deepEqual([s.navLoads, s.directLoads], [2, 1])
+  })
 })

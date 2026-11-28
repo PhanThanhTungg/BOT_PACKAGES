@@ -16,6 +16,13 @@ Bản patch `1.0.x` đổi hành vi Web Bot Auth, đọc trước khi nâng cấ
 - Server không cần cấu hình: có `bx` thì chấm, không có thì bỏ qua. Tín hiệu `behavior.robotic-mouse` / `synthetic-input` / `robotic-typing` / `uniform-scroll` có trọng số **0** (chỉ nằm trong `reasons`) cho tới bản minor bật trọng số của MVP3.
 - **Store tự viết:** `mergeSession` phải nối `delta.bx` vào `session.bx`, giữ 10 phần tử đầu (xem `examples/mongo-store`). Không làm thì mất `bx`, không lỗi.
 
+## Mẫu điều hướng (MVP4, shadow): `nav.direct-entry`
+
+- `bot-client` gửi `nav` (loại điều hướng theo Navigation Timing: `navigate` / `reload` / `back_forward` / `prerender`) trong beacon load đầu tiên của trang; load của SPA và bfcache không có `nav`. Không gửi URL.
+- Server đếm `session.navLoads` (load có `nav`) và `session.directLoads` (load `navigate` mà `referrerHost` không thuộc `origins` của site, kể cả rỗng). Session có `navLoads ≥ 5` và gần như mọi trang đều vào thẳng → `nav.direct-entry` (trọng số **0** tới bản minor bật trọng số của MVP4). Bắt crawler trình duyệt đi theo danh sách URL bằng `page.goto` (Crawl4AI, Firecrawl, Browser Use mặc định); **né được** bằng `goto(url, { referer })` hoặc gán `location.href`, nên dữ liệu quý vẫn phải nằm sau [Chống cào nội dung](#chống-cào-nội-dung).
+- Khai **đủ** `origins` (cả `www`): referrer từ host chưa khai bị coi là site ngoài. Site đặt `Referrer-Policy: no-referrer` (mặc định của `helmet`) thì mọi khách đều "vào thẳng": package tự tắt luật cho site đó (< 2% load có referrer cùng site trên ≥ 500 load / 24 giờ) và báo `onError`. Link nội bộ `rel=noreferrer` làm khách đi qua link đó bị tính vào thẳng.
+- **Store tự viết:** `mergeSession` phải cộng dồn `delta.navLoads`, `delta.directLoads` như `pageviews`. Không làm thì luật không chạy, không lỗi.
+
 ## `resolveSite(siteId)` → `{ origins }`
 
 - `origins`: các origin trang của site gắn script, ví dụ `['https://shop.example', 'https://www.shop.example']`. Beacon có `Origin` ngoài danh sách bị gắn `server.origin-mismatch` (40, trực tiếp) và không góp vào bộ đếm theo IP. `Origin: null` (sendBeacon trên trang `Referrer-Policy: no-referrer`, mặc định của helmet) không bị gắn tín hiệu nhưng cũng không góp vào bộ đếm theo IP.
@@ -302,7 +309,7 @@ await db.sessions.updateOne({ _id }, { $set: { featuresLoggedAt: new Date() } })
 ```
 
 - Hàm thuần, không ghi gì. **Không trả IP, `visitorId`, `path`, `referrer`.** Gồm: định danh (`siteId`, `sessionId`, `createdAt`, `scriptVersion`, `featureVersion`), UA đã tách (`browser` — `brave` khi `sec-ch-ua` khai Brave, chỉ có qua HTTPS; `major`, `os`, `mobile`, `inApp`), `asn` / `asnKind` / `country`, `privateRelay` (boolean), giá trị thô của client (chỉ số / boolean), `behavior` (bộ đếm C5a + `pageviews`, `leaves`, `visibleMs`), `headerBits` / `headerSig`, `signals`, `score`, `type`.
-- `featureVersion` 2 (mvp2.1): thêm `ua.browser = 'brave'`, `privateRelay`, `client.brave`, `client.mtp` / `sw` / `sh` / `dpr`. `featureVersion` 3 (mvp3): thêm `bx` (mảng, tối đa 10 page view đầu có `bx`).
+- `featureVersion` 2 (mvp2.1): thêm `ua.browser = 'brave'`, `privateRelay`, `client.brave`, `client.mtp` / `sw` / `sh` / `dpr`. `featureVersion` 3 (mvp3): thêm `bx` (mảng, tối đa 10 page view đầu có `bx`). `featureVersion` 4 (mvp4): thêm `behavior.navLoads`, `behavior.directLoads`.
 - Đo gắn nhầm theo nhóm (mvp2.1): chọn một **tín hiệu đối chứng** — bằng chứng người thật của site (đăng nhập thành công, đã có đơn), khai trong `extraSignals` (trọng số 0, `env`) và gọi `addSignals()` khi sự việc xảy ra; ghi 100% bản ghi đặc trưng của session có tín hiệu đó. `examples/express-demo/weekly-stats.js --control <id>` in tần suất tín hiệu trên nhóm đối chứng theo trình duyệt / hệ điều hành / in-app / hosting / Private Relay / ASN, cảnh báo khi > 1% và ≥ 5 session trong một nhóm ≥ 200 bản ghi.
 - Lấy mẫu, lưu, TTL (13 tháng), xoá theo yêu cầu GDPR là việc của bạn — xem `examples/express-demo/features.js`. Cập nhật privacy policy: dữ liệu ẩn danh dùng để cải thiện phát hiện.
 - `session.headerSig`: thứ tự header của beacon `load` đầu tiên, chỉ header do trình duyệt sinh ra (bỏ `x-forwarded-*`, `via`, `cf-*`…). Adapter Express tự truyền `req.rawHeaders`; gọi `collect()` trực tiếp thì truyền `rawHeaders` (không có → theo thứ tự của object `headers`). Chỉ làm dữ liệu, không phải luật.

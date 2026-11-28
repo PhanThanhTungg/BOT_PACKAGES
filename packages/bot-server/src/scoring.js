@@ -85,6 +85,7 @@ const TABLE = {
   'html.no-cookie': [0, E],
   // mvp4/00 §4 — 0 (shadow) tới bản minor bật trọng số của MVP4 (T4.9). Dự kiến 40. Luôn môi trường: bộ đếm IP + UA
   'html.no-assets': [0, E],
+  'nav.direct-entry': [0, D], // mvp4/02, dự kiến 40
 }
 // Họ: các tín hiệu cùng một sự việc, chỉ tính cái nặng nhất. Id khác là họ riêng.
 const FAMILY = {

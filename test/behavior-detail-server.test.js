@@ -88,7 +88,7 @@ test('beacon leave có bx hợp lệ → tín hiệu ghi với trọng số 0, s
   assert.deepEqual(s.bx, [TYPING])
   assert.notEqual(s.type, 'suspicious') // shadow: trọng số 0 không đổi nhãn
   const f = toFeatures(s)
-  assert.equal(f.featureVersion, 3)
+  assert.equal(f.featureVersion, 4)
   assert.deepEqual(f.bx, [TYPING])
   assert.deepEqual(toFeatures({}).bx, [])
 })

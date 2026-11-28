@@ -325,7 +325,7 @@ test('toFeatures: Brave qua HTTPS → ua.browser brave; Chrome không client.bra
   assert.equal(brave.ua.browser, 'brave')
   assert.equal(brave.client.brave, true)
   assert.equal(brave.privateRelay, false)
-  assert.equal(brave.featureVersion, 3) // mvp3: bx
+  assert.equal(brave.featureVersion, 4) // mvp4: navLoads / directLoads
   const chrome = await send('"Chromium";v="130", "Google Chrome";v="130"', RELAY_A)
   assert.equal(chrome.ua.browser, 'chrome')
   assert.ok(!('brave' in chrome.client))

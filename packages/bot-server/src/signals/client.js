@@ -141,6 +141,19 @@ export function formSignals(s) {
   return out
 }
 
+/** mvp4/02 §2: ngưỡng xuất phát của nav.direct-entry, chọn lại ở T4.9. */
+export const NAV_THRESHOLDS = Object.freeze({ minLoads: 5, ratio: 0.8 })
+
+/**
+ * mvp4/02 §2 (A12): gần như mọi trang của session đều vào thẳng (load `navigate` không có referrer cùng site).
+ * Trừ 1 vì trang đầu của session luôn vào thẳng. Store chưa lưu navLoads / directLoads → false.
+ */
+export function navDirectEntry(session, t = NAV_THRESHOLDS) {
+  const n = session.navLoads ?? 0
+  const d = session.directLoads ?? 0
+  return n >= t.minLoads && d - 1 >= t.ratio * (n - 1)
+}
+
 /** Luật cấp session (C5), chỉ trả tín hiệu session chưa có. Xét ở mỗi beacon và ở getVerdict(). */
 export function sessionSignals(session, now) {
   const c = session.counters ?? {}

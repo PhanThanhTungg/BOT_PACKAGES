@@ -1,6 +1,6 @@
 import { LRUCache } from 'lru-cache'
 import { count } from '../store/shared-state.js'
-import { clickCounters, formSignals, hwChanged, loadSignals, leaveSignals, tzSignals } from '../signals/client.js'
+import { clickCounters, formSignals, hwChanged, loadSignals, leaveSignals, navDirectEntry, tzSignals } from '../signals/client.js'
 import { bxSignals, cleanBx } from '../signals/behavior-detail.js'
 import { clientValues, headerSig, uaFeatures } from '../features.js'
 import { toCounts } from '../scoring.js'
@@ -65,6 +65,10 @@ export function beacons(ctx) {
   const newPerIp = counter('new-ip', 600)
   const newPerIpUa = counter('new-ipua', 600)
   const leavesPerIpUa = counter('leave-ipua', 600)
+  // mvp4/02 §2: load `navigate` theo site trong 24 giờ, và số có referrer cùng site
+  const navPerSite = counter('nav', 86_400)
+  const navSamePerSite = counter('nav-same', 86_400)
+  const navWarned = shared.flags('nav-warn', { max: 10_000, ttl: DAY })
 
   // ponytail: Array.shift O(n), maxQueue 10k thì ổn; đổi sang ring buffer nếu profiler chỉ ra
   async function drain() {
@@ -100,6 +104,18 @@ export function beacons(ctx) {
       ids.push('honeypot.ip-ua')
     }
     return ids
+  }
+
+  // mvp4/02 §2 chốt chặn theo site: Referrer-Policy: no-referrer làm mọi khách đều "vào thẳng"
+  // → tỷ lệ cùng site < 2% trên ≥ 500 load thì không chạy luật, onError một lần / ngày
+  async function sendsReferrer(siteId) {
+    const [all, same] = await Promise.all([navPerSite.get(siteId), navSamePerSite.get(siteId)])
+    const n = all?.consumedPoints ?? 0
+    if (n < 500 || (same?.consumedPoints ?? 0) >= n * 0.02) return true
+    if (await navWarned.claim(siteId)) {
+      report(new Error(`nav.direct-entry: site '${siteId}' gần như không có referrer cùng site (Referrer-Policy?) — không chạy luật`))
+    }
+    return false
   }
 
   async function processBeacon({ beacon, headers, rawHeaders, ip, ipUa, byIp, mismatch, extra, url, origins }) {
@@ -153,6 +169,15 @@ export function beacons(ctx) {
     const ipUaKey = siteId + '\n' + ipUa
     if (countIp && isLeave) await leavesPerIpUa.penalty(ipUaKey)
     if (byIp && isLoad) await beaconsPerIpUa.penalty(ipUaKey) // route HTML: IP + UA này có chạy JS
+    // mvp4/02 §2: load vào thẳng = navigate mà referrer không thuộc site (kể cả rỗng). Không có nav → không tính
+    const nav = isLoad ? beacon.nav : undefined
+    const sameSite = !!beacon.referrerHost
+      && (beacon.referrerHost === headers.host || !!origins?.some((o) => URL.parse(o)?.host === beacon.referrerHost))
+    const direct = nav === 'navigate' && !sameSite
+    if (nav === 'navigate') {
+      await navPerSite.penalty(siteId)
+      if (sameSite) await navSamePerSite.penalty(siteId)
+    }
     if (isLoad) {
       // UA khác không đẩy bộ đếm của session gốc
       const pv = await count(pvPerSession, siteId + '\n' + sessionId + '\n' + uaHash(ua))
@@ -183,6 +208,7 @@ export function beacons(ctx) {
       ...(bx && { bx }),
       pageviews: isLoad ? 1 : 0,
       leaves: isLeave ? 1 : 0,
+      ...(nav && { navLoads: 1, directLoads: direct ? 1 : 0 }),
       firstSeen: now,
       lastSeen: now,
     })
@@ -197,6 +223,8 @@ export function beacons(ctx) {
     const more = []
     // mvp2.1/02 §2: session trả về đã mang client của beacon load đầu → so ngay, không đọc thêm store
     if (client && hwChanged(session.client, client)) more.push('client.state-changed')
+    const directEntry = nav && !session.signals?.['nav.direct-entry'] && navDirectEntry(session)
+    if (directEntry && (await sendsReferrer(siteId))) more.push('nav.direct-entry')
     if (countIp && !relay && isLoad && session.pageviews === 1) {
       if ((await count(newPerIp, siteId + '\n' + ipBucket(ip))) > 50) more.push('rate.sessions-per-ip')
       const singlePage = (await count(newPerIpUa, ipUaKey)) > 20 && !(await leavesPerIpUa.get(ipUaKey))?.consumedPoints

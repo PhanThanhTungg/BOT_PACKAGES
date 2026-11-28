@@ -39,6 +39,8 @@ export function memoryStore({ max = 100_000, ttl = DAY } = {}) {
           typeRank: -1,
           pageviews: 0,
           leaves: 0,
+          navLoads: 0,
+          directLoads: 0,
           counters: {},
           firstSeen: d.firstSeen,
           lastSeen: d.lastSeen,
@@ -65,6 +67,8 @@ export function memoryStore({ max = 100_000, ttl = DAY } = {}) {
       add(s.counters, d.counters)
       s.pageviews += d.pageviews ?? 0
       s.leaves += d.leaves ?? 0
+      s.navLoads += d.navLoads ?? 0 // mvp4/02 §2
+      s.directLoads += d.directLoads ?? 0
       s.firstSeen = Math.min(s.firstSeen, d.firstSeen)
       s.lastSeen = Math.max(s.lastSeen, d.lastSeen)
       sessions.set(k, s) // làm mới TTL

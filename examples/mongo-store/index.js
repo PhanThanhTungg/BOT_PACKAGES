@@ -30,6 +30,7 @@ function pipeline(d) {
     asn: keep('asn', d.asn), asnOrg: keep('asnOrg', d.asnOrg), country: keep('country', d.country),
     type: keep('type', null), typeRank: keep('typeRank', -1), score: keep('score', 0),
     pageviews: add('pageviews', d.pageviews ?? 0), leaves: add('leaves', d.leaves ?? 0),
+    navLoads: add('navLoads', d.navLoads ?? 0), directLoads: add('directLoads', d.directLoads ?? 0), // mvp4/02 §2
     firstSeen: { $min: [{ $ifNull: ['$firstSeen', d.firstSeen] }, d.firstSeen] },
     lastSeen: { $max: [{ $ifNull: ['$lastSeen', d.lastSeen] }, d.lastSeen] },
     // mvp2/01 §2: thêm ASN, tối đa 5 phần tử — $addToSet không giới hạn được kích thước

@@ -5,3 +5,5 @@ export { toFeatures } from './features.js'
 // mvp3/06 §1: công cụ đo cổng bật (T3.7) chấm thử bằng đúng hàm luật / hàm điểm của package
 export { bxSignals, bxEvaluable, BX_THRESHOLDS } from './signals/behavior-detail.js'
 export { score } from './scoring.js'
+// mvp4/02 §2: chấm thử nav.direct-entry với ngưỡng khác (T4.9)
+export { navDirectEntry, NAV_THRESHOLDS } from './signals/client.js'

@@ -143,7 +143,7 @@ Package **không sở hữu DB**. Bên dùng truyền vào một object có 4 h�
 | Hàm | Ý nghĩa |
 |---|---|
 | `getSession(siteId, sessionId)` | Trả `Session` hoặc `null` (dùng cho `getVerdict`, `middleware()`) |
-| `mergeSession(delta)` | Upsert cộng dồn: `signals.<id>` và các bộ đếm cộng thêm, `firstSeen` lấy min, `lastSeen` lấy max, trường định danh (`visitorId`, `ip`, `ua`…) chỉ ghi khi tạo mới; tạo mới thì `typeRank = -1` (chưa phân loại). Trả session sau khi cộng. Từ MVP2: `sessionId` đã có mà khác `ua` thì không ghi, trả `null` ([mvp2/02 §1](mvp2/02-anti-forgery.md#1-gắn-session-với-trình-duyệt-tạo-ra-nó)); thêm ASN của beacon vào tập `asns`, giữ tối đa 5 phần tử ([mvp2/01 §3](mvp2/01-ip-reputation.md#3-tín-hiệu-uy-tín-ip-a6)). Từ MVP3: nối `delta.bx` vào mảng `bx`, giữ tối đa 10 phần tử đầu (server đã bỏ `bx` rỗng trước khi gọi) ([mvp3/02 §1](mvp3/02-behavior-detail.md#1-script-thu-đặc-trưng-beacon-leave)); store chưa xử lý `bx` thì mất `bx`, không lỗi. Muốn ghi theo lô thì store tự gom |
+| `mergeSession(delta)` | Upsert cộng dồn: `signals.<id>` và các bộ đếm cộng thêm, `firstSeen` lấy min, `lastSeen` lấy max, trường định danh (`visitorId`, `ip`, `ua`…) chỉ ghi khi tạo mới; tạo mới thì `typeRank = -1` (chưa phân loại). Trả session sau khi cộng. Từ MVP2: `sessionId` đã có mà khác `ua` thì không ghi, trả `null` ([mvp2/02 §1](mvp2/02-anti-forgery.md#1-gắn-session-với-trình-duyệt-tạo-ra-nó)); thêm ASN của beacon vào tập `asns`, giữ tối đa 5 phần tử ([mvp2/01 §3](mvp2/01-ip-reputation.md#3-tín-hiệu-uy-tín-ip-a6)). Từ MVP3: nối `delta.bx` vào mảng `bx`, giữ tối đa 10 phần tử đầu (server đã bỏ `bx` rỗng trước khi gọi) ([mvp3/02 §1](mvp3/02-behavior-detail.md#1-script-thu-đặc-trưng-beacon-leave)); store chưa xử lý `bx` thì mất `bx`, không lỗi. Từ MVP4: `navLoads`, `directLoads` cộng dồn như `pageviews` ([mvp4/02 §2](mvp4/02-navigation-pattern.md#2-server)); store chưa xử lý thì mất hai trường, luật `nav.direct-entry` không chạy, không lỗi. Muốn ghi theo lô thì store tự gom |
 | `raiseType(session, newType, newRank, newScore)` | Nâng nhãn nếu `newRank` lớn hơn hạng hiện tại (session mới: -1, nên lần phân loại đầu luôn nâng được); trả `{ prevType }` khi lần này nâng được (`prevType = null` nếu là lần đầu), không thì `null`. Luôn giữ `score` lớn nhất |
 | `findLatestByVisitor(siteId, visitorId, sinceMs)` | Session gần nhất của visitor, dùng cho `getVerdict({ visitorId })` |
 
@@ -155,12 +155,12 @@ Cờ tạm (bộ đếm tần suất, cờ bẫy, cache DNS) nằm trong RAM c�
 
 ```
 { siteId, sessionId, visitorId, ip, ua, signals: { [id]: count }, score, type, typeRank,
-  verifiedBot?, pageviews, leaves, counters: { [name]: number }, firstSeen, lastSeen }
+  verifiedBot?, pageviews, leaves, navLoads, directLoads, counters: { [name]: number }, firstSeen, lastSeen }
 ```
 
 `type` ∈ `human` · `suspicious` · `declared-bot` · `good-bot` · `bot` ([mvp1/06](mvp1/06-scoring.md)).
 
-`counters` là bộ đếm hành vi C5a cộng dồn cả session ([mvp1/02](mvp1/02-client-signals.md#c5--tóm-tắt-hành-vi-beacon-leave)); `leaves` là số beacon `leave`; `typeRank` là thứ hạng của `type`, dùng cho `raiseType`.
+`counters` là bộ đếm hành vi C5a cộng dồn cả session ([mvp1/02](mvp1/02-client-signals.md#c5--tóm-tắt-hành-vi-beacon-leave)); `leaves` là số beacon `leave`; `navLoads` / `directLoads` (MVP4) là số load có `nav` / số load vào thẳng ([mvp4/02](mvp4/02-navigation-pattern.md)); `typeRank` là thứ hạng của `type`, dùng cho `raiseType`.
 
 MVP2–3, MVP10–11 thêm trường: `asn`, `asns`, `asnOrg`, `country`, `tz`, `headerSig`, `fp`, `xsIp`, `xsBot`, `bx`, `ml`, `baseScore`, `rtcAsn`, `xsCnt`. Bên dùng lưu nguyên object, không cần hiểu từng trường.
 

@@ -1,8 +1,8 @@
 // mvp2/06 §3 — dữ liệu đặc trưng cho MVP3. Không IP, visitorId, path, referrer.
 
 /** Tăng khi đổi ý nghĩa / cấu trúc bản ghi. */
-// 2: mvp2.1/01 §3 (brave, privateRelay, mtp / sw / sh / dpr); 3: mvp3/02 bx
-export const FEATURE_VERSION = 3
+// 2: mvp2.1/01 §3 (brave, privateRelay, mtp / sw / sh / dpr); 3: mvp3/02 bx; 4: mvp4/02 navLoads / directLoads
+export const FEATURE_VERSION = 4
 
 // §3.1: chỉ header do trình duyệt sinh ra; thứ tự trong mảng = bit trong headerBits
 const BROWSER_HEADERS = [
@@ -99,7 +99,13 @@ export function toFeatures(session) {
     privateRelay: !!sig['ip.private-relay'],
     country: s.country ?? null,
     client: { ...s.client },
-    behavior: { ...s.counters, pageviews: s.pageviews ?? 0, leaves: s.leaves ?? 0 },
+    behavior: {
+      ...s.counters,
+      pageviews: s.pageviews ?? 0,
+      leaves: s.leaves ?? 0,
+      navLoads: s.navLoads ?? 0,
+      directLoads: s.directLoads ?? 0,
+    },
     headerBits,
     headerSig: s.headerSig ?? null,
     signals: { ...sig },
