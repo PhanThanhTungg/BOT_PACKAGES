@@ -70,8 +70,9 @@ export function challenges({ opts, store, sites, shared, limiters, counter, ipIn
     enabled: secrets.length > 0,
 
     // 03 §3: chữ ký, hạn, site, UA, ASN (nếu có GeoIP). sid = session đang dùng, hoặc null khi request
-    // không có session hợp lệ (khi đó thêm IP + số lần dùng). Trả true / false.
-    async clearanceOk(token, { site, ua, ip, session, countUse }) {
+    // không có session hợp lệ (khi đó thêm IP + số lần dùng). Trả true / false;
+    // null = token không session hợp lệ nhưng route không nhận (mvp4/00 T4.7 `anonymousClearance: false`).
+    async clearanceOk(token, { site, ua, ip, session, countUse, anonymous = true }) {
       const [payload, sig] = String(token).split('.')
       if (!payload || !macOk(payload, sig)) return false
 
@@ -86,6 +87,7 @@ export function challenges({ opts, store, sites, shared, limiters, counter, ipIn
 
       if (c.sid !== null) return c.sid === session?.sessionId
       if (session) return false
+      if (!anonymous) return null
       return !countUse || (await count(anonUses, sig)) <= ANON_USES
     },
 

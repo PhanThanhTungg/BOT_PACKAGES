@@ -146,6 +146,7 @@ if (res.status === 401 && (await res.clone().json()).challenge && (await bot.cha
 - `/bd/c` có hạn mức riêng theo IP / 10 phút, hai lớp: `challengeRateLimitPerIp` (mặc định 120; một `bot.challenge()` tốn 2–6) cho lượt **không** phải session `human` cùng UA, và hạn mức chung `challengeRateLimitPerIp × 5` cho mọi lượt (xét trước khi đọc store). Người thật trên CGNAT tới ~300 lượt / IP / 10 phút mới bị 403. IP iCloud Private Relay: cả hai ×10.
 - **Nhiều instance:** dùng chung `clearanceSecret`. Có `redis` thì lời giải đã dùng được ghi chung (`SET … NX`); không có `redis` thì lời giải gửi lại ở instance khác vẫn dùng được trong 5 phút.
 - Không có `clearanceSecret` → route challenge `404`, `cleared` luôn `false`.
+- `middleware({ anonymousClearance: false })`: clearance **không session** (bài giải khi chưa có session) không tính là `cleared` trên route đó, không thêm reason; chỉ clearance gắn với session đang dùng được nhận. Mặc định `true`. Dùng cho route dữ liệu quý, xem [Chống cào nội dung](#chống-cào-nội-dung).
 - Thời gian giải đo trên Chrome 156 desktop (i5-14600KF), bài 500.000: trung bình 0,57 giây, chậm nhất 1,2 giây (8 lần). **Chưa đo trên Android tầm trung** (throttling CPU của DevTools không áp lên Worker); JS trên Android tầm trung thường chậm hơn 4–6 lần → 500.000 có thể vượt mục tiêu 2 giây: đo trên máy thật (`POW_HUMAN=500000 npm run demo`) rồi chỉnh `challengeDifficulty`.
 
 ## Scraper không chạy JS: `middleware({ html: true })`

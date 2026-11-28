@@ -103,6 +103,23 @@ test('không session: bài không session → unknown nhưng cleared = true; cle
   assert.equal((await run({ headers: { ...BROWSER, 'x-bot-session': sid, 'x-bot-clearance': r.token } })).cleared, false)
 })
 
+test('mvp4 T4.7: anonymousClearance false → token không session bị từ chối, không reason; token theo session vẫn nhận', async () => {
+  const { bot, session, clear } = make()
+  const strict = bot.middleware({ siteId: 'demo', anonymousClearance: false })
+  const run = async (headers) => {
+    const req = { headers: { ...BROWSER, ...headers }, ip: '14.0.0.1', method: 'GET', baseUrl: '/api', path: '/price', originalUrl: '/api/price' }
+    await strict(req, {}, () => {})
+    return req.bot
+  }
+  const anon = await run({ 'x-bot-clearance': (await clear({})).r.token })
+  assert.equal(anon.cleared, false)
+  assert.ok(!anon.reasons.some((id) => id.startsWith('challenge.')))
+  const sid = await session()
+  const own = await run({ 'x-bot-session': sid, 'x-bot-clearance': (await clear({ sid })).r.token })
+  assert.equal(own.cleared, true)
+  assert.equal((await run({ 'x-bot-clearance': 'x.y' })).reasons.includes('challenge.invalid'), true)
+})
+
 test('gửi lại cùng lời giải → bị từ chối; hết hạn / chữ ký sai → bị từ chối', async () => {
   const { bot, session } = make()
   const sid = await session()

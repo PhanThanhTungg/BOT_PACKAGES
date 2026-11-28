@@ -114,8 +114,9 @@ export function requests(ctx) {
      * 00 §4: middleware kiểu Express / Connect, luôn gắn `req.bot = { type, score, reasons, cleared }` rồi gọi next().
      * Không chặn. siteId: chuỗi hoặc (req) => chuỗi. skip(req) → 'skipped'.
      * apiRateLimit: { session, ip } | (req) => { session, ip } | null.
+     * anonymousClearance: false → clearance không session không tính là cleared (route dữ liệu quý, mvp4/00 T4.7).
      */
-    middleware({ siteId, skip, apiRateLimit = opts.apiRateLimit, authKey = opts.authKey, html } = {}) {
+    middleware({ siteId, skip, apiRateLimit = opts.apiRateLimit, authKey = opts.authKey, html, anonymousClearance = true } = {}) {
       if (!siteId) throw new TypeError('middleware: cần `siteId`')
 
       async function judge(req) {
@@ -150,9 +151,12 @@ export function requests(ctx) {
 
         // Bước 5 (03 §3): X-Bot-Clearance, không có thì cookie _bdk. Không đổi type / score (trọng số 0).
         const token = headers['x-bot-clearance'] ?? cookieOf(headers, '_bdk')
-        const checkClearance = challenge.enabled && !!token
-        const cleared = checkClearance && (await challenge.clearanceOk(token, { site, ua, ip, session: s, countUse: !html }))
-        if (checkClearance) ids.push(cleared ? 'challenge.passed' : 'challenge.invalid')
+        // mvp4/00 T4.7: anonymousClearance false → token không session hợp lệ: cleared = false, không thêm reason
+        const ok = challenge.enabled && !!token
+          ? await challenge.clearanceOk(token, { site, ua, ip, session: s, countUse: !html, anonymous: anonymousClearance })
+          : undefined
+        const cleared = ok === true
+        if (ok != null) ids.push(ok ? 'challenge.passed' : 'challenge.invalid')
 
         // Bước 4: tín hiệu session + request, mỗi id một lần. Chỉ tính trong bộ nhớ, không ghi gì vào session.
         const sig = { ...s?.signals, ...toCounts(s ? sessionSignals(s, Date.now()) : []), ...toCounts(ids) }

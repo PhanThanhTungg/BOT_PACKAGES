@@ -1,6 +1,6 @@
 # Changelog — @phanthanhtungg/bot-server
 
-## Chưa phát hành (1.0.x: MVP2.1 + MVP3 shadow)
+## Chưa phát hành (1.0.x: MVP2.1 + MVP3 + MVP4 shadow)
 
 Bản shadow đầu tiên của MVP3 cũng là bản npm đầu tiên chứa code MVP2.1. Phát hành `bot-server` **trước** `bot-client` (server cũ bỏ beacon có minor mới hơn).
 
@@ -14,6 +14,10 @@ Bản shadow đầu tiên của MVP3 cũng là bản npm đầu tiên chứa cod
 - Tín hiệu `behavior.robotic-mouse`, `behavior.synthetic-input` (cùng họ `mouse`), `behavior.robotic-typing`, `behavior.uniform-scroll` — **trọng số mặc định 0** tới bản minor bật trọng số của MVP3 (dự kiến `1.1.0`); thử bằng `weights`.
 - Export `bxSignals(bx, browser, thresholds)`, `bxEvaluable`, `BX_THRESHOLDS` (luật C5b / C5c, để chấm thử với ngưỡng khác) và `score`.
 - `toFeatures()` v3: thêm `bx` (mảng, tối đa 10 page view đầu).
+
+### Thêm (MVP4, shadow)
+
+- `middleware({ anonymousClearance: false })`: clearance không session không tính là `cleared` trên route đó (không thêm reason). Mặc định `true`, hành vi cũ. Dùng cho API trả dữ liệu quý (giá, tồn kho).
 
 
 ### Thay đổi hành vi
