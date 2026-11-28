@@ -1,4 +1,4 @@
-# 04 — Chấm điểm: tín hiệu mới của MVP4
+# 04 — Chấm điểm: tín hiệu mới của MVP10
 
 Bổ sung [MVP1 06](../mvp1/06-scoring.md), [MVP2 08](../mvp2/08-scoring.md) và [MVP3 06](../mvp3/06-scoring.md). Cách tổng hợp, ngưỡng và bảng `type` giữ nguyên. Tất cả nằm trong `bot-server`; `xshop.*` chỉ xuất hiện khi bật `crossSite` ([01](01-cross-shop.md)), `ip.proxy-leak` chỉ khi client bật `webrtc` ([02](02-webrtc-proxy.md)). Cột "Nhóm" theo [MVP1 06](../mvp1/06-scoring.md#nhóm-tín-hiệu).
 
@@ -17,12 +17,12 @@ Mọi tín hiệu trên chạy shadow (trọng số 0) trước khi bật và ph
 
 ## 2. Tín hiệu gốc và tín hiệu dẫn xuất
 
-- **Dẫn xuất** là tín hiệu suy ra từ kết luận của chính hệ thống ở chỗ khác: `xshop.fingerprint-bot`, `xshop.ip-bot` (dựa trên "bot ở site khác") và `ml.*` của [MVP5](../mvp5/01-ml-model.md) (mô hình học từ nhãn). `xshop.shop-hopping` chỉ đếm số site nên là tín hiệu **gốc**. Mọi tín hiệu của MVP1–3 là gốc.
+- **Dẫn xuất** là tín hiệu suy ra từ kết luận của chính hệ thống ở chỗ khác: `xshop.fingerprint-bot`, `xshop.ip-bot` (dựa trên "bot ở site khác") và `ml.*` của [MVP11](../mvp11/01-ml-model.md) (mô hình học từ nhãn). `xshop.shop-hopping` chỉ đếm số site nên là tín hiệu **gốc**. Mọi tín hiệu của MVP1–3 là gốc.
 - **Tín hiệu của bên dùng (`extraSignals`)** mặc định là **gốc**, ví dụ `commerce.*` của app Shopify là sự kiện quan sát được. Id nào lấy từ kết luận của một hệ thống phát hiện khác (điểm bot của CDN / WAF, danh sách đen bên thứ ba) thì bên dùng khai thêm `derived: true` trong `extraSignals: { [id]: { weight, group, family?, derived? } }`. Id đó được tính như dẫn xuất ở mọi quy tắc dưới đây.
 - **Điểm gốc** = `min(100, tổng trọng số các tín hiệu gốc)`. **Bot gốc** = điểm gốc ≥ 70 **và** các tín hiệu gốc thuộc nhóm trực tiếp thoả cùng luật với `bot`: tổng ≥ 40, từ ≥ 2 họ hoặc một tín hiệu ≥ 70, đã gộp họ ([MVP1 06](../mvp1/06-scoring.md#nhóm-tín-hiệu)).
 - Quy tắc:
   - Chỉ **bot gốc** mới được ghi vào bộ đếm xuyên site ([01 §2](01-cross-shop.md#2-bộ-đếm-xuyên-site)).
-  - Tín hiệu dẫn xuất không bao giờ là đầu vào của mô hình ([MVP5 01 §1](../mvp5/01-ml-model.md#1-dữ-liệu)).
+  - Tín hiệu dẫn xuất không bao giờ là đầu vào của mô hình ([MVP11 01 §1](../mvp11/01-ml-model.md#1-dữ-liệu)).
   - Session chỉ thành `bot` nhờ tín hiệu dẫn xuất thì **không** tạo nhãn `honeypot` / tự động nào.
 - Mục đích: một lần gắn nhầm không lan sang site khác rồi quay về khuếch đại chính nó.
 - Cách tính: gọi `score()` trên `signals` đã bỏ các id dẫn xuất. Bot gốc ⇔ kết quả có `type = 'bot'`. Hàm vẫn thuần, không cần thêm luật mới.

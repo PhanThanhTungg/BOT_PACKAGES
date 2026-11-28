@@ -12,7 +12,7 @@ Luật này chỉ bắt beacon / request do **client giả** gửi (trình duy�
 
 ## Còn giữ
 
-`session.headerSig` / `features.headerSig` ([MVP2 06 §3.1](../mvp2/06-labels-and-data.md#31-chữ-ký-thứ-tự-header-chuẩn-bị-a4)): rẻ, dùng để phân tích và làm đầu vào ML ([MVP5](../mvp5/01-ml-model.md)).
+`session.headerSig` / `features.headerSig` ([MVP2 06 §3.1](../mvp2/06-labels-and-data.md#31-chữ-ký-thứ-tự-header-chuẩn-bị-a4)): rẻ, dùng để phân tích và làm đầu vào ML ([MVP11](../mvp11/01-ml-model.md)).
 
 ## Khi nào xem lại
 

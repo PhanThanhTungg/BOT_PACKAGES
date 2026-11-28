@@ -1,6 +1,6 @@
 # MVP3 — Phạm vi, kiến trúc & kế hoạch triển khai
 
-> Tài liệu mô tả cách triển khai, chưa có code. MVP3 chỉ gồm phần **làm được ngay** trên `express-demo` và site của chính bên vận hành: hành vi chi tiết (C5b) và dấu vết input do CDP (C5c), chi tiết ở [02](02-behavior-detail.md) và [06](06-scoring.md). Phần cần pháp lý duyệt, cần nhiều site hoặc cần tích luỹ nhãn (C4 xuyên site, A11 WebRTC, hiệu chỉnh trọng số từ nhãn) chuyển sang [MVP4](../mvp4/00-scope.md); ML chuyển sang [MVP5](../mvp5/00-scope.md). Tích hợp Shopify triển khai sau, đặc tả riêng ở [../shopify/](../shopify/01-roadmap.md), không thuộc phạm vi và DoD của MVP này. Nền tảng: [../overview.md](../overview.md), [../packages.md](../packages.md), [../mvp1/](../mvp1/00-scope.md), [../mvp2/](../mvp2/00-scope.md), [../mvp2.1/](../mvp2.1/00-scope.md). Quyết định của MVP1–2.1 giữ nguyên trừ khi ghi rõ là đổi.
+> Tài liệu mô tả cách triển khai, chưa có code. MVP3 chỉ gồm phần **làm được ngay** trên `express-demo` và site của chính bên vận hành: hành vi chi tiết (C5b) và dấu vết input do CDP (C5c), chi tiết ở [02](02-behavior-detail.md) và [06](06-scoring.md). Phần cần pháp lý duyệt, cần nhiều site hoặc cần tích luỹ nhãn (C4 xuyên site, A11 WebRTC, hiệu chỉnh trọng số từ nhãn) chuyển sang [MVP10](../mvp10/00-scope.md); ML chuyển sang [MVP11](../mvp11/00-scope.md). Tích hợp Shopify triển khai sau, đặc tả riêng ở [../shopify/](../shopify/01-roadmap.md), không thuộc phạm vi và DoD của MVP này. Nền tảng: [../overview.md](../overview.md), [../packages.md](../packages.md), [../mvp1/](../mvp1/00-scope.md), [../mvp2/](../mvp2/00-scope.md), [../mvp2.1/](../mvp2.1/00-scope.md). Quyết định của MVP1–2.1 giữ nguyên trừ khi ghi rõ là đổi.
 
 ## 1. Mục tiêu
 
@@ -34,8 +34,8 @@ MVP3 coi là thành công khi:
 
 **Ngoài phạm vi:**
 
-- → [MVP4](../mvp4/00-scope.md): fingerprint và uy tín xuyên site (C4), lộ IP thật qua WebRTC (A11), hiệu chỉnh trọng số luật từ nhãn (D1). Cả ba đều chờ điều kiện ngoài tầm của dev: pháp lý, ≥ 200 site, ≥ 8 tuần nhãn.
-- → [MVP5](../mvp5/00-scope.md): mô hình ML (D2), phát hiện bất thường không nhãn.
+- → [MVP10](../mvp10/00-scope.md): fingerprint và uy tín xuyên site (C4), lộ IP thật qua WebRTC (A11), hiệu chỉnh trọng số luật từ nhãn (D1). Cả ba đều chờ điều kiện ngoài tầm của dev: pháp lý, ≥ 200 site, ≥ 8 tuần nhãn.
+- → [MVP11](../mvp11/00-scope.md): mô hình ML (D2), phát hiện bất thường không nhãn.
 - Tích hợp nền tảng cụ thể, gồm chặn ở checkout của Shopify (E4): [../shopify/](../shopify/01-roadmap.md). Chặn tải trang (làm được khi request trang qua backend, chưa lên kế hoạch). Fingerprint TLS (overview A10). Luật thứ tự header (A4, [03](03-header-order.md)).
 
 ## 4. Kiến trúc (thay đổi so với MVP2.1 được đánh dấu ★)
@@ -57,7 +57,7 @@ bot-client
 
 | Yêu cầu | Chi tiết |
 |---|---|
-| `bot-client` | Phần hành vi chi tiết ước tính ~1,5 KB gzip, **đo** khi làm T3.2 (bản hiện tại ~5 KB). Cả bản ≤ 10 KB gzip; fingerprint của MVP4 sau này cũng nằm trong ngân sách này. Không có `behaviorDetail` thì không gắn listener nào của phần này |
+| `bot-client` | Phần hành vi chi tiết ước tính ~1,5 KB gzip, **đo** khi làm T3.2 (bản hiện tại ~5 KB). Cả bản ≤ 10 KB gzip; fingerprint của MVP10 sau này cũng nằm trong ngân sách này. Không có `behaviorDetail` thì không gắn listener nào của phần này |
 | Hành vi | Listener `passive`, bộ nhớ O(1) (cộng dồn online, không lưu từng sự kiện); không gửi toạ độ, không gửi phím |
 | `bot-server` | Vẫn p95 < 20 ms; luật C5b chỉ tính trên `bx` của beacon, không thêm round-trip |
 | Phụ thuộc mới | Không |
@@ -112,7 +112,7 @@ Cột "Người phụ trách" phải có tên trước khi giao task ở cột "
 
 - **Unit test:** đặc trưng hành vi (chuỗi sự kiện giả lập → giá trị kỳ vọng); không có `behaviorDetail` thì không gắn listener, không có `bx`.
 - **Ma trận người thật (bổ sung):** người gõ tiếng Việt bằng Unikey / EVKey (Telex, VNI), và trên macOS bằng OpenKey / GoTiếngViệt và bộ gõ có sẵn; người dùng trackpad / chuột / bàn phím thuần; chuột có bánh cuộn tự do (MX MagSpeed); password manager auto-type (KeePass) / text expander; ca ghép KeePass auto-type qua Remote Desktop / VDI ([02 §3](02-behavior-detail.md#3-nhóm-người-dùng-dễ-bị-gắn-nhầm)); điều khiển bằng giọng nói / switch access; remote desktop; gõ form trên iPhone / Android; gõ form bằng Tor Browser và Firefox bật `resistFingerprinting` (đồng hồ thô, [02 §3](02-behavior-detail.md#3-nhóm-người-dùng-dễ-bị-gắn-nhầm)). Không được thành `bot`.
-- **Ma trận bot (bổ sung):** `patchright`, `rebrowser-patches`, Puppeteer stealth + `ghost-cursor`, Playwright `type` có delay ngẫu nhiên, `zendriver`, `botasaurus`, AI agent (Stagehand, Browser Use) chạy trên cloud browser có stealth + proxy dân cư (Browserbase, Steel). So với số liệu nền T3.1. Ít nhất 3 kịch bản trong đó **không** nằm trong ma trận `synthetic` hằng ngày (nhóm giữ riêng); tỷ lệ phát hiện trên nhóm này báo cáo riêng. Nhóm này được dùng lại khi hiệu chỉnh trọng số ở [MVP4 03 §2](../mvp4/03-weight-calibration.md#2-dữ-liệu-đầu-vào).
+- **Ma trận bot (bổ sung):** `patchright`, `rebrowser-patches`, Puppeteer stealth + `ghost-cursor`, Playwright `type` có delay ngẫu nhiên, `zendriver`, `botasaurus`, AI agent (Stagehand, Browser Use) chạy trên cloud browser có stealth + proxy dân cư (Browserbase, Steel). So với số liệu nền T3.1. Ít nhất 3 kịch bản trong đó **không** nằm trong ma trận `synthetic` hằng ngày (nhóm giữ riêng); tỷ lệ phát hiện trên nhóm này báo cáo riêng. Nhóm này được dùng lại khi hiệu chỉnh trọng số ở [MVP10 03 §2](../mvp10/03-weight-calibration.md#2-dữ-liệu-đầu-vào).
 
 **Số liệu nền & mục tiêu** (điền ở T3.1, trước khi bắt đầu T3.4; tỷ lệ = `bot` + `suspicious`, trên `express-demo` chạy `1.1.0`). Cột "Mục tiêu" ghi kèm tín hiệu MVP3 kỳ vọng bắt kịch bản đó, để DoD biết kịch bản nào "không áp dụng" khi tín hiệu không được bật
 
@@ -139,7 +139,7 @@ Cột "Người phụ trách" phải có tên trước khi giao task ở cột "
 
 ## 9. Quyết định đã chốt trong tài liệu này
 
-- C4, A11 và hiệu chỉnh trọng số từ nhãn chuyển sang MVP4: cả ba chờ pháp lý, ≥ 200 site hoặc ≥ 8 tuần nhãn, nên không để MVP3 phải chờ.
+- C4, A11 và hiệu chỉnh trọng số từ nhãn chuyển sang MVP10: cả ba chờ pháp lý, ≥ 200 site hoặc ≥ 8 tuần nhãn, nên không để MVP3 phải chờ.
 - `behaviorDetail` tắt mặc định: `bx` có thống kê nhịp gõ phím, có thể bị coi là sinh trắc hành vi. Bên dùng bật khi pháp lý của mình đồng ý.
 - Không thêm tín hiệu cho click không có chuột tiến tới: đã có `behavior.click-teleport` của MVP2.1 ([02 §1](02-behavior-detail.md#chuột-chỉ-pointertype--mouse)).
 - `bx` gửi theo vòng đời beacon `leave` của MVP1: tương tác sau khi người dùng quay lại tab không được gửi. Chỉ giảm số session xét được, không gây gắn nhầm ([02 §1](02-behavior-detail.md#1-script-thu-đặc-trưng-beacon-leave)).
@@ -151,7 +151,7 @@ Cột "Người phụ trách" phải có tên trước khi giao task ở cột "
 
 | Rủi ro | Giảm thiểu |
 |---|---|
-| Bot dùng `ghost-cursor` / delay ngẫu nhiên theo từng phím vượt C5b | Giới hạn đã biết. C5c (spike) nhắm vào `ghost-cursor`; phần còn lại là mục tiêu của ML ([MVP5](../mvp5/00-scope.md)) |
+| Bot dùng `ghost-cursor` / delay ngẫu nhiên theo từng phím vượt C5b | Giới hạn đã biết. C5c (spike) nhắm vào `ghost-cursor`; phần còn lại là mục tiêu của ML ([MVP11](../mvp11/00-scope.md)) |
 | Gắn nhầm người gõ tiếng Việt (Unikey / EVKey), auto-type, nhóm hỗ trợ tiếp cận | Ma trận người thật là cổng bắt buộc; điều kiện dự phòng ở [02 §3](02-behavior-detail.md#3-nhóm-người-dùng-dễ-bị-gắn-nhầm) |
 | Pháp lý coi `bx` là sinh trắc hành vi | Tắt mặc định; không gửi phím, không gửi toạ độ; C5b bỏ được mà không ảnh hưởng luật MVP1–2.1 |
 | Không đủ 600 session `internal-human` từ 10 máy QA trong 2 tuần; chỉ site của bên vận hành bật option nên không nhóm đối chứng nào đủ 200 session | Kéo dài shadow, hoặc bật kèm ghi chú (không được thiếu mẫu cả điều 1 lẫn điều 2) ([06 §1](06-scoring.md#cổng-bật-trọng-số)) |

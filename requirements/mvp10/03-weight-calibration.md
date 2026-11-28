@@ -1,6 +1,6 @@
 # 04 — Hiệu chỉnh trọng số luật từ nhãn (D1)
 
-> Thống kê đơn giản, không cần ML, nhưng cần ≥ 8 tuần nhãn ([§1](#1-điều-kiện-chạy)) nên chuyển từ MVP3 sang MVP4. Mô hình ML (D2) và phát hiện bất thường không nhãn ở [MVP5](../mvp5/01-ml-model.md).
+> Thống kê đơn giản, không cần ML, nhưng cần ≥ 8 tuần nhãn ([§1](#1-điều-kiện-chạy)) nên chuyển từ MVP3 sang MVP10. Mô hình ML (D2) và phát hiện bất thường không nhãn ở [MVP11](../mvp11/01-ml-model.md).
 
 Khi đủ nhãn (§1), đo từng tín hiệu của luật trên dữ liệu có nhãn: tỷ lệ dính trên nhãn `human` mạnh (`internal-human`, `merchant` human) và trên nhãn `bot` không phải từ luật (`synthetic`, `merchant` bot). Tín hiệu dính nhiều trên người thật → hạ trọng số / sửa luật; tín hiệu gần như chỉ có ở bot → nâng.
 
@@ -52,7 +52,7 @@ Trước khi phát hành, **chấm lại offline** thay cho chạy song song tro
 
 Ghi hai bảng so sánh vào cuối `calibration-<yyyymmdd>.md`. Đạt thì phát hành bảng mới trong bản minor kế tiếp của `bot-server`. Package không cần chế độ chấm hai bảng.
 
-Việc này rẻ, giải thích được, và thường lấy được phần lớn lợi ích. Kết quả (còn bao nhiêu bot `synthetic` stealth bị luật bỏ sót) là đầu vào để quyết định có làm [MVP5](../mvp5/00-scope.md) hay không.
+Việc này rẻ, giải thích được, và thường lấy được phần lớn lợi ích. Kết quả (còn bao nhiêu bot `synthetic` stealth bị luật bỏ sót) là đầu vào để quyết định có làm [MVP11](../mvp11/00-scope.md) hay không.
 
 ## Test case
 

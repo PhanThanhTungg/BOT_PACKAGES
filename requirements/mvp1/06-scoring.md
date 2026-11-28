@@ -46,8 +46,8 @@ Vài tín hiệu khác nhau thật ra sinh ra từ **một** sự việc; cộng
 | `pageviews` | `rate.pageviews-high`, `rate.pageviews-very-high` | Cùng một session lướt nhanh; vượt ngưỡng sau thay ngưỡng trước |
 | `tz` (MVP2) | `client.tz-utc`, `client.tz-mismatch` | Máy để múi giờ khác nơi truy cập |
 | `mouse` (MVP3) | `behavior.robotic-mouse`, `behavior.synthetic-input` | Cùng một luồng `pointermove` do máy tạo |
-| `xshop` (MVP4) | `xshop.fingerprint-bot`, `xshop.ip-bot` | Cùng một việc: thiết bị / IP đã bị bắt ở site khác |
-| `ml` (MVP5) | `ml.high`, `ml.very-high` | Cùng một dự đoán của mô hình |
+| `xshop` (MVP10) | `xshop.fingerprint-bot`, `xshop.ip-bot` | Cùng một việc: thiết bị / IP đã bị bắt ở site khác |
+| `ml` (MVP11) | `ml.high`, `ml.very-high` | Cùng một dự đoán của mô hình |
 
 - Không gộp các tín hiệu header thiếu (`header.no-*`): mỗi header thiếu là một bằng chứng độc lập rằng request không do trình duyệt gửi.
 - Tín hiệu mới cùng nguồn với một họ đã có thì đưa vào họ đó.

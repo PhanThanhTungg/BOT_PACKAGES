@@ -1,6 +1,6 @@
 # 06 — Chấm điểm: tín hiệu mới của MVP3
 
-Bổ sung [MVP1 06](../mvp1/06-scoring.md) và [MVP2 08](../mvp2/08-scoring.md). Cách tổng hợp, ngưỡng và bảng `type` giữ nguyên. **Ba bảng (MVP1 06, MVP2 08 §1, bảng dưới) là nguồn chính.** Tất cả nằm trong `bot-server`. Cột "Nhóm" theo [MVP1 06](../mvp1/06-scoring.md#nhóm-tín-hiệu). Tín hiệu `xshop.*`, `ip.proxy-leak` ở [MVP4 04](../mvp4/04-scoring.md); `ml.*` ở [MVP5](../mvp5/01-ml-model.md#7-tín-hiệu).
+Bổ sung [MVP1 06](../mvp1/06-scoring.md) và [MVP2 08](../mvp2/08-scoring.md). Cách tổng hợp, ngưỡng và bảng `type` giữ nguyên. **Ba bảng (MVP1 06, MVP2 08 §1, bảng dưới) là nguồn chính.** Tất cả nằm trong `bot-server`. Cột "Nhóm" theo [MVP1 06](../mvp1/06-scoring.md#nhóm-tín-hiệu). Tín hiệu `xshop.*`, `ip.proxy-leak` ở [MVP10 04](../mvp10/04-scoring.md); `ml.*` ở [MVP11](../mvp11/01-ml-model.md#7-tín-hiệu).
 
 ## 1. Tín hiệu mới
 
@@ -18,14 +18,14 @@ Mọi tín hiệu trên chạy shadow (trọng số 0) trước khi bật, theo 
 
 ### Cổng bật trọng số
 
-Một tín hiệu MVP3 (và MVP4) chỉ được bật khi đạt **cả bốn**:
+Một tín hiệu MVP3 (và MVP10) chỉ được bật khi đạt **cả bốn**:
 
 1. **Shadow ≥ 2 tuần**, cổng theo nhóm của MVP2.1: không nhóm nào có ≥ 200 session đối chứng mà tín hiệu dính > 1% **và** ≥ 5 session ([MVP2.1 01 §3](../mvp2.1/01-reduce-false-positives.md#3-đo-gắn-nhầm-theo-nhóm)). Không nhóm nào đủ 200 session đối chứng (thường gặp khi chỉ `express-demo` và site của bên vận hành bật `behaviorDetail`) thì điều 1 **không có dữ liệu**, không tính là đạt: người duyệt bật với ghi chú "điều 1 không đủ mẫu" khi điều 2, 3 và 4 đã đạt.
 2. **`internal-human`:** tỷ lệ dính < 0,5%, tính trên **≥ 600 session xét được** luật đó, đến từ **≥ 10 máy QA khác nhau** (`visitorId` có nhãn `internal-human`), không máy nào chiếm quá 20% số session xét được (có dữ liệu cho luật: ví dụ có `kIntN ≥ 9` hoặc (`mN > 0` và `kHoldN ≥ 9`) với `robotic-typing`, `segN ≥ 5` với `robotic-mouse`, `sN ≥ 20` với `uniform-scroll`, `mN ≥ 50` với `synthetic-input`). Lý do của 600: theo quy tắc "3 / n", 0 ca dính trên n session cho cận trên 95% của tỷ lệ dính là ~3 / n; 600 session cho 0,5%, ít hơn thì con số "< 0,5%" không có ý nghĩa. Quy tắc này coi các session là độc lập, nhưng nhịp gõ / cách di chuột của một người khá ổn định giữa các session: 600 session của 3 người chỉ là bằng chứng về 3 người, nên mới cần điều kiện số máy. Chưa đủ 600 session hoặc chưa đủ số máy thì kéo dài shadow, hoặc người duyệt bật với ghi chú "chưa đủ mẫu `internal-human`" khi điều 1, 3 và 4 đã đạt. **Không** bật khi cả điều 1 lẫn điều 2 cùng thiếu mẫu: khi đó chỉ còn ma trận người thật và chấm thử, quá mỏng cho tín hiệu trực tiếp.
 3. **Ma trận người thật** của [00 §8](00-scope.md#8-kiểm-thử--definition-of-done) không có ca nào thành `bot` vì tín hiệu đó. Đây là cổng duy nhất cho các nhóm không đủ mẫu trong số liệu tuần (nhóm hỗ trợ tiếp cận, Unikey / EVKey, auto-type).
 4. **Chấm thử với trọng số dự kiến:** chấm lại các session shadow (nhóm đối chứng và `internal-human`) với trọng số định bật **của cả bản phát hành**, tức mọi tín hiệu định bật cùng lúc, không chấm từng tín hiệu riêng (`robotic-typing` 60 + `uniform-scroll` 40 = 100 → `bot` chỉ lộ ra khi chấm chung), không session `internal-human` nào đổi sang `bot`; mọi session đối chứng đổi sang `bot` đều đã được xem tay và ghi kết luận. Điều 1–2 chỉ đo tỷ lệ dính, còn rủi ro thật là tín hiệu mới cộng với một họ trực tiếp khác đã có (`behavior.click-teleport`, `header.*`, `form.untrusted-fill`…) đẩy người thật lên `bot`; ca ghép KeePass + Remote Desktop ([02 §3](02-behavior-detail.md#3-nhóm-người-dùng-dễ-bị-gắn-nhầm)) là một trường hợp.
 
-File [02](02-behavior-detail.md) và các file của [MVP4](../mvp4/00-scope.md) gọi chung bốn điều này là "cổng bật".
+File [02](02-behavior-detail.md) và các file của [MVP10](../mvp10/00-scope.md) gọi chung bốn điều này là "cổng bật".
 
 **Công cụ đo (T3.7):** số liệu tuần ([weekly-stats.js](../../examples/express-demo/weekly-stats.js)) in thêm, cho từng tín hiệu MVP3:
 
@@ -55,7 +55,7 @@ Package chỉ trả id. Câu mô tả do bên dùng giữ, ví dụ:
 
 | Client | Tín hiệu | Điểm | `type` |
 |---|---|---|---|
-| `patchright` trên proxy dân cư, chỉ xem trang | — | 0 | `human` (giới hạn; mục tiêu của `ml.*` ở [MVP5](../mvp5/01-ml-model.md)) |
+| `patchright` trên proxy dân cư, chỉ xem trang | — | 0 | `human` (giới hạn; mục tiêu của `ml.*` ở [MVP11](../mvp11/01-ml-model.md)) |
 | `patchright` + `page.type()` không delay | `behavior.robotic-typing` | 60 | `suspicious` |
 | `patchright` + 5 lần `mouse.move` steps kèm click (≥ 5 đoạn, [02 §1](02-behavior-detail.md#chuột-chỉ-pointertype--mouse)) + `type()` | `behavior.robotic-mouse`, `behavior.robotic-typing` | 100 | `bot` |
 | `patchright` + `ghost-cursor`, gõ form bằng `type()` không delay — **chỉ khi spike T3.3 đạt** trên Chromium | `behavior.synthetic-input`, `behavior.robotic-typing` | 100 | `bot`. Spike không đạt: chỉ `behavior.robotic-typing`, 60, `suspicious` |

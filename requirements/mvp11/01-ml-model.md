@@ -14,7 +14,7 @@ Luật bắt từng dấu hiệu rõ ràng. Mô hình bắt **tổ hợp nhiều
 
 ## 0. Trước khi làm: hiệu chỉnh trọng số luật
 
-Việc đầu tiên khi đủ nhãn **không** phải là train mô hình mà là hiệu chỉnh trọng số luật — đã làm ở [MVP4 03](../mvp4/03-weight-calibration.md). Mô hình GBDT (§1–6) chỉ làm khi sau bước đó vẫn còn nhiều bot `synthetic` stealth bị luật bỏ sót.
+Việc đầu tiên khi đủ nhãn **không** phải là train mô hình mà là hiệu chỉnh trọng số luật — đã làm ở [MVP10 03](../mvp10/03-weight-calibration.md). Mô hình GBDT (§1–6) chỉ làm khi sau bước đó vẫn còn nhiều bot `synthetic` stealth bị luật bỏ sót.
 
 ## 0b. Phát hiện bất thường không cần nhãn
 
@@ -45,7 +45,7 @@ Việc đầu tiên khi đủ nhãn **không** phải là train mô hình mà l�
 Đầu vào là các **giá trị thô** (giá trị client, bộ đếm hành vi, `bx` của [MVP3 02](../mvp3/02-behavior-detail.md), bitmap header, chênh lệch timezone, họ trình duyệt / hệ điều hành / mobile), **không** phải id tín hiệu của luật.
 
 - Lý do: nhãn `honeypot` sinh ra từ luật. Nếu cho `honeypot.link` vào làm đầu vào thì mô hình chỉ học lại luật (rò rỉ nhãn).
-- Không dùng `xshop.*` và `ml.*` làm đầu vào (tín hiệu dẫn xuất, [MVP4 04 §2](../mvp4/04-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất)).
+- Không dùng `xshop.*` và `ml.*` làm đầu vào (tín hiệu dẫn xuất, [MVP10 04 §2](../mvp10/04-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất)).
 - **Không dùng đặc trưng mạng** (`asn`, `asnKind`, `country`, chênh lệch timezone theo quốc gia): nhãn `synthetic` / `internal-human` dễ gắn chặt với mạng của máy chạy ([MVP2 06 §1](../mvp2/06-labels-and-data.md#1-nguồn-nhãn)), đưa vào thì mô hình học "ASN máy test = bot". Mạng đã có luật `ip.*` lo.
 - **Kiểm tra rò nhãn** trong model card: 10 đặc trưng quan trọng nhất không được là đặc trưng gắn với môi trường chạy ma trận (kích thước cửa sổ, `scriptVersion`, thời điểm trong ngày); có thì xem lại dữ liệu trước khi phát hành.
 
@@ -100,7 +100,7 @@ Thư mục `ml/` (Python, chạy offline, không deploy).
 
 ## 7. Tín hiệu
 
-Bổ sung bảng điểm [MVP1 06](../mvp1/06-scoring.md), [MVP2 08](../mvp2/08-scoring.md), [MVP3 06](../mvp3/06-scoring.md), [MVP4 04](../mvp4/04-scoring.md). `ml.*` là tín hiệu **dẫn xuất**, theo đúng quy tắc của [MVP4 04 §2](../mvp4/04-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất): không tính vào điểm gốc, không ghi vào bộ đếm xuyên site, không tạo nhãn.
+Bổ sung bảng điểm [MVP1 06](../mvp1/06-scoring.md), [MVP2 08](../mvp2/08-scoring.md), [MVP3 06](../mvp3/06-scoring.md), [MVP10 04](../mvp10/04-scoring.md). `ml.*` là tín hiệu **dẫn xuất**, theo đúng quy tắc của [MVP10 04 §2](../mvp10/04-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất): không tính vào điểm gốc, không ghi vào bộ đếm xuyên site, không tạo nhãn.
 
 | id | Trọng số | Loại | Nhóm | Câu mô tả cho chủ website |
 |---|---|---|---|---|

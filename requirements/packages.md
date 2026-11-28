@@ -1,6 +1,6 @@
 # Packages — `bot-client` & `bot-server`
 
-> Đặc tả API công khai của hai package. Kỹ thuật phát hiện chi tiết nằm ở [mvp1/](mvp1/00-scope.md), [mvp2/](mvp2/00-scope.md), [mvp3/](mvp3/00-scope.md), [mvp4/](mvp4/00-scope.md), [mvp5/](mvp5/00-scope.md). Tích hợp Shopify (triển khai sau): [shopify/](shopify/01-roadmap.md).
+> Đặc tả API công khai của hai package. Kỹ thuật phát hiện chi tiết nằm ở [mvp1/](mvp1/00-scope.md), [mvp2/](mvp2/00-scope.md), [mvp3/](mvp3/00-scope.md), [mvp10/](mvp10/00-scope.md), [mvp11/](mvp11/00-scope.md). Tích hợp Shopify (triển khai sau): [shopify/](shopify/01-roadmap.md).
 
 ## 1. Mục đích
 
@@ -161,9 +161,9 @@ Cờ tạm (bộ đếm tần suất, cờ bẫy, cache DNS) nằm trong RAM c�
 
 `counters` là bộ đếm hành vi C5a cộng dồn cả session ([mvp1/02](mvp1/02-client-signals.md#c5--tóm-tắt-hành-vi-beacon-leave)); `leaves` là số beacon `leave`; `typeRank` là thứ hạng của `type`, dùng cho `raiseType`.
 
-MVP2–5 thêm trường: `asn`, `asns`, `asnOrg`, `country`, `tz`, `headerSig`, `fp`, `xsIp`, `xsBot`, `bx`, `ml`, `baseScore`, `rtcAsn`, `xsCnt`. Bên dùng lưu nguyên object, không cần hiểu từng trường.
+MVP2–3, MVP10–11 thêm trường: `asn`, `asns`, `asnOrg`, `country`, `tz`, `headerSig`, `fp`, `xsIp`, `xsBot`, `bx`, `ml`, `baseScore`, `rtcAsn`, `xsCnt`. Bên dùng lưu nguyên object, không cần hiểu từng trường.
 
-### Bổ sung ở MVP2–5
+### Bổ sung ở MVP2–3, MVP10–11
 
 Đặc tả chi tiết nằm ở file được trỏ tới; bảng này chỉ để tra API.
 
@@ -183,10 +183,10 @@ MVP2–5 thêm trường: `asn`, `asns`, `asnOrg`, `country`, `tz`, `headerSig`,
 | `toFeatures(session)` | MVP2 | Hàm thuần trích đặc trưng không PII cho dữ liệu train. Bên dùng tự gọi khi coi session đã kết thúc | [mvp2/06](mvp2/06-labels-and-data.md) |
 | `collect({ ..., rawHeaders })` | MVP2 | Header theo thứ tự gốc, để ghi `headerSig` (chỉ làm dữ liệu) | [mvp2/06](mvp2/06-labels-and-data.md) |
 | Client `init({ behaviorDetail })` | MVP3 | Thu đặc trưng hành vi chi tiết `bx` (chuột, phím, cuộn); tắt mặc định | [mvp3/02](mvp3/02-behavior-detail.md) |
-| `crossSite`, `fpPepper`; `resolveSite()` trả thêm `networkSharing`; client `init({ fingerprint, fpConsent })` | MVP4 | Chỉ cho bên vận hành nhiều site. Bật ở cả hai phía: client `fingerprint: true` để gửi `fpc`, server `crossSite: true` + `redis` để dùng; Redis không được chạy cluster mode | [mvp4/01](mvp4/01-cross-shop.md) |
-| `extraSignals: { [id]: { ..., derived? } }` | MVP4 | Khai id của bên dùng là tín hiệu dẫn xuất (lấy từ kết luận của hệ thống phát hiện khác): không góp vào bộ đếm xuyên site, không tạo nhãn | [mvp4/04 §2](mvp4/04-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất) |
-| `mlModel`, `mlModelVersion` | MVP5 | Ghi đè mô hình mặc định kèm package | [mvp5/01](mvp5/01-ml-model.md) |
-| Client `init({ webrtc: { stun } })` | MVP4 | Lộ IP thật qua WebRTC; tắt mặc định, cần pháp lý | [mvp4/02](mvp4/02-webrtc-proxy.md) |
+| `crossSite`, `fpPepper`; `resolveSite()` trả thêm `networkSharing`; client `init({ fingerprint, fpConsent })` | MVP10 | Chỉ cho bên vận hành nhiều site. Bật ở cả hai phía: client `fingerprint: true` để gửi `fpc`, server `crossSite: true` + `redis` để dùng; Redis không được chạy cluster mode | [mvp10/01](mvp10/01-cross-shop.md) |
+| `extraSignals: { [id]: { ..., derived? } }` | MVP10 | Khai id của bên dùng là tín hiệu dẫn xuất (lấy từ kết luận của hệ thống phát hiện khác): không góp vào bộ đếm xuyên site, không tạo nhãn | [mvp10/04 §2](mvp10/04-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất) |
+| `mlModel`, `mlModelVersion` | MVP11 | Ghi đè mô hình mặc định kèm package | [mvp11/01](mvp11/01-ml-model.md) |
+| Client `init({ webrtc: { stun } })` | MVP10 | Lộ IP thật qua WebRTC; tắt mặc định, cần pháp lý | [mvp10/02](mvp10/02-webrtc-proxy.md) |
 
 ## 6. Phiên bản
 
@@ -201,8 +201,8 @@ MVP2–5 thêm trường: `asn`, `asns`, `asnOrg`, `country`, `tz`, `headerSig`,
 | MVP1 | Client ([mvp1/01](mvp1/01-storefront-script.md), [02](mvp1/02-client-signals.md)), server lõi + adapter Express + `memoryStore` ([03](mvp1/03-ingest-api.md)–[06](mvp1/06-scoring.md)), site demo `express-demo` |
 | MVP2 | `bot.middleware()` + `bot.headers()` + option `cookie`: middleware gắn `req.bot` cho mọi request API của site, kể cả khi không có session, để site **chặn** ở login / đăng ký / thêm giỏ · gắn session với UA / ASN ([mvp2/02](mvp2/02-anti-forgery.md)) · Redis ([mvp2/07](mvp2/07-infra-scale.md)) · `protectForms()` ([mvp2/04](mvp2/04-form-honeypot.md)) · GeoIP, dải IP bot công bố ([mvp2/01](mvp2/01-ip-reputation.md)) · `addSignals()` + `extraSignals` · `toFeatures()` ([mvp2/06](mvp2/06-labels-and-data.md)) · `bot.challenge()` + clearance ([mvp2/03](mvp2/03-challenge.md)) · `reportOutcome()` ([mvp2/05](mvp2/05-account-signals.md)) |
 | MVP3 | Hành vi chi tiết, dấu vết input CDP ([mvp3/](mvp3/00-scope.md)) |
-| MVP4 | Fingerprint + bộ đếm xuyên site, WebRTC, bảng trọng số hiệu chỉnh từ nhãn ([mvp4/](mvp4/00-scope.md)) |
-| MVP5 | Mô hình ML ([mvp5/](mvp5/00-scope.md)) |
+| MVP10 | Fingerprint + bộ đếm xuyên site, WebRTC, bảng trọng số hiệu chỉnh từ nhãn ([mvp10/](mvp10/00-scope.md)) |
+| MVP11 | Mô hình ML ([mvp11/](mvp11/00-scope.md)) |
 
 ## 8. Ngoài package
 
