@@ -25,7 +25,7 @@ Bản patch `1.0.x` đổi hành vi Web Bot Auth, đọc trước khi nâng cấ
 
 - `bot-client` gửi `nav` (loại điều hướng theo Navigation Timing: `navigate` / `reload` / `back_forward` / `prerender`) trong beacon load đầu tiên của trang; load của SPA và bfcache không có `nav`. Không gửi URL.
 - Server đếm `session.navLoads` (load có `nav`) và `session.directLoads` (load `navigate` mà `referrerHost` không thuộc `origins` của site, kể cả rỗng). Session có `navLoads ≥ 5` và gần như mọi trang đều vào thẳng → `nav.direct-entry` (trọng số **0** tới bản minor bật trọng số của MVP4). Bắt crawler trình duyệt đi theo danh sách URL bằng `page.goto` (Crawl4AI, Firecrawl, Browser Use mặc định); **né được** bằng `goto(url, { referer })` hoặc gán `location.href`, nên dữ liệu quý vẫn phải nằm sau [Chống cào nội dung](#chống-cào-nội-dung).
-- Khai **đủ** `origins` (cả `www`): referrer từ host chưa khai bị coi là site ngoài. Site đặt `Referrer-Policy: no-referrer` (mặc định của `helmet`) thì mọi khách đều "vào thẳng": package tự tắt luật cho site đó (< 2% load có referrer cùng site trên ≥ 500 load / 24 giờ) và báo `onError`. Link nội bộ `rel=noreferrer` làm khách đi qua link đó bị tính vào thẳng.
+- Khai **đủ** `origins` (cả `www`): referrer từ host chưa khai bị coi là site ngoài. Site đặt `Referrer-Policy: no-referrer` (mặc định của `helmet`) thì mọi khách đều "vào thẳng": package tự tắt luật cho site đó (< 2% load có referrer cùng site trên ≥ 500 load / 24 giờ; mỗi session tính tối đa 5 load đầu, beacon lệch `Origin` không tính) và báo `onError`. Link nội bộ `rel=noreferrer` làm khách đi qua link đó bị tính vào thẳng.
 - **Store tự viết:** `mergeSession` phải cộng dồn `delta.navLoads`, `delta.directLoads` như `pageviews`. Không làm thì luật không chạy, không lỗi.
 
 ## `resolveSite(siteId)` → `{ origins }`
@@ -167,12 +167,13 @@ if (res.status === 401 && (await res.clone().json()).challenge && (await bot.cha
 createBotServer({ …, onNoScriptTraffic: ({ siteId, ip, ua, pages, noAssets, noBeacon, noCookie }) => save(…) })
 app.get('/_s/site.css', h.asset)  // CSS mồi — mount trước middleware HTML; đổi đường dẫn bằng option `assetPath`
 app.use(bot.middleware({ siteId: 'demo', html: { cookie: true } }))  // mount trước route trả HTML; html: true nếu không cần cookie
-// Layout: in req.bot.assetTag (`<link rel="stylesheet" href="/_s/site.css">`) vào <head>
+// Layout: in req.bot.assetTag (`<link rel="stylesheet" href="/_s/site.css?r=…">`, r ngẫu nhiên mỗi lần render) vào <head>
 ```
 
 - Chỉ xét `GET` có `Accept` chứa `text/html`, hoặc `Accept` trống / `*/*` mà không có `Sec-Fetch-Dest` (wget, curl, requests); còn lại → `type: 'skipped'`. Request prefetch (`Sec-Purpose` / `Purpose: prefetch`) không tính.
 - IP + UA có ≥ 20 trang trong 10 phút mà không có beacon `load` nào → `req.bot.reasons` thêm `html.no-beacon` (trọng số 0). Request có `_bds` hợp lệ (khách đã có beacon) không tính vào luật này.
 - **CSS mồi** (MVP4, shadow): mọi trình duyệt đồ hoạ, kể cả khi tắt JS, tải stylesheet trong `<head>`; client HTTP (`curl_cffi`, `got-scraping`, Scrapy) chỉ lấy HTML. IP + UA có ≥ 20 trang trong 10 phút mà không tải `assetPath` lần nào → `html.no-assets` (trọng số 0, luôn nhóm môi trường: không bao giờ một mình thành `bot`). Xét **cả** request có `_bds` hợp lệ / IP + UA có beacon: beacon không ký nên một beacon giả không được miễn. `h.asset` trả `text/css`, `no-store`, không đọc store; IP không đáng tin / thiếu UA thì không đếm. Đường dẫn mặc định trung tính (không `bot` / `track` / `beacon`), đã dò với EasyList, EasyPrivacy và bộ lọc mặc định của uBlock (29/11/2026): không luật chung nào chặn. Khoá đếm là IP + UA, không có site: nhiều site chung một `bot-server` thì tải CSS ở một site miễn cả các site kia.
+- `assetTag` mang `?r=` ngẫu nhiên mỗi lần render (không kiểm) để cache trình duyệt không trả lại CSS mồi thay server. **Loại `assetPath` khỏi cache của service worker** (Workbox `CacheFirst` cho `style` bỏ qua `no-store` và cả query nếu đặt `ignoreSearch`) **và CDN**: request không tới server thì khách thật dính `html.no-assets`.
 - Có `html.no-beacon` hoặc `html.no-assets` → `onNoScriptTraffic` tối đa 1 lần / IP + UA / 10 phút, với `noAssets` / `noBeacon` (boolean) cho biết luật nào dính.
 - **Chỉ báo cáo, không ghi session, không chặn**: người tắt JS, chặn script, ad-blocker chặn endpoint beacon cũng dính. Lưu lại để báo cáo "crawler không chạy JS" cùng link bẫy.
 - `html: { cookie: true }` đặt cookie `_bdc` (ngẫu nhiên, cookie phiên, `HttpOnly`, `SameSite=Lax`, `Path=/`) và đếm request không mang nó: ≥ 90% không mang → hook có `noCookie: true` + reason `html.no-cookie` (chỉ xét cùng `html.no-beacon`). Tách thư viện HTTP (curl, requests, `wget --no-cookies`) khỏi người tắt JS (vẫn giữ cookie → `noCookie: false`). `wget -r` mặc định **giữ** cookie trong một lượt chạy → `noCookie: false`.
@@ -196,7 +197,14 @@ app.get('/api/price', bot.middleware({ siteId: 'demo', anonymousClearance: false
 ```
 
 ```js
-// Trình duyệt: thử lại ĐÚNG MỘT lần — bot.challenge() có thể trả true nhờ bài không session (session chưa ghi xong) mà route không nhận
+// Tab nền / prerender: bot-client chưa gửi beacon load (chưa có session) → chờ trang hiện rồi mới gọi API
+const shown = () => document.visibilityState == 'visible' && !document.prerendering
+await new Promise((r) => {
+  if (shown()) return r()
+  document.addEventListener('visibilitychange', () => shown() && r())
+  document.addEventListener('prerenderingchange', () => shown() && r())
+})
+// Thử lại ĐÚNG MỘT lần — bot.challenge() có thể trả true nhờ bài không session (session chưa ghi xong) mà route không nhận
 const get = () => fetch('/api/price?id=1', { headers: bot.headers() })
 let r = await get()
 if (r.status === 403 && (await bot.challenge())) r = await get()

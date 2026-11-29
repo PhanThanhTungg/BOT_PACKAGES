@@ -141,6 +141,13 @@ const page = (n, bot) => `<!doctype html><html lang="vi"><head><meta charset="ut
 <script src="/assets/bot-client.js" data-endpoint="/bd/e" data-site="demo" data-behavior-detail data-trap="/bd/t" data-cookie data-challenge="/bd/c" defer></script>
 <script>
 addEventListener('load', async () => {
+  // Tab nền / prerender: bot-client chưa gửi beacon load (chưa có session) → chờ trang hiện rồi mới gọi API
+  const shown = () => document.visibilityState == 'visible' && !document.prerendering
+  await new Promise((r) => {
+    if (shown()) return r()
+    document.addEventListener('visibilitychange', () => shown() && r())
+    document.addEventListener('prerenderingchange', () => shown() && r())
+  })
   const el = document.getElementById('price')
   const get = () => fetch('/api/price?n=${n}', { headers: self.__bd?.headers?.() ?? {} })
   try {

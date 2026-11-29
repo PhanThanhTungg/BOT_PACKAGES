@@ -54,7 +54,9 @@ test('trình duyệt thật (có beacon load cùng IP + UA) 30 trang → không 
   const { bot, run, beacon, hits } = make()
   const mw = bot.middleware({ siteId: 'demo', html: true })
   const first = await run(mw)
-  assert.equal(first.bot.assetTag, '<link rel="stylesheet" href="/_s/site.css">')
+  // URL riêng mỗi lần render: service worker / cache trình duyệt không trả lại được CSS mồi → request luôn tới server
+  assert.match(first.bot.assetTag, /^<link rel="stylesheet" href="\/_s\/site\.css\?r=[\w-]{8}">$/)
+  assert.notEqual((await run(mw)).bot.assetTag, first.bot.assetTag)
   await bot.assetHit({ ip: '14.0.0.1', ua: CHROME })
   await beacon(NAV)
   for (let i = 2; i <= 30; i++) await run(mw, { path: `/p/${i}` })
@@ -194,7 +196,7 @@ test('h.asset: 200, text/css, no-store, không gọi store; assetPath đổi đ�
   const app = express().get('/x/a.css', expressHandlers(bot).asset)
   const server = app.listen(0)
   try {
-    const res = await fetch(`http://127.0.0.1:${server.address().port}/x/a.css`, { headers: { 'user-agent': CHROME } })
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/x/a.css?r=AbCd-_12`, { headers: { 'user-agent': CHROME } })
     assert.equal(res.status, 200)
     assert.match(res.headers.get('content-type'), /^text\/css/)
     assert.equal(res.headers.get('cache-control'), 'no-store')
@@ -205,5 +207,5 @@ test('h.asset: 200, text/css, no-store, không gọi store; assetPath đổi đ�
   const r = await bot.middleware({ siteId: 'demo', html: true })
   const req = { headers: NAV, ip: '14.0.0.1', method: 'GET', path: '/', originalUrl: '/' }
   await r(req, { setHeader() {} }, () => {})
-  assert.equal(req.bot.assetTag, '<link rel="stylesheet" href="/x/a.css">')
+  assert.match(req.bot.assetTag, /href="\/x\/a\.css\?r=/)
 })

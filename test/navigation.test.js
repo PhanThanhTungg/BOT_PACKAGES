@@ -18,10 +18,10 @@ function make(o = {}) {
     resolveSite: async () => ({ origins: ['https://shop.example', 'https://www.shop.example'] }), ...o,
   })
   // loads: [[nav, referrerHost]] → session sau khi xử lý
-  const visit = async (loads, sid = randomUUID()) => {
+  const visit = async (loads, sid = randomUUID(), headers = HEADERS) => {
     for (const [nav, referrerHost] of loads) {
       const b = { v: '1.0.0', siteId: 'demo', type: 'load', visitorId: sid, sessionId: sid, pageviewId: randomUUID(), nav, referrerHost }
-      await bot.collect({ body: JSON.stringify(b), headers: HEADERS, ip: '14.0.0.1' })
+      await bot.collect({ body: JSON.stringify(b), headers, ip: '14.0.0.1' })
       await flush()
     }
     return store.getSession('demo', sid)
@@ -71,10 +71,26 @@ test('beacon không có nav → không cộng navLoads / directLoads, không l�
 
 test('chốt chặn theo site: Referrer-Policy no-referrer (helmet) → ≥ 500 load, < 2% cùng site → không chạy luật, onError một lần', async () => {
   const { visit, errors } = make()
-  for (let i = 0; i < 100; i++) await visit(direct(5)) // 500 load, 0% cùng site
+  // sendBeacon trên trang no-referrer gửi `Origin: null` — vẫn phải đếm
+  for (let i = 0; i < 100; i++) await visit(direct(5), undefined, { ...HEADERS, origin: 'null' }) // 500 load, 0% cùng site
   const s = await visit(direct(5))
   assert.equal(hit(s), false)
   assert.equal(errors.filter((m) => m.startsWith('nav.direct-entry')).length, 1)
+})
+
+test('chốt chặn theo site: một crawler goto 500 trang trong một session không tắt được luật cho crawler sau', async () => {
+  const { visit, errors } = make()
+  for (let i = 0; i < 2; i++) await visit([['navigate', ''], ['navigate', SAME], ['navigate', SAME], ['navigate', SAME], ['navigate', SAME]])
+  assert.equal(hit(await visit(direct(500))), true) // 8 / 510 cùng site < 2% nếu đếm mọi load
+  assert.equal(hit(await visit(direct(5))), true)
+  assert.deepEqual(errors, [])
+})
+
+test('chốt chặn theo site: beacon lệch Origin (site khác bắn hộ) không góp vào bộ đếm', async () => {
+  const { visit, errors } = make()
+  for (let i = 0; i < 100; i++) await visit(direct(5), undefined, { ...HEADERS, origin: 'https://evil.example' })
+  assert.equal(hit(await visit(direct(5))), true)
+  assert.deepEqual(errors, [])
 })
 
 test('chốt chặn theo site: đã tắt thì giữ tắt 24 giờ, kể cả khi bộ đếm của site vừa đặt lại', async (t) => {

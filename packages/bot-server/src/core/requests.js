@@ -15,7 +15,8 @@ export function requests(ctx) {
   const { opts, store, report, sites, shared, counter, rep, signalsOf, ipInfo, isRelay, trust } = ctx
   const { sessions, challenge, auth, beaconsPerIpUa, assetsPerIpUa } = ctx
   const { onNoScriptTraffic, assetPath = '/_s/site.css' } = opts
-  const assetTag = `<link rel="stylesheet" href="${assetPath}">`
+  // URL riêng mỗi lần render: service worker / cache trình duyệt không trả lại CSS mồi thay server. Không kiểm r
+  const assetTag = () => `<link rel="stylesheet" href="${assetPath}?r=${randomBytes(6).toString('base64url')}">`
 
   // 00 §4 bước 2: tần suất theo route, chỉ đếm (ngưỡng theo route nên so ở ngoài)
   const apiPerSession = counter('api-s', 60)
@@ -207,7 +208,7 @@ export function requests(ctx) {
         }
 
         if (html) {
-          req.bot.assetTag = assetTag // mvp4/01 §1: site in vào <head> của layout
+          req.bot.assetTag = assetTag() // mvp4/01 §1: site in vào <head> của layout
           try { await htmlCheck(req, res, !!html.cookie) } catch (e) { report(e) }
         }
         next()

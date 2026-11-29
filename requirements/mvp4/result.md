@@ -45,7 +45,8 @@ Kiểm tra:
 
 - Số trang nằm trong query (`/api/price?n=3`), không trong path: `api.burst-session` đếm theo route = path, path có id thì mỗi trang là một route riêng và hạn mức vô tác dụng.
 - Spec gợi ý "tăng `challengeDifficulty.human` cho route đó" (§10). Option này là của `createBotServer`, áp cho mọi route, không đặt riêng một route được. README ghi rõ điều này; không thêm option theo route.
-- Chưa kiểm bằng trình duyệt thật rằng người thật lấy được giá ở lần tải trang đầu (session chưa ghi xong thì `challenge()` chờ tối đa 2 lần `retryAfter`). Ca này thuộc ma trận người thật (T4.10).
+- Trang sản phẩm chờ `visibilityState == 'visible'` và hết `prerendering` rồi mới gọi `/api/price`: tab nền chưa có beacon load nên chưa có session, `challenge()` lùi về bài không session mà route không nhận → khách mở sản phẩm bằng Ctrl+click thấy "Không tải được giá". Kiểm bằng Chrome thật (patchright, có giao diện, giả lập tab nền 3 giây): trước khi sửa tab nền lỗi, sau khi sửa tải được giá; tab hiện lấy được giá ở lần tải đầu (`api.no-session` → `challenge()` chờ session → `challenge.passed`).
+- Chưa kiểm trên điện thoại tầm thấp / store gom lô: beacon load + ghi store lâu hơn ~2 giây thì `challenge()` vẫn lùi về bài không session.
 
 ## T4.2 — CSS mồi (A9)
 
@@ -57,6 +58,7 @@ Kiểm tra:
 **Khác requirement**
 
 - **Khoá đếm CSS mồi là IP + UA, không có site** (spec: `site + IP + UA`). Đường dẫn cố định không mang `siteId`, nên `h.asset` không biết site. Hệ quả: nhiều site chung một `bot-server` thì tải CSS ở một site miễn A9 ở các site kia. Ghi `shortcut:` trong code và README. Nâng cấp khi cần: thêm `?s=<siteId>` vào `assetTag`.
+- `assetTag` thêm `?r=` ngẫu nhiên mỗi lần render (không kiểm, nên HTML cache ở CDN vẫn dùng được): service worker `CacheFirst` / cache trình duyệt không trả lại CSS mồi thay server. Kiểm bằng Chrome thật (patchright, có giao diện) duyệt 25 trang `express-demo`, bật và tắt JS: 0 trang xác minh, 25 lượt tải CSS mồi. Chưa kiểm Firefox / Safari.
 - `onNoScriptTraffic.pages` giờ là số trang của IP + UA **kể cả** request có session (trước: chỉ request không session). `noCookie` chỉ có khi có `html.no-beacon`.
 - Kiểm với EasyList / uBlock: tải EasyList, EasyPrivacy, `uAssets/filters.txt`, `uAssets/privacy.txt` (29/11/2026) rồi khớp URL bằng **bộ khớp thô tự viết** (chuyển cú pháp ABP sang regex, bỏ luật có `domain=` / `3p` / chỉ loại khác stylesheet). Không luật chung nào khớp `/_s/site.css`. Đây không phải engine uBlock thật.
 - **Chưa kiểm:** link preview (Slack, Zalo, iMessage) có dính không (spec: "Kiểm ở T4.2"). Chưa thêm điều kiện bỏ qua UA đã khai là bot.
@@ -84,6 +86,7 @@ Kiểm tra:
 **Khác requirement**
 
 - Referrer cùng site = host thuộc `origins` **hoặc** bằng header `Host` của request beacon (endpoint cùng domain). Cùng quy tắc với kiểm tra `Origin` hiện có. Không có vế này thì site không khai `origins` sẽ bị tính mọi load là vào thẳng.
+- Chốt chặn theo site **đếm tối đa `minLoads` (5) load đầu mỗi session** và bỏ beacon lệch `Origin` (`Origin: null` của trang `no-referrer` vẫn đếm). Spec đếm mọi load: một crawler `goto` 500 trang trong một session kéo tỷ lệ cùng site của site nhỏ xuống < 2%, tắt luật 24 giờ cho mọi crawler sau. Vẫn tắt được bằng ~100 session giả / ngày (beacon không ký).
 - Chốt chặn theo site **giữ trạng thái tắt 24 giờ** từ lúc phát hiện (cờ dùng chung, Redis nếu có), commit `a600c61`. Spec chỉ nói bộ đếm 24 giờ; bộ đếm là cửa sổ cố định nên ngay sau khi đặt lại (< 500 load) luật lại chạy trên site `no-referrer` và gắn nhầm khách thật.
 - **Chưa kiểm:** khôi phục tab sau khi khởi động lại trình duyệt báo `nav` gì (cần trình duyệt thật). "`sessions.directLoads` có giá trị trên `express-demo`" chỉ kiểm bằng unit test với `memoryStore`, chưa chạy demo bằng trình duyệt.
 

@@ -1,6 +1,6 @@
 import { LRUCache } from 'lru-cache'
 import { count } from '../store/shared-state.js'
-import { clickCounters, formSignals, hwChanged, loadSignals, leaveSignals, navDirectEntry, tzSignals } from '../signals/client.js'
+import { NAV_THRESHOLDS, clickCounters, formSignals, hwChanged, loadSignals, leaveSignals, navDirectEntry, tzSignals } from '../signals/client.js'
 import { bxSignals, cleanBx } from '../signals/behavior-detail.js'
 import { clientValues, headerSig, uaFeatures } from '../features.js'
 import { toCounts } from '../scoring.js'
@@ -175,10 +175,6 @@ export function beacons(ctx) {
     const sameSite = !!beacon.referrerHost
       && (beacon.referrerHost === headers.host || !!origins?.some((o) => URL.parse(o)?.host === beacon.referrerHost))
     const direct = nav === 'navigate' && !sameSite
-    if (nav === 'navigate') {
-      await navPerSite.penalty(siteId)
-      if (sameSite) await navSamePerSite.penalty(siteId)
-    }
     if (isLoad) {
       // UA khác không đẩy bộ đếm của session gốc
       const pv = await count(pvPerSession, siteId + '\n' + sessionId + '\n' + uaHash(ua))
@@ -224,6 +220,15 @@ export function beacons(ctx) {
     const more = []
     // mvp2.1/02 §2: session trả về đã mang client của beacon load đầu → so ngay, không đọc thêm store
     if (client && hwChanged(session.client, client)) more.push('client.state-changed')
+    // Chốt chặn đếm tối đa minLoads load / session: crawler goto hàng nghìn trang không kéo được tỷ lệ của site xuống.
+    // Beacon lệch Origin (site khác bắn hộ) không đếm; `Origin: null` (trang no-referrer) vẫn đếm
+    const forSite = nav === 'navigate'
+      && session.navLoads <= NAV_THRESHOLDS.minLoads
+      && !extra.includes('server.origin-mismatch')
+    if (forSite) {
+      await navPerSite.penalty(siteId)
+      if (sameSite) await navSamePerSite.penalty(siteId)
+    }
     const directEntry = nav && !session.signals?.['nav.direct-entry'] && navDirectEntry(session)
     if (directEntry && (await sendsReferrer(siteId))) more.push('nav.direct-entry')
     if (countIp && !relay && isLoad && session.pageviews === 1) {
