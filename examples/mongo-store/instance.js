@@ -14,15 +14,27 @@ await store.ensureIndexes()
 const redis = REDIS_URL ? new Redis(REDIS_URL, { commandTimeout: 50, enableOfflineQueue: false }) : undefined
 let errors = 0
 const bot = createBotServer({
-  store, redis, lists: false, concurrency: 5000, maxQueue: 50_000,
+  store,
+  redis,
+  lists: false,
+  concurrency: 5000,
+  maxQueue: 50_000,
   resolveSite: async (id) => (id === 'load' ? { origins: [] } : null),
   onSessionChange: dailyStats(db),
-  onError: (e) => { if (errors++ < 5) console.error(`[${PORT}]`, e.message) },
+  onError: (e) => {
+    if (errors++ < 5) console.error(`[${PORT}]`, e.message)
+  },
 })
+
 const app = express()
 app.set('trust proxy', true) // loadtest.js giả IP người dùng bằng X-Forwarded-For
 const lat = [] // thời gian xử lý ở server, từ lúc nhận request tới lúc gửi xong 204
-app.post('/bd/e', (req, res, next) => { const t0 = performance.now(); res.on('finish', () => lat.push(performance.now() - t0)); next() }, expressHandlers(bot).collect)
+const timed = (req, res, next) => {
+  const t0 = performance.now()
+  res.on('finish', () => lat.push(performance.now() - t0))
+  next()
+}
+app.post('/bd/e', timed, expressHandlers(bot).collect)
 const server = app.listen(PORT, () => process.send?.('ready'))
 
 // mvp2/07 §4: ngừng nhận, xả hàng đợi của bot-server, ghi nốt lô của store, rồi mới thoát
