@@ -17,7 +17,8 @@ function addTrap(form) {
 
   const input = box.appendChild(document.createElement('input'))
   input.type = 'text'
-  input.name = 'bd_' + crypto.randomUUID().slice(0, 6)
+  // Không dùng crypto.randomUUID: chỉ có trên HTTPS / Safari ≥ 15.4. Tên chỉ cần khác nhau, không cần bí mật
+  input.name = 'bd_' + Math.floor(Math.random() * 0x1000000).toString(16).padStart(6, '0')
   input.tabIndex = -1
   input.autocomplete = 'off'
   // 1Password / LastPass / Bitwarden / Dashlane: bỏ qua ô này
