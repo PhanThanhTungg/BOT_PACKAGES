@@ -73,11 +73,24 @@ export function createBotServer(opts = {}) {
 
   const trust = proxyTrust({ ipInfo, report })
 
-  const ctx = { opts, store, report, sites, shared, limiters, counter, rep, signalsOf, ipInfo, isRelay, trust }
-  // 00 §4 route HTML: beacon load theo site + IP + hash(UA) — beacon ghi, middleware html đọc
-  ctx.beaconsPerIpUa = counter('beacon', 600)
-  // mvp4/01 §1: lượt tải CSS mồi theo IP + hash(UA) — h.asset ghi, middleware html đọc
-  ctx.assetsPerIpUa = counter('asset', 600)
+  const ctx = {
+    opts,
+    store,
+    report,
+    sites,
+    shared,
+    limiters,
+    counter,
+    rep,
+    signalsOf,
+    ipInfo,
+    isRelay,
+    trust,
+    // 00 §4 route HTML: beacon load theo site + IP + hash(UA) — beacon ghi, middleware html đọc
+    beaconsPerIpUa: counter('beacon', 600),
+    // mvp4/01 §1: lượt tải CSS mồi theo IP + hash(UA) — h.asset ghi, middleware html đọc
+    assetsPerIpUa: counter('asset', 600),
+  }
   ctx.sessions = createSessions(ctx)
   ctx.challenge = challenges(ctx)
   ctx.auth = authAttack(ctx)

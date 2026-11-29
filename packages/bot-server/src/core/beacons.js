@@ -1,16 +1,23 @@
 import { LRUCache } from 'lru-cache'
-import { count } from '../store/shared-state.js'
-import { NAV_THRESHOLDS, clickCounters, formSignals, hwChanged, loadSignals, leaveSignals, navDirectEntry, tzSignals } from '../signals/client.js'
+import { count, limited, points } from '../store/shared-state.js'
+import {
+  NAV_THRESHOLDS,
+  clickCounters,
+  formSignals,
+  hwChanged,
+  loadSignals,
+  leaveSignals,
+  navDirectEntry,
+  tzSignals,
+} from '../signals/client.js'
 import { bxSignals, cleanBx } from '../signals/behavior-detail.js'
 import { clientValues, headerSig, uaFeatures } from '../features.js'
 import { toCounts } from '../scoring.js'
 import { UUID, ipBucket, ipKey, normIp, uaHash, uaOf } from './net.js'
 import { okVersion, parse, validate } from './payload.js'
 
-const DAY = 864e5
+const DAY = 86_400_000
 const BAD_PER_MIN = 60
-
-const rejected = (p) => p.then(() => false, () => true)
 
 // mvp2/04 §5: báo cáo "form bị spam" theo formType (+ số lượt đã chặn) qua session.counters.
 // mvp2.1/03 §1: ck / tp / tr cộng cả khi form sạch — agent điền form không sinh form.* nào.
@@ -20,6 +27,10 @@ function formCounters(raw, formIds) {
   const formType = typeof raw.formType == 'string' && /^[\w-]{1,32}$/.test(raw.formType) ? raw.formType : 'other'
   return { ...counters, ['form:' + formType]: 1, ...(raw.blocked === true && { formBlocked: 1 }) }
 }
+
+// mvp4/02 §2: referrer thuộc site = cùng Host với beacon, hoặc host của một origin site đã khai
+const sameSiteReferrer = (ref, host, origins) =>
+  !!ref && (ref === host || !!origins?.some((o) => URL.parse(o)?.host === ref))
 
 /** 03: nhận beacon (collect → hàng đợi → processBeacon) và lượt vào bẫy (05). */
 export function beacons(ctx) {
@@ -49,7 +60,7 @@ export function beacons(ctx) {
   }
   const badOver = async (ip, ipb) => {
     const { lim, max } = bad(ip)
-    return (await lim.get(ipb))?.consumedPoints >= max
+    return (await points(lim, ipb)) >= max
   }
   const countBad = (ip, ipb) => bad(ip).lim.consume(ipb).catch(() => {})
 
@@ -110,11 +121,11 @@ export function beacons(ctx) {
   // → tỷ lệ cùng site < 2% trên ≥ 500 load thì không chạy luật, onError một lần / ngày
   async function sendsReferrer(siteId) {
     if ((await navOff.get(siteId)) !== undefined) return false
-    const [all, same] = await Promise.all([navPerSite.get(siteId), navSamePerSite.get(siteId)])
-    const n = all?.consumedPoints ?? 0
-    if (n < 500 || (same?.consumedPoints ?? 0) >= n * 0.02) return true
+    const [n, same] = await Promise.all([points(navPerSite, siteId), points(navSamePerSite, siteId)])
+    if (n < 500 || same >= n * 0.02) return true
     if (await navOff.claim(siteId)) {
-      report(new Error(`nav.direct-entry: site '${siteId}' gần như không có referrer cùng site (Referrer-Policy?) — không chạy luật`))
+      const msg = `nav.direct-entry: site '${siteId}' gần như không có referrer cùng site (Referrer-Policy?) — không chạy luật`
+      report(new Error(msg))
     }
     return false
   }
@@ -172,8 +183,7 @@ export function beacons(ctx) {
     if (byIp && isLoad) await beaconsPerIpUa.penalty(ipUaKey) // route HTML: IP + UA này có chạy JS
     // mvp4/02 §2: load vào thẳng = navigate mà referrer không thuộc site (kể cả rỗng). Không có nav → không tính
     const nav = isLoad ? beacon.nav : undefined
-    const sameSite = !!beacon.referrerHost
-      && (beacon.referrerHost === headers.host || !!origins?.some((o) => URL.parse(o)?.host === beacon.referrerHost))
+    const sameSite = sameSiteReferrer(beacon.referrerHost, headers.host, origins)
     const direct = nav === 'navigate' && !sameSite
     if (isLoad) {
       // UA khác không đẩy bộ đếm của session gốc
@@ -233,7 +243,7 @@ export function beacons(ctx) {
     if (directEntry && (await sendsReferrer(siteId))) more.push('nav.direct-entry')
     if (countIp && !relay && isLoad && session.pageviews === 1) {
       if ((await count(newPerIp, siteId + '\n' + ipBucket(ip))) > 50) more.push('rate.sessions-per-ip')
-      const singlePage = (await count(newPerIpUa, ipUaKey)) > 20 && !(await leavesPerIpUa.get(ipUaKey))?.consumedPoints
+      const singlePage = (await count(newPerIpUa, ipUaKey)) > 20 && !(await points(leavesPerIpUa, ipUaKey))
       if (singlePage) more.push('rate.single-page-sessions')
     }
 
@@ -294,12 +304,13 @@ export function beacons(ctx) {
         const ua = uaOf(headers['user-agent'])
         const ipUa = ipb + '\n' + uaHash(ua)
         const relay = isRelay(ip, byIp)
-        if (byIp && (await rejected(limiter(relay).consume(ipb + '\n' + beacon.siteId)))) {
+        if (byIp && (await limited(limiter(relay), ipb + '\n' + beacon.siteId))) {
           stats.dropped++
           if (!mismatch && !relay) await flooded.set(ipUa, 1) // beacon lệch Origin có thể do site khác bắn hộ → không ghi cờ
           if (onRateLimit && !notified.has(ipb)) {
             notified.set(ipb, true)
-            ;(async () => onRateLimit({ ip, ua }))().catch(report)
+            // Không chờ hook; hook ném lỗi đồng bộ cũng thành reject → report
+            Promise.resolve().then(() => onRateLimit({ ip, ua })).catch(report)
           }
           return
         }
@@ -342,7 +353,7 @@ export function beacons(ctx) {
           return
         }
         // Có hạn mức: vòng lặp curl vào bẫy không biến thành vô số lần ghi DB qua onTrapHit
-        if (byIp && (await rejected(trapLimit.consume(ipb + '\n' + siteId)))) return
+        if (byIp && (await limited(trapLimit, ipb + '\n' + siteId))) return
 
         const source = UUID.test(token) ? 'js' : token === 'r' ? 'robots' : 'static'
         const { verifiedBot } = await signalsOf({ ip, ua, verifyIp: byIp })

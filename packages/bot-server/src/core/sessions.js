@@ -2,7 +2,7 @@ import { isBuiltin, score, toCounts } from '../scoring.js'
 import { sessionSignals } from '../signals/client.js'
 import { normIp, uaOf } from './net.js'
 
-const DAY = 864e5
+const DAY = 86_400_000
 
 const verdictOf = (s) => ({ type: s.type, score: s.score, reasons: Object.keys(s.signals) })
 

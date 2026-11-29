@@ -28,6 +28,12 @@ return redis.call('SCARD', KEYS[1])`
 /** Bộ đếm cửa sổ cố định (04 §4): penalty() đếm, không chặn → số lượt trong cửa sổ. */
 export const count = async (rl, key) => (await rl.penalty(key)).consumedPoints
 
+/** Số lượt trong cửa sổ, không đếm thêm; chưa có lượt nào → 0. */
+export const points = async (rl, key) => (await rl.get(key))?.consumedPoints ?? 0
+
+/** consume() một lượt → true khi vượt hạn mức (lượt này bị từ chối). */
+export const limited = (rl, key) => rl.consume(key).then(() => false, () => true)
+
 const within = (p) => {
   let timer
   const timeout = new Promise((_, reject) => {
@@ -122,7 +128,11 @@ export function sharedState({ redis, report }) {
      */
     flags(name, { max, ttl }) {
       const c = new LRUCache({ max, ttl })
-      const local = (k) => (c.has(k) ? false : (c.set(k, 1), true))
+      const local = (k) => {
+        if (c.has(k)) return false
+        c.set(k, 1)
+        return true
+      }
       if (!redis) {
         return {
           get: async (k) => c.get(k),

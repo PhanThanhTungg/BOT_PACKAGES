@@ -2,7 +2,7 @@
 // Payload chưa qua schema (03) → mọi phép so sánh tự kiểm kiểu, sai kiểu thì coi như không có (fail open).
 import { uaFeatures } from '../features.js'
 
-const str = (x) => typeof x == 'string'
+const isStr = (x) => typeof x == 'string'
 const count = (x) => (typeof x == 'number' && x > 0 && x < Infinity ? x : 0)
 const sum = (o, keys) => keys.reduce((a, k) => a + count(o?.[k]), 0)
 
@@ -26,16 +26,16 @@ function uachMismatch(u, h) {
   const ua = h['sec-ch-ua']
   const platform = h['sec-ch-ua-platform']
   const mobile = h['sec-ch-ua-mobile']
-  if (str(ua) && Array.isArray(u.brands) && brands(ua) !== [...u.brands].map(String).sort().join()) return true
-  if (str(platform) && str(u.platform) && platform.replace(/"/g, '') !== u.platform) return true
-  return str(mobile) && typeof u.mobile == 'boolean' && (mobile === '?1') !== u.mobile
+  if (isStr(ua) && Array.isArray(u.brands) && brands(ua) !== [...u.brands].map(String).sort().join()) return true
+  if (isStr(platform) && isStr(u.platform) && platform.replace(/"/g, '') !== u.platform) return true
+  return isStr(mobile) && typeof u.mobile == 'boolean' && (mobile === '?1') !== u.mobile
 }
 
 // worker-mismatch so sánh các khoá này giữa window và Worker.
 // Trình duyệt thật làm lệch khoá nào (ma trận 00 §9) thì bỏ khoá đó.
 const WORKER_KEYS = ['hc', 'dm', 'langs', 'renderer']
 const same = (a, b) => a == null || b == null || String(a) === String(b)
-const differ = (a, b) => str(a) && str(b) && a !== b
+const differ = (a, b) => isStr(a) && isStr(b) && a !== b
 
 // mvp4/03 §1: renderer phần mềm (đã có client.headless-renderer) và máy ảo / VDI (người thật) không xét
 const VIRTUAL = /SwiftShader|llvmpipe|Software|VMware|VirtualBox|Parallels|Microsoft Basic Render/i
@@ -54,7 +54,7 @@ const GPU_CONFLICT = {
  * Chỉ cặp chắc chắn mâu thuẫn; renderer rỗng / phần mềm / máy ảo → false.
  */
 export function gpuMismatch(ua, renderer) {
-  if (!str(renderer) || !renderer || VIRTUAL.test(renderer)) return false
+  if (!isStr(renderer) || !renderer || VIRTUAL.test(renderer)) return false
   return !!GPU_CONFLICT[ua.os]?.(renderer)
 }
 
@@ -62,7 +62,7 @@ export function gpuMismatch(ua, renderer) {
 export function loadSignals(s, headers = {}) {
   const out = []
   const add = (id, cond) => cond && out.push(id)
-  const ua = str(headers['user-agent']) ? headers['user-agent'] : ''
+  const ua = isStr(headers['user-agent']) ? headers['user-agent'] : ''
   const desktop = !NOT_DESKTOP.test(ua)
   const has = (a) => Array.isArray(a) && a.length > 0
   const os = OS.find(([re]) => re.test(ua))
@@ -74,13 +74,13 @@ export function loadSignals(s, headers = {}) {
   add('client.webdriver', s.webdriver === true)
   add('client.automation-globals', has(s.globals))
   add('client.cdp', s.cdp === true)
-  add('client.ua-mismatch', str(s.ua) && ua !== '' && s.ua !== ua)
-  add('client.headless-renderer', str(s.renderer) && /SwiftShader|llvmpipe|Software/i.test(s.renderer))
+  add('client.ua-mismatch', isStr(s.ua) && ua !== '' && s.ua !== ua)
+  add('client.headless-renderer', isStr(s.renderer) && /SwiftShader|llvmpipe|Software/i.test(s.renderer))
   add('client.zero-window', s.ow === 0 && s.oh === 0)
   add('client.no-window-chrome', desktop && /Chrome\//.test(ua) && s.chrome === false)
   add('client.no-languages', Array.isArray(s.langs) && s.langs.length === 0)
   add('client.no-plugins', desktop && browserMajor >= 100 && s.plugins === 0)
-  add('client.platform-mismatch', !!os && str(s.platform) && s.platform !== '' && !os[1].test(s.platform))
+  add('client.platform-mismatch', !!os && isStr(s.platform) && s.platform !== '' && !os[1].test(s.platform))
   add('client.no-browser-ui', desktop && typeof s.ow == 'number' && s.ow > 0 && s.ow === s.iw && s.oh === s.ih)
   add('client.uach-mismatch', uachMismatch(s.uach, headers))
   add('client.notification-mismatch', Array.isArray(s.notif) && s.notif[0] === 'denied' && s.notif[1] === 'prompt')
@@ -114,7 +114,7 @@ const UTC = ['UTC', 'Etc/UTC', 'Etc/GMT', 'GMT']
  * tz-utc loại trừ tz-mismatch (cùng một sự việc).
  */
 export function tzSignals(s, ua, offsets) {
-  if (!str(s.tz) || s.tz.length > 64 || !Number.isInteger(s.tzo)) return []
+  if (!isStr(s.tz) || s.tz.length > 64 || !Number.isInteger(s.tzo)) return []
   if (UTC.includes(s.tz) && !NOT_DESKTOP.test(ua)) return ['client.tz-utc']
   return offsets && !offsets.has(-s.tzo) ? ['client.tz-mismatch'] : []
 }

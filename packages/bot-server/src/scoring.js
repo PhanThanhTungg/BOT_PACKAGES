@@ -165,7 +165,8 @@ export function score(session, opts = {}) {
 
   const sc = sum(all)
   // bot cần đủ bằng chứng trực tiếp: nhiều họ, hoặc một tín hiệu mạnh
-  const enoughDirect = sum(direct) >= t.direct && (Object.keys(direct).length >= t.directFamilies || maxDirect >= STRONG)
+  const manyFamilies = Object.keys(direct).length >= t.directFamilies
+  const enoughDirect = sum(direct) >= t.direct && (manyFamilies || maxDirect >= STRONG)
 
   let type = 'human'
   if (session.verifiedBot) type = 'good-bot'

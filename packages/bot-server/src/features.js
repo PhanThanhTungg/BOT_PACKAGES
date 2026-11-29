@@ -68,10 +68,10 @@ const OSES = [
 const IN_APP = /FBAN|FBAV|Instagram|Zalo|Line\/|; wv\)/
 
 export function uaFeatures(ua) {
-  const [browser, match] = BROWSERS.map(([name, re]) => [name, re.exec(ua)]).find(([, m]) => m) ?? ['other', null]
+  const hit = BROWSERS.find(([, re]) => re.test(ua))
   return {
-    browser,
-    major: match ? Number(match[1]) : null,
+    browser: hit?.[0] ?? 'other',
+    major: hit ? Number(hit[1].exec(ua)[1]) : null,
     os: OSES.find(([, re]) => re.test(ua))?.[0] ?? 'other',
     mobile: /Mobi|iPhone|iPod/.test(ua),
     inApp: IN_APP.test(ua),

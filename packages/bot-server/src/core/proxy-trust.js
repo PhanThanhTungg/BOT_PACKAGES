@@ -2,8 +2,10 @@ import { PRIVATE } from './net.js'
 
 const WINDOW = 1000
 const MIN_SAMPLES = 100
-const IS_PRIVATE = 1 // bit trong cửa sổ
-const IS_DATACENTER = 2
+// Loại IP của từng mẫu trong cửa sổ
+const OTHER = 0
+const PRIVATE_IP = 1
+const DATACENTER_IP = 2
 
 /**
  * Tự kiểm tra `trust proxy` trên 1000 beacon hợp lệ gần nhất:
@@ -24,6 +26,11 @@ export function proxyTrust({ ipInfo, report }) {
   let settled = false
   let dcWarned = false
 
+  const kindOf = (ip) => {
+    if (PRIVATE.test(ip)) return PRIVATE_IP
+    return ipInfo(ip, true).ids.includes('ip.datacenter') ? DATACENTER_IP : OTHER
+  }
+
   return {
     /** true = IP không đáng tin: bỏ mọi tín hiệu / bộ đếm / cờ theo IP. */
     get off() { return off },
@@ -31,10 +38,13 @@ export function proxyTrust({ ipInfo, report }) {
     track(ip) {
       if (settled) return
 
-      const v = PRIVATE.test(ip) ? IS_PRIVATE : ipInfo(ip, true).ids.includes('ip.datacenter') ? IS_DATACENTER : 0
       // Cửa sổ trượt: bỏ mẫu cũ ở vị trí pos, thêm mẫu mới
-      privates += (v & IS_PRIVATE) - (win[pos] & IS_PRIVATE)
-      datacenters += (v >> 1) - (win[pos] >> 1)
+      const old = win[pos]
+      const v = kindOf(ip)
+      if (old === PRIVATE_IP) privates--
+      if (old === DATACENTER_IP) datacenters--
+      if (v === PRIVATE_IP) privates++
+      if (v === DATACENTER_IP) datacenters++
       win[pos] = v
       pos = (pos + 1) % WINDOW
       if (samples < WINDOW) samples++
@@ -42,13 +52,18 @@ export function proxyTrust({ ipInfo, report }) {
       const enough = samples >= MIN_SAMPLES
       const nowOff = enough && privates * 2 > samples
       if (nowOff && !off) {
-        report(new Error('bot-server: > 50% beacon có IP private / loopback — kiểm tra `trust proxy`; tạm tắt tín hiệu và giới hạn theo IP'))
+        report(new Error(
+          'bot-server: > 50% beacon có IP private / loopback — kiểm tra `trust proxy`; tạm tắt tín hiệu và giới hạn theo IP',
+        ))
       }
       off = nowOff
 
       if (enough && datacenters * 2 > samples && !dcWarned) {
         dcWarned = true
-        report(new Error('bot-server: > 50% beacon từ IP datacenter — có CDN / load balancer đứng trước mà thiếu `trust proxy`? Mọi khách sẽ dính ip.datacenter và hạn mức chung'))
+        report(new Error(
+          'bot-server: > 50% beacon từ IP datacenter — có CDN / load balancer đứng trước mà thiếu `trust proxy`? '
+            + 'Mọi khách sẽ dính ip.datacenter và hạn mức chung',
+        ))
       }
 
       if (samples === WINDOW && !nowOff) settled = true

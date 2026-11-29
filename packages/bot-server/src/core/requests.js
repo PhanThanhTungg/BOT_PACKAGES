@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { score, toCounts } from '../scoring.js'
 import { sessionSignals } from '../signals/client.js'
-import { count } from '../store/shared-state.js'
+import { count, points } from '../store/shared-state.js'
 import { UUID, addCookie, cookieOf, ipBucket, isPage, normIp, uaHash, uaOf } from './net.js'
 
 const SKIPPED = () => ({ type: 'skipped', score: 0, reasons: [], cleared: false })
@@ -36,8 +36,9 @@ export function requests(ctx) {
   async function requestSignals({ siteId, ip, ua, headers, method, url, waitDns = true }) {
     const site = typeof siteId == 'string' ? await sites.fetch(siteId) : undefined
     const origins = Array.isArray(site?.origins) ? site.origins : undefined
-    const s = await signalsOf({ ip, ua, headers, beacon: false, verifyIp: !trust.off, method, url, waitDns, origins, siteId })
-    return { ids: [...s.ids, ...ipInfo(ip, !trust.off).ids], verifiedBot: s.verifiedBot }
+    const verifyIp = !trust.off
+    const s = await signalsOf({ ip, ua, headers, beacon: false, verifyIp, method, url, waitDns, origins, siteId })
+    return { ids: [...s.ids, ...ipInfo(ip, verifyIp).ids], verifiedBot: s.verifiedBot }
   }
 
   // Bước 2: theo route. Các bộ đếm độc lập → song song: Redis chậm 30 ms là 30 ms, không phải 6 × 30 ms (00 §6)
@@ -58,16 +59,16 @@ export function requests(ctx) {
 
   // html.no-beacon: IP + UA ≥ 20 trang không session mà không có beacon nào → scraper không chạy JS. Trả { noCookie } / null
   async function noBeacon(req, res, k, withCookie) {
-    const hasCookie = cookieOf(req.headers, '_bdc') !== undefined
-    if (withCookie && !hasCookie) {
+    const missingCookie = withCookie && cookieOf(req.headers, '_bdc') === undefined
+    if (missingCookie) {
       addCookie(res, `_bdc=${randomBytes(12).toString('base64url')}; Path=/; HttpOnly; SameSite=Lax`)
     }
 
     const pages = await count(htmlPages, k)
-    const noCk = withCookie && !hasCookie ? await count(htmlNoCookie, k) : 0
-    if (pages < 20 || (await beaconsPerIpUa.get(k))?.consumedPoints) return null
+    const noCk = missingCookie ? await count(htmlNoCookie, k) : 0
+    if (pages < 20 || (await points(beaconsPerIpUa, k))) return null
 
-    return { noCookie: withCookie && (noCk || (await htmlNoCookie.get(k))?.consumedPoints || 0) >= pages * 0.9 }
+    return { noCookie: withCookie && (noCk || (await points(htmlNoCookie, k))) >= pages * 0.9 }
   }
 
   // Route HTML. mvp4/01 §1: html.no-assets (≥ 20 trang, không tải CSS mồi → không phải trình duyệt) xét độc lập với
@@ -87,7 +88,7 @@ export function requests(ctx) {
     const [pages, nb] = await Promise.all([count(htmlAll, k), c.sid ? null : noBeacon(req, res, k, withCookie)])
     // shortcut: khoá CSS mồi không có site (đường dẫn cố định không mang siteId), nhiều site chung một bot-server
     // thì tải CSS ở site này miễn cả site kia — thêm siteId vào assetTag nếu cần tách
-    const noAssets = pages >= 20 && !(await assetsPerIpUa.get(`${c.ip}\n${uah}`))?.consumedPoints
+    const noAssets = pages >= 20 && !(await points(assetsPerIpUa, `${c.ip}\n${uah}`))
     if (nb) req.bot.reasons.push('html.no-beacon', ...(nb.noCookie ? ['html.no-cookie'] : []))
     if (noAssets) req.bot.reasons.push('html.no-assets')
     if (!nb && !noAssets) return
@@ -143,7 +144,14 @@ export function requests(ctx) {
      * apiRateLimit: { session, ip } | (req) => { session, ip } | null.
      * anonymousClearance: false → clearance không session không tính là cleared (route dữ liệu quý, mvp4/00 T4.7).
      */
-    middleware({ siteId, skip, apiRateLimit = opts.apiRateLimit, authKey = opts.authKey, html, anonymousClearance = true } = {}) {
+    middleware({
+      siteId,
+      skip,
+      apiRateLimit = opts.apiRateLimit,
+      authKey = opts.authKey,
+      html,
+      anonymousClearance = true,
+    } = {}) {
       if (!siteId) throw new TypeError('middleware: cần `siteId`')
 
       async function judge(req) {
@@ -174,13 +182,25 @@ export function requests(ctx) {
         const ipb = ipBucket(ip)
         const relay = isRelay(ip, !trust.off)
         ids.push(...(await rateSignals(req, { site, session: s, route, ipb, relay, apiRateLimit, authKey })))
-        reqCtx.set(req, { site, sid: s?.sessionId, ip: trust.off ? null : ipb, route, relay, verified: !!r.verifiedBot })
+        reqCtx.set(req, {
+          site,
+          sid: s?.sessionId,
+          ip: trust.off ? null : ipb,
+          route,
+          relay,
+          verified: !!r.verifiedBot,
+        })
 
         // Bước 5 (03 §3): X-Bot-Clearance, không có thì cookie _bdk. Không đổi type / score (trọng số 0).
         const token = headers['x-bot-clearance'] ?? cookieOf(headers, '_bdk')
         // mvp4/00 T4.7: anonymousClearance false → token không session hợp lệ: cleared = false, không thêm reason
-        const ok = challenge.enabled && !!token
-          ? await challenge.clearanceOk(token, { site, ua, ip, session: s, countUse: !html, anonymous: anonymousClearance })
+        const ok = challenge.enabled && token
+          ? await challenge.clearanceOk(token, {
+            site, ua, ip,
+            session: s,
+            countUse: !html,
+            anonymous: anonymousClearance,
+          })
           : undefined
         const cleared = ok === true
         if (ok != null) ids.push(ok ? 'challenge.passed' : 'challenge.invalid')
@@ -190,7 +210,9 @@ export function requests(ctx) {
         const vb = r.verifiedBot ?? s?.verifiedBot
         const v = score({ signals: sig, verifiedBot: vb }, opts)
         // Không session: chỉ 'bot' hoặc 'unknown'. Có session: nhãn session chỉ nâng, không hạ.
-        const type = !s ? (v.type === 'bot' ? 'bot' : 'unknown') : s.typeRank > v.rank ? s.type : v.type
+        let type = v.type
+        if (!s) type = v.type === 'bot' ? 'bot' : 'unknown'
+        else if (s.typeRank > v.rank) type = s.type
         return { type, score: v.score, reasons: Object.keys(sig), cleared, ...agentFlag(type, rep, vb) }
       }
 

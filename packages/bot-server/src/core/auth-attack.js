@@ -1,7 +1,6 @@
-import { count } from '../store/shared-state.js'
+import { count, points } from '../store/shared-state.js'
 import { sha256 } from './net.js'
 
-const points = (p) => p.then((x) => x?.consumedPoints ?? 0)
 const hasKey = (key) => key != null && key !== ''
 
 // mvp2/05: bộ đếm kết quả login do site báo.
@@ -37,8 +36,8 @@ export function authAttack({ opts, store, report, shared, counter, sessions }) {
       const [keysOfIp, ipsOfKey, attempts, fails] = await Promise.all([
         byIp ? failedKeysOfIp.size(`${site}\n${ipb}`) : 0,
         hasKey(key) ? failedIpsOfKey.size(`${site}\n${keyHash(site, key)}`) : 0,
-        points(routeAttempts.get(rk)),
-        points(routeFails.get(rk)),
+        points(routeAttempts, rk),
+        points(routeFails, rk),
       ])
 
       const ids = []
@@ -52,7 +51,7 @@ export function authAttack({ opts, store, report, shared, counter, sessions }) {
     async record({ site, sid, ip, route, relay }, { ok, key }) {
       const rk = `${site}\n${route}`
       const attempts = await count(routeAttempts, rk)
-      const fails = ok ? await points(routeFails.get(rk)) : await count(routeFails, rk)
+      const fails = ok ? await points(routeFails, rk) : await count(routeFails, rk)
       if (isAttack(attempts, fails) && (await attackNotified.claim(rk))) {
         try {
           await onAuthAttack?.({ siteId: site, route, attempts, failRatio: fails / attempts })

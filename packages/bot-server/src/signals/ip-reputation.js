@@ -279,8 +279,8 @@ export function ipReputation({ geoip, cacheDir, lists, report, openBuffer = Read
   const mtimes = {}
   let offsets = countryOffsets()
 
-  // §2: file đổi (mtime) → mở reader mới rồi đổi tham chiếu. Thiếu file → cảnh báo một lần, không tín hiệu.
-  async function refreshGeo() {
+  // §2: file GeoIP của bên dùng đổi (mtime) → mở reader mới rồi đổi tham chiếu. Thiếu file → cảnh báo một lần, không tín hiệu.
+  async function refreshGeoFiles() {
     for (const kind of ['asn', 'country']) {
       const path = geoip?.[kind + 'Path']
       if (!path) continue
@@ -342,7 +342,7 @@ export function ipReputation({ geoip, cacheDir, lists, report, openBuffer = Read
       }
     }
   }
-  const refreshGeoAll = geoip ? refreshGeo : refreshDbip
+  const refreshGeo = geoip ? refreshGeoFiles : refreshDbip
 
   // Danh sách tải định kỳ (§1, §5): đọc bản trong cacheDir khi chưa có bản nào (lists: false → đọc lại mỗi lượt,
   // file do bên dùng tự cập nhật), rồi tải về nếu được phép; lưu bản tốt gần nhất, mỗi dòng một mục.
@@ -430,16 +430,16 @@ export function ipReputation({ geoip, cacheDir, lists, report, openBuffer = Read
     ...cloud,
     ...[...agents.values()].map((a) => a.list),
   ]
-  const ready = Promise.all([refreshGeoAll(), ...all.map((l) => l.refresh())])
+  const ready = Promise.all([refreshGeo(), ...all.map((l) => l.refresh())])
   setInterval(() => {
-    refreshGeo()
     offsets = countryOffsets()
   }, HOUR).unref()
-  if (!geoip) setInterval(refreshDbip, DAY).unref()
+  // File của bên dùng: xem mtime mỗi giờ. DB-IP: tải mỗi ngày (chỉ tải thật khi sang tháng mới)
+  setInterval(refreshGeo, geoip ? HOUR : DAY).unref()
 
   return {
     ready,
-    refreshGeo: refreshGeoAll,
+    refreshGeo,
 
     /** §6: `{ keys, verifiedBot, kind }` của agent trong danh sách (keys null khi chưa tải được), hoặc undefined. */
     agentKeys(url) {

@@ -1,6 +1,6 @@
 import { LRUCache } from 'lru-cache'
 
-const DAY = 864e5
+const DAY = 86_400_000
 const key = (a, b) => `${a}\n${b}`
 const add = (into, from = {}) => {
   for (const k in from) into[k] = (into[k] ?? 0) + from[k]

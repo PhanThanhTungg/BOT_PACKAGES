@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
-import { count } from '../store/shared-state.js'
+import { count, limited, points } from '../store/shared-state.js'
 import { UUID, ipBucket, normIp, sha256, uaHash, uaOf } from './net.js'
+import { parse } from './payload.js'
 
 // Lời giải đúng theo IP trong 10 phút: độ khó × 2^(⌊a / 10⌋ + ⌊b / 50⌋),
 //   a = lời giải không phải session human cùng UA,
@@ -24,7 +25,6 @@ const SALT_RE = /^[0-9a-f]{24}$/
 
 const ipTag = (ip) => sha256('ip\n' + ipBucket(ip)).slice(0, 22)
 const mac = (key, s) => createHmac('sha256', key).update(s).digest('base64url')
-const points = (p) => p.then((x) => x?.consumedPoints ?? 0)
 
 /** mvp2/03: PoW + clearance. Không có clearanceSecret → tắt hẳn (`enabled` = false). */
 export function challenges({ opts, store, sites, shared, limiters, counter, ipInfo, isRelay, trust, sessions }) {
@@ -41,7 +41,7 @@ export function challenges({ opts, store, sites, shared, limiters, counter, ipIn
   // session human cùng UA, xét sau khi đã đọc session). CGNAT người thật tới ~300 lượt mới 403. Relay: cả hai ×10.
   const chAll = limiters('rl-ch-all', challengeRateLimitPerIp * 5, 600)
   const chBase = limiters('rl-ch', challengeRateLimitPerIp, 600)
-  const over = (lim, ip) => !trust.off && lim(isRelay(ip, true)).consume(ipBucket(ip)).then(() => false, () => true)
+  const over = (lim, ip) => !trust.off && limited(lim(isRelay(ip, true)), ipBucket(ip))
 
   const solvedPerIp = shared.limiter('ch-ok', 1, 600)
   const solvedHumanPerIp = shared.limiter('ch-ok-h', 1, 600)
@@ -61,7 +61,7 @@ export function challenges({ opts, store, sites, shared, limiters, counter, ipIn
   async function maxNumber(base, ip) {
     if (trust.off || isRelay(ip, true)) return base
     const k = ipBucket(ip)
-    const [a, b] = await Promise.all([points(solvedPerIp.get(k)), points(solvedHumanPerIp.get(k))])
+    const [a, b] = await Promise.all([points(solvedPerIp, k), points(solvedHumanPerIp, k)])
     const scaled = base * 2 ** (Math.floor(a / CH_STEP) + Math.floor(b / CH_STEP_HUMAN))
     return Math.min(scaled, Math.max(base, CH_MAX))
   }
@@ -76,9 +76,8 @@ export function challenges({ opts, store, sites, shared, limiters, counter, ipIn
       const [payload, sig] = String(token).split('.')
       if (!payload || !macOk(payload, sig)) return false
 
-      let c
-      try { c = JSON.parse(Buffer.from(payload, 'base64url')) } catch { return false }
-      if (!(c.exp > Date.now()) || c.site !== site || c.ua !== uaHash(ua)) return false
+      const c = parse(Buffer.from(payload, 'base64url').toString())
+      if (!(c?.exp > Date.now()) || c.site !== site || c.ua !== uaHash(ua)) return false
 
       const asn = ipInfo(ip, !trust.off).asn
       const relayOk = c.relay && isRelay(ip, !trust.off) // mvp2.1/01 §1

@@ -5,7 +5,7 @@ import { isbot } from 'isbot'
 import { LRUCache } from 'lru-cache'
 import { webBotAuth } from './web-bot-auth.js'
 
-const DAY = 864e5
+const DAY = 86_400_000
 const HEADLESS = /HeadlessChrome|PhantomJS/
 const HTTP_LIBS = [
   'curl', 'Wget', 'python-requests', 'python-urllib', 'python-httpx', 'aiohttp', 'axios', 'node-fetch', 'undici',
@@ -226,15 +226,6 @@ export function serverSignals({ ranges, agentKeys, report } = {}) {
     return w
   }
 
-  return async ({ ip, ua, headers, beacon = true, verifyIp = true, method, url, waitDns = true, origins, siteId }) => {
-    // mvp2/01 §6: chữ ký → dải IP → DNS. Agent trình duyệt dùng UA Chrome bình thường nên xét trước luật UA.
-    // mvp2.1/03 §2: chữ ký sai không còn là ua.fake-good-bot — gắn agent.signature-invalid (0) rồi xét tiếp như không ký
-    const w = signature(headers, { origins, beacon, method, url, siteId })
-    if (w && w !== 'invalid') return { ids: [], verifiedBot: w.verifiedBot }
-    const r = await unsigned({ ip, ua, headers, beacon, verifyIp, waitDns, origins })
-    return w ? { ...r, ids: ['agent.signature-invalid', ...r.ids] } : r
-  }
-
   async function unsigned({ ip, ua, headers, beacon, verifyIp, waitDns, origins }) {
     const u = uaInfo(ua)
     if (u.signal) return { ids: [u.signal] }
@@ -244,5 +235,14 @@ export function serverSignals({ ranges, agentKeys, report } = {}) {
     if (r === 'failed') return { ids: ['ua.fake-good-bot'] }
     // AI crawler (không có reverse DNS) chưa xác thực vẫn mang ua.ai-crawler để dashboard tách nhóm AI (04, mvp2/01 §5)
     return { ids: SUFFIXES[u.bot] ? ['verify.unknown'] : ['ua.ai-crawler', 'verify.unknown'] }
+  }
+
+  return async ({ ip, ua, headers, beacon = true, verifyIp = true, method, url, waitDns = true, origins, siteId }) => {
+    // mvp2/01 §6: chữ ký → dải IP → DNS. Agent trình duyệt dùng UA Chrome bình thường nên xét trước luật UA.
+    // mvp2.1/03 §2: chữ ký sai không còn là ua.fake-good-bot — gắn agent.signature-invalid (0) rồi xét tiếp như không ký
+    const w = signature(headers, { origins, beacon, method, url, siteId })
+    if (w && w !== 'invalid') return { ids: [], verifiedBot: w.verifiedBot }
+    const r = await unsigned({ ip, ua, headers, beacon, verifyIp, waitDns, origins })
+    return w ? { ...r, ids: ['agent.signature-invalid', ...r.ids] } : r
   }
 }
