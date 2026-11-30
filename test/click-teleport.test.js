@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { setImmediate as tick } from 'node:timers/promises'
 import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
 import { behavior } from '../packages/bot-client/src/behavior.js'
-import { clickCounters, sessionSignals } from '../packages/bot-server/src/client-signals.js'
+import { clickCounters, sessionSignals } from '../packages/bot-server/src/signals/client.js'
 import { score } from '../packages/bot-server/src/scoring.js'
 
 // mvp2.1/03 §1 — Test case. Trang giả: listener ghi lại theo type, sự kiện là object thường có isTrusted (Event thật không giả được).

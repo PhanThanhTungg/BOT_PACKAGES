@@ -7,7 +7,7 @@
     "load-test": "node loadtest.js"
   },
   "dependencies": {
-    "@phanthanhtungg/bot-server": "^0.1.0",
+    "@phanthanhtungg/bot-server": "^1.0.0",
     "express": "^5.3.0",
     "ioredis": "^5.11.1",
     "mongodb": "^6.20.0"

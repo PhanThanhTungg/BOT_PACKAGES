@@ -10,7 +10,7 @@
   ],
   "exports": {
     ".": "./src/index.js",
-    "./express": "./src/express.js"
+    "./express": "./src/adapters/express.js"
   },
   "engines": {
     "node": ">=22"

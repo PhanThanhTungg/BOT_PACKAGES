@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setImmediate as tick } from 'node:timers/promises'
 import { createBotServer, memoryStore } from '@phanthanhtungg/bot-server'
-import { formSignals } from '../packages/bot-server/src/client-signals.js'
+import { formSignals } from '../packages/bot-server/src/signals/client.js'
 
 // mvp2/04 §3–5 — beacon `form` ở server
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'

@@ -12,6 +12,8 @@ Nguyên tắc riêng tư giữ nguyên MVP1: **không gửi toạ độ, không 
 
 **Bật bằng option client** `init({ behaviorDetail: true })`, mặc định `false`. Không có option thì không gắn listener nào của phần này và không gửi `bx`; bộ đếm C5a của MVP1 vẫn chạy như cũ. Tắt mặc định vì thống kê nhịp gõ phím có thể bị coi là sinh trắc hành vi: bên dùng bật khi pháp lý của mình đồng ý ([00 §2](00-scope.md#2-điều-kiện-bắt-đầu)). Server không cần option: có `bx` thì chấm, không có thì bỏ qua luật §2.
 
+**Theo consent của khách.** Chỉ thu `bx` khi có option **và** `consent()` không trả `false` ([MVP1 01 §5](../mvp1/01-storefront-script.md#5-consent-quyền-riêng-tư)). Với `requireConsent: false` (mặc định), khách từ chối thì client vẫn chạy và gửi beacon như MVP1 (bộ đếm C5a vẫn có), nhưng không gắn listener của phần này, không gửi `bx`. Option của site là "pháp lý của site cho phép thu", consent là "khách này cho phép": thiếu một trong hai thì không thu. Hệ quả: bot không bấm đồng ý trên site có banner thì không có `bx`, cùng loại với giới hạn "bot gỡ `bx`" bên dưới.
+
 **Giới hạn đã biết: bot gỡ `bx`.** Server không phân biệt được "site không bật `behaviorDetail`" với "bot đã bỏ `bx` khỏi beacon". Bot stealth chặn request beacon (ví dụ `page.route`) và xoá `bx` là né được cả C5b lẫn C5c, rẻ hơn nhiều so với giả chuột / phím. Cùng loại với giới hạn beacon giả của [MVP2 00 §4](../mvp2/00-scope.md#botmiddleware); C5b chỉ bắt bot không can thiệp vào beacon. Xem lại khi số liệu cho thấy nhiều session có tương tác mà thiếu `bx` trên site đã bật option; cách sửa khi đó là option server theo site (`behaviorDetail: true`) để beacon `leave` có tương tác mà thiếu `bx` thành dữ liệu / tín hiệu shadow.
 
 Mọi số liệu cộng dồn online (thuật toán Welford cho trung bình / phương sai), bộ nhớ O(1), listener `passive`. Gửi trong trường `bx` ở **cấp ngoài cùng** của beacon `leave` / `load-leave` (ngang hàng `signals`, không nằm trong `signals`).
@@ -104,6 +106,7 @@ Spike ghi thêm `outerHeight` / `innerHeight` của Chrome headless (mới và c
 - Mọi trọng số đều < 70 → một mình chỉ ra `suspicious`. Hai tín hiệu hành vi **khác họ** cùng lúc mới thành `bot`.
 - Họ `mouse`: `robotic-mouse` và `synthetic-input` cùng đo một luồng `pointermove`. Puppeteer `mouse.move` có `steps` có thể dính cả hai; tính hai lần là đếm một sự việc hai lần ([MVP1 06 §Họ](../mvp1/06-scoring.md#họ-tín-hiệu)).
 - Nhánh `kHoldStd` chỉ xét khi có chuột (`mN > 0`): bàn phím ảo trên điện thoại (đặc biệt iOS Safari) có thể bắn `keydown` / `keyup` gần như cùng lúc nên thời gian giữ phím gần 0 và đều. **Kiểm chứng khi làm T3.2** trên iPhone và Android thật; nếu bàn phím ảo không bị ảnh hưởng thì bỏ điều kiện `mN > 0`.
+- `synthetic-input` trong shadow (T3.2b → T3.4): xét trên **mọi** họ trình duyệt và cả hai trường `scrEq`, `movZero`, để số liệu shadow có tỷ lệ dính theo từng họ / trường. Bộ lọc "chỉ trường / họ đã qua spike" thêm ở T3.4, trước khi bật trọng số.
 - Ngưỡng ở trên là **điểm xuất phát**. Sau ≥ 2 tuần shadow, chọn lại ngưỡng sao cho tín hiệu qua cổng bật ([06 §1](06-scoring.md#cổng-bật-trọng-số)), rồi ghi lại ngưỡng đã chọn.
 
 ## 3. Nhóm người dùng dễ bị gắn nhầm
@@ -122,7 +125,7 @@ Spike ghi thêm `outerHeight` / `innerHeight` của Chrome headless (mới và c
 | Bàn phím cơ cuộn từng nấc | `deltaY` giống nhau nhưng thời gian không đều | Điều kiện thời gian loại ra |
 | Chuột có bánh cuộn tự do (Logitech MX MagSpeed…) | Quay một lần ra hàng chục `wheel` cùng `deltaY`, khoảng thời gian tăng dần khi bánh chậm lại | Xét độ lệch chuẩn cả đợt nên bị loại ra. Có trong ma trận người thật |
 
-**Ca ghép (người thuộc hai nhóm rủi ro).** Nhân viên làm việc qua Remote Desktop / VDI (rủi ro `behavior.click-teleport` của MVP2.1) và đăng nhập bằng KeePass auto-type (rủi ro `robotic-typing`) có hai họ trực tiếp: dính cả hai là `bot`. Tổ hợp này phổ biến ở doanh nghiệp, nên là ca bắt buộc của ma trận người thật ([00 §8](00-scope.md#8-kiểm-thử--definition-of-done)), kỳ vọng tối đa `suspicious`. Không đạt thì áp điều kiện "≥ 2 cụm gõ" ở trên trước khi bật `robotic-typing`. T21.9 đã chuyển `click-teleport` sang nhóm môi trường thì ca này tự an toàn, vẫn chạy để xác nhận.
+**Ca ghép (người thuộc hai nhóm rủi ro).** Nhân viên làm việc qua Remote Desktop / VDI (rủi ro `behavior.click-teleport` của MVP2.1) và đăng nhập bằng KeePass auto-type (rủi ro `robotic-typing`) có hai họ trực tiếp: dính cả hai là `bot`. Tổ hợp này phổ biến ở doanh nghiệp, nên là ca bắt buộc của ma trận người thật ([00 §8](00-scope.md#8-kiểm-thử--definition-of-done)), kỳ vọng tối đa `suspicious`. Không đạt thì áp điều kiện "≥ 2 cụm gõ" ở trên trước khi bật `robotic-typing`. T21.9 đã chuyển `click-teleport` sang nhóm môi trường thì ca này tự an toàn, vẫn chạy để xác nhận. T21.9 chưa làm (MVP2.1 hoãn, [00 §2](00-scope.md#2-điều-kiện-bắt-đầu)) thì chấm ca này với `click-teleport` = 50 trực tiếp.
 
 ## Test case
 
@@ -171,4 +174,6 @@ Spike ghi thêm `outerHeight` / `innerHeight` của Chrome headless (mới và c
 | Người dùng gõ một nửa form, chuyển tab, quay lại gõ tiếp rồi gửi | `bx` chỉ có phần trước khi chuyển tab (§1, thời điểm gửi) |
 | Chrome headless (Puppeteer) có `outerHeight === innerHeight` | Không đếm `scrEq` |
 | `init()` không có `behaviorDetail` | Không gắn listener `pointermove` / `keydown` / `wheel` của phần này, beacon không có `bx`; bộ đếm C5a vẫn gửi |
+| `init({ behaviorDetail: true, consent: () => false })` (`requireConsent` mặc định `false`) | Vẫn gửi beacon như MVP1, bộ đếm C5a vẫn gửi; không gắn listener của phần này, beacon không có `bx` |
+| `init({ behaviorDetail: true, consent })`, `consent()` ném lỗi | Như `consent()` trả `false` (cùng cách xử lý của MVP1): không có `bx` |
 | Beacon không có `bx` (client cũ, hoặc không bật option) | Không xét luật §2, không lỗi |

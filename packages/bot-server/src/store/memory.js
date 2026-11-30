@@ -1,6 +1,6 @@
 import { LRUCache } from 'lru-cache'
 
-const DAY = 864e5
+const DAY = 86_400_000
 const key = (a, b) => `${a}\n${b}`
 const add = (into, from = {}) => {
   for (const k in from) into[k] = (into[k] ?? 0) + from[k]
@@ -27,21 +27,48 @@ export function memoryStore({ max = 100_000, ttl = DAY } = {}) {
       if (s && s.ua !== d.ua) return null // mvp2/02 §1: session gắn với UA tạo ra nó
       if (!s) {
         s = {
-          siteId: d.siteId, sessionId: d.sessionId, visitorId: d.visitorId, ip: d.ip, ua: d.ua, v: d.v,
-          signals: {}, score: 0, type: null, typeRank: -1,
-          pageviews: 0, leaves: 0, counters: {}, firstSeen: d.firstSeen, lastSeen: d.lastSeen,
-          asn: d.asn, asnOrg: d.asnOrg, country: d.country, asns: [],
+          siteId: d.siteId,
+          sessionId: d.sessionId,
+          visitorId: d.visitorId,
+          ip: d.ip,
+          ua: d.ua,
+          v: d.v,
+          signals: {},
+          score: 0,
+          type: null,
+          typeRank: -1,
+          pageviews: 0,
+          leaves: 0,
+          navLoads: 0,
+          directLoads: 0,
+          counters: {},
+          firstSeen: d.firstSeen,
+          lastSeen: d.lastSeen,
+          asn: d.asn,
+          asnOrg: d.asnOrg,
+          country: d.country,
+          asns: [],
         }
       }
       // mvp2/01 §2: tập ASN đã gặp, tối đa 5 (đủ để kết luận ≥ 3)
       if (d.asn != null && s.asns.length < 5 && !s.asns.includes(d.asn)) s.asns.push(d.asn)
       if (d.verifiedBot) s.verifiedBot = d.verifiedBot // 04 §3: xác thực DNS thành công
       // mvp2/06 §3: của beacon load đầu tiên
-      for (const f of ['headerSig', 'client', 'tz']) if (d[f] !== undefined && s[f] === undefined) s[f] = d[f]
+      for (const f of ['headerSig', 'client', 'tz']) {
+        if (d[f] !== undefined && s[f] === undefined) s[f] = d[f]
+      }
+      // mvp3/02 §1: nối bx của page view, giữ 10 phần tử đầu (server đã bỏ bx rỗng)
+      if (d.bx) {
+        s.bx ??= []
+        if (s.bx.length < 10) s.bx.push(d.bx)
+      }
+
       add(s.signals, d.signals)
       add(s.counters, d.counters)
       s.pageviews += d.pageviews ?? 0
       s.leaves += d.leaves ?? 0
+      s.navLoads += d.navLoads ?? 0 // mvp4/02 §2
+      s.directLoads += d.directLoads ?? 0
       s.firstSeen = Math.min(s.firstSeen, d.firstSeen)
       s.lastSeen = Math.max(s.lastSeen, d.lastSeen)
       sessions.set(k, s) // làm mới TTL

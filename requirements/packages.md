@@ -1,6 +1,6 @@
 # Packages — `bot-client` & `bot-server`
 
-> Đặc tả API công khai của hai package. Kỹ thuật phát hiện chi tiết nằm ở [mvp1/](mvp1/00-scope.md), [mvp2/](mvp2/00-scope.md), [mvp3/](mvp3/00-scope.md), [mvp4/](mvp4/00-scope.md), [mvp5/](mvp5/00-scope.md). Tích hợp Shopify (triển khai sau): [shopify/](shopify/01-roadmap.md).
+> Đặc tả API công khai của hai package. Kỹ thuật phát hiện chi tiết nằm ở [mvp1/](mvp1/00-scope.md), [mvp2/](mvp2/00-scope.md), [mvp3/](mvp3/00-scope.md), [mvp10/](mvp10/00-scope.md), [mvp11/](mvp11/00-scope.md). Tích hợp Shopify (triển khai sau): [shopify/](shopify/01-roadmap.md).
 
 ## 1. Mục đích
 
@@ -68,6 +68,7 @@ Qua thẻ script (bản IIFE, site tự host file trong `dist/`):
 | `trapPath` | | không chèn bẫy | Đường dẫn gốc của link bẫy ([mvp1/05](mvp1/05-honeypot.md)) |
 | `consent` | | `() => true` | Trả `false` thì không lưu ID bền ([mvp1/01 §5](mvp1/01-storefront-script.md#5-consent-quyền-riêng-tư)) |
 | `requireConsent` | | `false` | `true`: chỉ chạy khi `consent()` trả `true` |
+| `behaviorDetail` | | `false` | MVP3 — thu thống kê chuột / phím / cuộn `bx` gửi kèm beacon `leave`; `consent()` trả `false` thì không thu (`data-behavior-detail` với bản IIFE) ([mvp3/02](mvp3/02-behavior-detail.md)) |
 | `cookie` | | `false` | MVP2 — ghi thêm `sessionId` vào cookie first-party `_bds` để `bot.middleware()` đọc được ở request không gắn được header (form POST, điều hướng). Chỉ cho site tự host; theo cùng chế độ consent với `localStorage` (`data-cookie` với bản IIFE) ([mvp2/00](mvp2/00-scope.md#botmiddleware)) |
 
 ### Trả về
@@ -142,7 +143,7 @@ Package **không sở hữu DB**. Bên dùng truyền vào một object có 4 h�
 | Hàm | Ý nghĩa |
 |---|---|
 | `getSession(siteId, sessionId)` | Trả `Session` hoặc `null` (dùng cho `getVerdict`, `middleware()`) |
-| `mergeSession(delta)` | Upsert cộng dồn: `signals.<id>` và các bộ đếm cộng thêm, `firstSeen` lấy min, `lastSeen` lấy max, trường định danh (`visitorId`, `ip`, `ua`…) chỉ ghi khi tạo mới; tạo mới thì `typeRank = -1` (chưa phân loại). Trả session sau khi cộng. Từ MVP2: `sessionId` đã có mà khác `ua` thì không ghi, trả `null` ([mvp2/02 §1](mvp2/02-anti-forgery.md#1-gắn-session-với-trình-duyệt-tạo-ra-nó)); thêm ASN của beacon vào tập `asns`, giữ tối đa 5 phần tử ([mvp2/01 §3](mvp2/01-ip-reputation.md#3-tín-hiệu-uy-tín-ip-a6)). Từ MVP3: nối `delta.bx` vào mảng `bx`, giữ tối đa 10 phần tử đầu (server đã bỏ `bx` rỗng trước khi gọi) ([mvp3/02 §1](mvp3/02-behavior-detail.md#1-script-thu-đặc-trưng-beacon-leave)); store chưa xử lý `bx` thì mất `bx`, không lỗi. Muốn ghi theo lô thì store tự gom |
+| `mergeSession(delta)` | Upsert cộng dồn: `signals.<id>` và các bộ đếm cộng thêm, `firstSeen` lấy min, `lastSeen` lấy max, trường định danh (`visitorId`, `ip`, `ua`…) chỉ ghi khi tạo mới; tạo mới thì `typeRank = -1` (chưa phân loại). Trả session sau khi cộng. Từ MVP2: `sessionId` đã có mà khác `ua` thì không ghi, trả `null` ([mvp2/02 §1](mvp2/02-anti-forgery.md#1-gắn-session-với-trình-duyệt-tạo-ra-nó)); thêm ASN của beacon vào tập `asns`, giữ tối đa 5 phần tử ([mvp2/01 §3](mvp2/01-ip-reputation.md#3-tín-hiệu-uy-tín-ip-a6)). Từ MVP3: nối `delta.bx` vào mảng `bx`, giữ tối đa 10 phần tử đầu (server đã bỏ `bx` rỗng trước khi gọi) ([mvp3/02 §1](mvp3/02-behavior-detail.md#1-script-thu-đặc-trưng-beacon-leave)); store chưa xử lý `bx` thì mất `bx`, không lỗi. Từ MVP4: `navLoads`, `directLoads` cộng dồn như `pageviews` ([mvp4/02 §2](mvp4/02-navigation-pattern.md#2-server)); store chưa xử lý thì mất hai trường, luật `nav.direct-entry` không chạy, không lỗi. Muốn ghi theo lô thì store tự gom |
 | `raiseType(session, newType, newRank, newScore)` | Nâng nhãn nếu `newRank` lớn hơn hạng hiện tại (session mới: -1, nên lần phân loại đầu luôn nâng được); trả `{ prevType }` khi lần này nâng được (`prevType = null` nếu là lần đầu), không thì `null`. Luôn giữ `score` lớn nhất |
 | `findLatestByVisitor(siteId, visitorId, sinceMs)` | Session gần nhất của visitor, dùng cho `getVerdict({ visitorId })` |
 
@@ -154,16 +155,16 @@ Cờ tạm (bộ đếm tần suất, cờ bẫy, cache DNS) nằm trong RAM c�
 
 ```
 { siteId, sessionId, visitorId, ip, ua, signals: { [id]: count }, score, type, typeRank,
-  verifiedBot?, pageviews, leaves, counters: { [name]: number }, firstSeen, lastSeen }
+  verifiedBot?, pageviews, leaves, navLoads, directLoads, counters: { [name]: number }, firstSeen, lastSeen }
 ```
 
 `type` ∈ `human` · `suspicious` · `declared-bot` · `good-bot` · `bot` ([mvp1/06](mvp1/06-scoring.md)).
 
-`counters` là bộ đếm hành vi C5a cộng dồn cả session ([mvp1/02](mvp1/02-client-signals.md#c5--tóm-tắt-hành-vi-beacon-leave)); `leaves` là số beacon `leave`; `typeRank` là thứ hạng của `type`, dùng cho `raiseType`.
+`counters` là bộ đếm hành vi C5a cộng dồn cả session ([mvp1/02](mvp1/02-client-signals.md#c5--tóm-tắt-hành-vi-beacon-leave)); `leaves` là số beacon `leave`; `navLoads` / `directLoads` (MVP4) là số load có `nav` / số load vào thẳng ([mvp4/02](mvp4/02-navigation-pattern.md)); `typeRank` là thứ hạng của `type`, dùng cho `raiseType`.
 
-MVP2–5 thêm trường: `asn`, `asns`, `asnOrg`, `country`, `tz`, `headerSig`, `fp`, `xsIp`, `xsBot`, `bx`, `ml`, `baseScore`, `rtcAsn`, `xsCnt`. Bên dùng lưu nguyên object, không cần hiểu từng trường.
+MVP2–3, MVP10–11 thêm trường: `asn`, `asns`, `asnOrg`, `country`, `tz`, `headerSig`, `fp`, `xsIp`, `xsBot`, `bx`, `ml`, `baseScore`, `rtcAsn`, `xsCnt`. Bên dùng lưu nguyên object, không cần hiểu từng trường.
 
-### Bổ sung ở MVP2–5
+### Bổ sung ở MVP2–3, MVP10–11
 
 Đặc tả chi tiết nằm ở file được trỏ tới; bảng này chỉ để tra API.
 
@@ -182,11 +183,14 @@ MVP2–5 thêm trường: `asn`, `asns`, `asnOrg`, `country`, `tz`, `headerSig`,
 | `bot.close()` | MVP2 | Xả hàng đợi khi tắt process (SIGTERM) | [mvp2/07](mvp2/07-infra-scale.md) |
 | `toFeatures(session)` | MVP2 | Hàm thuần trích đặc trưng không PII cho dữ liệu train. Bên dùng tự gọi khi coi session đã kết thúc | [mvp2/06](mvp2/06-labels-and-data.md) |
 | `collect({ ..., rawHeaders })` | MVP2 | Header theo thứ tự gốc, để ghi `headerSig` (chỉ làm dữ liệu) | [mvp2/06](mvp2/06-labels-and-data.md) |
-| Client `init({ behaviorDetail })` | MVP3 | Thu đặc trưng hành vi chi tiết `bx` (chuột, phím, cuộn); tắt mặc định | [mvp3/02](mvp3/02-behavior-detail.md) |
-| `crossSite`, `fpPepper`; `resolveSite()` trả thêm `networkSharing`; client `init({ fingerprint, fpConsent })` | MVP4 | Chỉ cho bên vận hành nhiều site. Bật ở cả hai phía: client `fingerprint: true` để gửi `fpc`, server `crossSite: true` + `redis` để dùng; Redis không được chạy cluster mode | [mvp4/01](mvp4/01-cross-shop.md) |
-| `extraSignals: { [id]: { ..., derived? } }` | MVP4 | Khai id của bên dùng là tín hiệu dẫn xuất (lấy từ kết luận của hệ thống phát hiện khác): không góp vào bộ đếm xuyên site, không tạo nhãn | [mvp4/04 §2](mvp4/04-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất) |
-| `mlModel`, `mlModelVersion` | MVP5 | Ghi đè mô hình mặc định kèm package | [mvp5/01](mvp5/01-ml-model.md) |
-| Client `init({ webrtc: { stun } })` | MVP4 | Lộ IP thật qua WebRTC; tắt mặc định, cần pháp lý | [mvp4/02](mvp4/02-webrtc-proxy.md) |
+| Client `init({ behaviorDetail })` | MVP3 | Thu đặc trưng hành vi chi tiết `bx` (chuột, phím, cuộn); tắt mặc định; `consent()` trả `false` thì không thu | [mvp3/02](mvp3/02-behavior-detail.md) |
+| `assetPath` (mặc định `/_s/site.css`); adapter `h.asset`, `bot.assetHit({ ip, ua })`; `req.bot.assetTag` | MVP4 | CSS mồi trên route `middleware({ html })`: IP + UA ≥ 20 trang không tải CSS mồi → `html.no-assets`; `onNoScriptTraffic` thêm `noAssets`, `noBeacon` | [mvp4/01](mvp4/01-asset-beacon.md) |
+| `bot.middleware({ anonymousClearance })` | MVP4 | `false`: clearance không session không tính là `cleared` trên route đó (route dữ liệu quý) | [mvp4/00 T4.7](mvp4/00-scope.md#task) |
+| Beacon `load` + `nav`; `navDirectEntry(session, thresholds)`, `NAV_THRESHOLDS` | MVP4 | Loại điều hướng → `navLoads` / `directLoads` của session → `nav.direct-entry` | [mvp4/02](mvp4/02-navigation-pattern.md) |
+| `crossSite`, `fpPepper`; `resolveSite()` trả thêm `networkSharing`; client `init({ fingerprint, fpConsent })` | MVP10 | Chỉ cho bên vận hành nhiều site. Bật ở cả hai phía: client `fingerprint: true` để gửi `fpc`, server `crossSite: true` + `redis` để dùng; Redis không được chạy cluster mode | [mvp10/01](mvp10/01-cross-shop.md) |
+| `extraSignals: { [id]: { ..., derived? } }` | MVP10 | Khai id của bên dùng là tín hiệu dẫn xuất (lấy từ kết luận của hệ thống phát hiện khác): không góp vào bộ đếm xuyên site, không tạo nhãn | [mvp10/04 §2](mvp10/04-scoring.md#2-tín-hiệu-gốc-và-tín-hiệu-dẫn-xuất) |
+| `mlModel`, `mlModelVersion` | MVP11 | Ghi đè mô hình mặc định kèm package | [mvp11/01](mvp11/01-ml-model.md) |
+| Client `init({ webrtc: { stun } })` | MVP10 | Lộ IP thật qua WebRTC; tắt mặc định, cần pháp lý | [mvp10/02](mvp10/02-webrtc-proxy.md) |
 
 ## 6. Phiên bản
 
@@ -201,8 +205,8 @@ MVP2–5 thêm trường: `asn`, `asns`, `asnOrg`, `country`, `tz`, `headerSig`,
 | MVP1 | Client ([mvp1/01](mvp1/01-storefront-script.md), [02](mvp1/02-client-signals.md)), server lõi + adapter Express + `memoryStore` ([03](mvp1/03-ingest-api.md)–[06](mvp1/06-scoring.md)), site demo `express-demo` |
 | MVP2 | `bot.middleware()` + `bot.headers()` + option `cookie`: middleware gắn `req.bot` cho mọi request API của site, kể cả khi không có session, để site **chặn** ở login / đăng ký / thêm giỏ · gắn session với UA / ASN ([mvp2/02](mvp2/02-anti-forgery.md)) · Redis ([mvp2/07](mvp2/07-infra-scale.md)) · `protectForms()` ([mvp2/04](mvp2/04-form-honeypot.md)) · GeoIP, dải IP bot công bố ([mvp2/01](mvp2/01-ip-reputation.md)) · `addSignals()` + `extraSignals` · `toFeatures()` ([mvp2/06](mvp2/06-labels-and-data.md)) · `bot.challenge()` + clearance ([mvp2/03](mvp2/03-challenge.md)) · `reportOutcome()` ([mvp2/05](mvp2/05-account-signals.md)) |
 | MVP3 | Hành vi chi tiết, dấu vết input CDP ([mvp3/](mvp3/00-scope.md)) |
-| MVP4 | Fingerprint + bộ đếm xuyên site, WebRTC, bảng trọng số hiệu chỉnh từ nhãn ([mvp4/](mvp4/00-scope.md)) |
-| MVP5 | Mô hình ML ([mvp5/](mvp5/00-scope.md)) |
+| MVP10 | Fingerprint + bộ đếm xuyên site, WebRTC, bảng trọng số hiệu chỉnh từ nhãn ([mvp10/](mvp10/00-scope.md)) |
+| MVP11 | Mô hình ML ([mvp11/](mvp11/00-scope.md)) |
 
 ## 8. Ngoài package
 

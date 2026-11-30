@@ -4,18 +4,36 @@
 
 ## Thay đổi hành vi (MVP2.1)
 
-Bản patch `1.0.x` (trước `1.1.0`) đổi hành vi Web Bot Auth, đọc trước khi nâng cấp:
+Bản patch `1.0.x` đổi hành vi Web Bot Auth, đọc trước khi nâng cấp:
 
 - **Chữ ký Web Bot Auth sai / hết hạn không còn là `bot`.** Trước: `ua.fake-good-bot` (100) → `bot`. Nay: `agent.signature-invalid` (0, môi trường), xét tiếp như request không ký (luật UA, header, IP). Proxy đổi `Host` hay cắt header `Signature*` từng làm ChatGPT agent thật bị gắn `bot`; còn kẻ giả mạo chỉ cần bỏ chữ ký là né được, nên phạt nặng không thêm bảo vệ.
 - **Site không khai `origins` → không xét Web Bot Auth** (như không ký: không `good-bot`, không `agent.signature-invalid`), `onError` nhắc một lần / site. Trước: tính `@authority` từ header `Host`, nên request đã ký của agent phát lại sang site khác kèm `Host` giả vẫn ra `good-bot`. Muốn nhận diện agent có chữ ký: khai **đủ mọi host** trong `origins` (xem [Web Bot Auth](#uy-tín-ip-geoip-tor-dải-ip-cloud-web-bot-auth)).
-- Tín hiệu mới `client.touch-mismatch`, `client.state-changed`, `behavior.click-teleport` có trọng số mặc định **0** (chỉ nằm trong `reasons`) cho tới bản `1.1.0`. Đo / thử với trọng số thật: `weights: { 'behavior.click-teleport': 50, … }`.
+- Tín hiệu mới `client.touch-mismatch`, `client.state-changed`, `behavior.click-teleport` có trọng số mặc định **0** (chỉ nằm trong `reasons`) cho tới bản minor bật trọng số của MVP2.1 (dự kiến `1.2.0`; `1.1.0` dự kiến là bản bật trọng số MVP3). Đo / thử với trọng số thật: `weights: { 'behavior.click-teleport': 50, … }`.
+
+## Hành vi chi tiết (MVP3, shadow): `behaviorDetail`
+
+- Client `init({ behaviorDetail: true })` (script tag: `data-behavior-detail`) thu thống kê chuột / phím / cuộn của từng page view, gửi trong `bx` của beacon `leave`. Không toạ độ, không phím đã gõ. **Tắt mặc định**: thống kê nhịp gõ phím có thể bị coi là sinh trắc hành vi, chỉ bật khi pháp lý của bạn đồng ý. `consent()` trả `false` thì không thu, dù đã bật option.
+- Server không cần cấu hình: có `bx` thì chấm, không có thì bỏ qua. Tín hiệu `behavior.robotic-mouse` / `synthetic-input` / `robotic-typing` / `uniform-scroll` có trọng số **0** (chỉ nằm trong `reasons`) cho tới bản minor bật trọng số của MVP3.
+- **Store tự viết:** `mergeSession` phải nối `delta.bx` vào `session.bx`, giữ 10 phần tử đầu (xem `examples/mongo-store`). Không làm thì mất `bx`, không lỗi.
+
+## GPU lệch nền tảng (MVP4, shadow): `client.gpu-mismatch`
+
+- Anti-detect browser (GoLogin, AdsPower…) giả UA / fingerprint nhất quán nhưng WebGL vẫn lộ GPU của máy thật: hồ sơ khai Windows chạy trên Mac báo `Apple M2`. Server so `renderer` (đã thu từ MVP1) với hệ điều hành của UA, chỉ bắt cặp chắc chắn mâu thuẫn. Trọng số **0** tới bản minor bật trọng số của MVP4; cùng họ `ua` với `client.platform-mismatch`.
+- Không xét renderer phần mềm (`SwiftShader`, `llvmpipe`: đã có `client.headless-renderer`) và máy ảo / VDI (`Parallels`, `VMware`, `VirtualBox`, `Microsoft Basic Render`): Windows trong Parallels trên Mac là người thật.
+
+## Mẫu điều hướng (MVP4, shadow): `nav.direct-entry`
+
+- `bot-client` gửi `nav` (loại điều hướng theo Navigation Timing: `navigate` / `reload` / `back_forward` / `prerender`) trong beacon load đầu tiên của trang; load của SPA và bfcache không có `nav`. Không gửi URL.
+- Server đếm `session.navLoads` (load có `nav`) và `session.directLoads` (load `navigate` mà `referrerHost` không thuộc `origins` của site, kể cả rỗng). Session có `navLoads ≥ 5` và gần như mọi trang đều vào thẳng → `nav.direct-entry` (trọng số **0** tới bản minor bật trọng số của MVP4). Bắt crawler trình duyệt đi theo danh sách URL bằng `page.goto` (Crawl4AI, Firecrawl, Browser Use mặc định); **né được** bằng `goto(url, { referer })` hoặc gán `location.href`, nên dữ liệu quý vẫn phải nằm sau [Chống cào nội dung](#chống-cào-nội-dung).
+- Khai **đủ** `origins` (cả `www`): referrer từ host chưa khai bị coi là site ngoài. Site đặt `Referrer-Policy: no-referrer` (mặc định của `helmet`) thì mọi khách đều "vào thẳng": package tự tắt luật cho site đó (< 2% load có referrer cùng site trên ≥ 500 load / 24 giờ; mỗi session tính tối đa 5 load đầu, beacon lệch `Origin` không tính) và báo `onError`. Link nội bộ `rel=noreferrer` làm khách đi qua link đó bị tính vào thẳng.
+- **Store tự viết:** `mergeSession` phải cộng dồn `delta.navLoads`, `delta.directLoads` như `pageviews`. Không làm thì luật không chạy, không lỗi.
 
 ## `resolveSite(siteId)` → `{ origins }`
 
 - `origins`: các origin trang của site gắn script, ví dụ `['https://shop.example', 'https://www.shop.example']`. Beacon có `Origin` ngoài danh sách bị gắn `server.origin-mismatch` (40, trực tiếp) và không góp vào bộ đếm theo IP. `Origin: null` (sendBeacon trên trang `Referrer-Policy: no-referrer`, mặc định của helmet) không bị gắn tín hiệu nhưng cũng không góp vào bộ đếm theo IP.
 - `https://<Host>` của chính request luôn được nhận, nên endpoint cùng domain với trang không cần khai gì thêm.
 - Web Bot Auth chỉ chạy khi có `origins`: `@authority` / `@target-uri` của chữ ký chỉ so với host (kèm port) và scheme của từng mục ở đây, không bao giờ với header `Host`.
-- Trang **HTTP** (staging, `http://192.168.x.x`) phải khai rõ origin `http://…`. Không khai thì mọi beacon bị coi là lệch Origin, và request từ trang đó bị xét như HTTPS: thiếu Sec-Fetch / Client Hints → `suspicious`. Request không có `Origin` / `Referer` (gõ URL, bookmark, từ trang HTTPS sang) hoặc có `Referer` từ site HTTP khác chỉ được coi là HTTP khi `origins` có `http://<Host>` mà không có `https://<Host>`. Mục trong `origins` viết đúng dạng origin (không `/` cuối, không port mặc định); sau reverse proxy phải giữ header `Host` gốc (nginx: `proxy_set_header Host $host`), không thì trang HTTP bị xét như HTTPS.
+- Trang **HTTP** (staging, `http://192.168.x.x`) phải khai rõ origin `http://…`. Không khai thì mọi beacon bị coi là lệch Origin, và request từ trang đó bị xét như HTTPS: thiếu Sec-Fetch / Client Hints → `suspicious`. Request không có `Origin` / `Referer` (gõ URL, bookmark, từ trang HTTPS sang, beacon `Origin: null` của trang `Referrer-Policy: no-referrer` — mặc định của helmet) hoặc có `Referer` từ site HTTP khác chỉ được coi là HTTP khi `origins` có `http://<Host>` mà không có `https://<Host>`. Mục trong `origins` viết đúng dạng origin (không `/` cuối, không port mặc định); sau reverse proxy phải giữ header `Host` gốc (nginx: `proxy_set_header Host $host`), không thì trang HTTP bị xét như HTTPS.
 - Bộ đếm theo IP gom IPv6 về /64.
 
 ## Chấm điểm
@@ -24,7 +42,7 @@ Mỗi session có một nhãn, chỉ nâng không hạ: `human` < `suspicious` <
 
 - `bot` cần `score ≥ 70`, tín hiệu **trực tiếp** ≥ 40 và đến từ ≥ 2 họ khác nhau, hoặc một tín hiệu trực tiếp ≥ 70. Tín hiệu môi trường (DevTools, máy ảo, IP dùng chung…) chỉ góp điểm, một mình không bao giờ ra `bot`.
 - `weights: { [id]: số }` ghi đè trọng số (0 = tắt, vẫn nằm trong `reasons`). `thresholds` mặc định `{ bot: 70, suspicious: 40, direct: 40, directFamilies: 2 }`, ghi đè từng khoá.
-- Tín hiệu MVP2.1 chưa bật (trọng số mặc định 0 tới `1.1.0`, xem [Thay đổi hành vi](#thay-đổi-hành-vi-mvp21)): `client.touch-mismatch` (UA mobile mà không cảm ứng, họ `ua`), `client.state-changed` (phần cứng đổi giữa các lần tải trang trong một tab, họ `tamper`), `behavior.click-teleport` (click mà con trỏ nhảy thẳng tới đích, xem [`protectForms()`](#bẫy-trong-form-botprotectforms)). Trọng số thật khi bật: 50, trực tiếp.
+- Tín hiệu MVP2.1 chưa bật (trọng số mặc định 0 tới bản minor bật trọng số của MVP2.1, dự kiến `1.2.0`, xem [Thay đổi hành vi](#thay-đổi-hành-vi-mvp21)): `client.touch-mismatch` (UA mobile mà không cảm ứng, họ `ua`), `client.state-changed` (phần cứng đổi giữa các lần tải trang trong một tab, họ `tamper`), `behavior.click-teleport` (click mà con trỏ nhảy thẳng tới đích, xem [`protectForms()`](#bẫy-trong-form-botprotectforms)). Trọng số thật khi bật: 50, trực tiếp.
 - Bảng trọng số, nhóm, họ: [requirements/mvp1/06-scoring.md](../../requirements/mvp1/06-scoring.md) + [requirements/mvp2/08-scoring.md](../../requirements/mvp2/08-scoring.md) §1. Tín hiệu mạng (`ip.*`, `client.tz-*`) và mọi bộ đếm theo IP là môi trường: người dùng VPN / Tor / VDI tối đa `suspicious`.
 - Session gắn với trình duyệt tạo ra nó: beacon mang `sessionId` đã có nhưng UA khác bị bỏ (`stats.sessionMismatch`). Khi hỏi nhãn cho một request, truyền `getVerdict({ siteId, sessionId, ua, ip })`: UA khác, hoặc ASN (khi có GeoIP) khác ASN lúc tạo session → `null`, như không có session (người đổi Wi-Fi ↔ 4G giữa chừng chỉ bị challenge).
 
@@ -136,25 +154,100 @@ if (res.status === 401 && (await res.clone().json()).challenge && (await bot.cha
 
 - Không UI. `bot.challenge()` xin bài (kèm session; session chưa được ghi thì thử lại 2 lần rồi xin bài không session), giải trong Web Worker bằng `crypto.subtle`, nộp lời giải. Server cấp clearance gắn site + session (hoặc không session) + UA + ASN, thêm IP khi không session hoặc khi giải từ IP datacenter (ASN cloud quá rộng): cookie `_bdk` (`HttpOnly`, `Secure`, `SameSite=Lax`) và token trong body, `bot.headers()` gắn thêm `X-Bot-Clearance`. Trả `false` khi không có `crypto.subtle` / Worker (trang HTTP, CSP chặn `blob:` worker) — dùng CAPTCHA riêng nếu có.
 - `middleware()` gắn `req.bot.cleared` và reason `challenge.passed` / `challenge.invalid` (trọng số 0). Clearance **không đổi `type` / `score`**: chỉ là cổng cho `unknown` / `suspicious`. Session bị nâng thành `bot` thì vẫn `bot`. Session `bot` / khác UA vẫn nhận bài nhưng không bao giờ được cấp.
-- Độ khó `challengeDifficulty: { human: 50_000, suspicious: 500_000 }`. Bài `human` chỉ cho session `human` đã mở ≥ 10 giây (giờ server — một beacon giả là có session `human`); còn lại, kể cả không session, là `suspicious`. Độ khó theo IP trong 10 phút: × 2^(⌊a / 10⌋ + ⌊b / 50⌋), trần 5.000.000 — `a` = lời giải không session / session khác `human` / khác UA, `b` = lời giải của session `human` cùng UA (mọi tuổi: nhiều người login cùng lúc sau một IP CGNAT không làm khó nhau). IP iCloud Private Relay không đếm. Hạn `clearanceTtl: { session: 30 phút, anonymous: 10 phút }`. Bài hết hạn sau 5 phút; mỗi lời giải dùng một lần.
+- Độ khó `challengeDifficulty: { human: 50_000, suspicious: 500_000 }`. Bài `human` chỉ cho session `human` đã mở ≥ 10 giây (giờ server — một beacon giả là có session `human`); còn lại, kể cả không session, là `suspicious`. Độ khó theo IP trong 10 phút: × 2^(⌊a / 10⌋ + ⌊b / 50⌋), trần 1.000.000 (~1 s desktop; chưa đo trên Android tầm trung) — `a` = lời giải không session / session khác `human` / khác UA, `b` = lời giải của session `human` cùng UA (mọi tuổi: nhiều người login cùng lúc sau một IP CGNAT không làm khó nhau). IP iCloud Private Relay không đếm. Hạn `clearanceTtl: { session: 30 phút, anonymous: 10 phút }`. Bài hết hạn sau 5 phút; mỗi lời giải dùng một lần.
 - `/bd/c` có hạn mức riêng theo IP / 10 phút, hai lớp: `challengeRateLimitPerIp` (mặc định 120; một `bot.challenge()` tốn 2–6) cho lượt **không** phải session `human` cùng UA, và hạn mức chung `challengeRateLimitPerIp × 5` cho mọi lượt (xét trước khi đọc store). Người thật trên CGNAT tới ~300 lượt / IP / 10 phút mới bị 403. IP iCloud Private Relay: cả hai ×10.
 - **Nhiều instance:** dùng chung `clearanceSecret`. Có `redis` thì lời giải đã dùng được ghi chung (`SET … NX`); không có `redis` thì lời giải gửi lại ở instance khác vẫn dùng được trong 5 phút.
 - Không có `clearanceSecret` → route challenge `404`, `cleared` luôn `false`.
+- `middleware({ anonymousClearance: false })`: clearance **không session** (bài giải khi chưa có session) không tính là `cleared` trên route đó, không thêm reason; chỉ clearance gắn với session đang dùng được nhận. Mặc định `true`. Dùng cho route dữ liệu quý, xem [Chống cào nội dung](#chống-cào-nội-dung).
 - Thời gian giải đo trên Chrome 156 desktop (i5-14600KF), bài 500.000: trung bình 0,57 giây, chậm nhất 1,2 giây (8 lần). **Chưa đo trên Android tầm trung** (throttling CPU của DevTools không áp lên Worker); JS trên Android tầm trung thường chậm hơn 4–6 lần → 500.000 có thể vượt mục tiêu 2 giây: đo trên máy thật (`POW_HUMAN=500000 npm run demo`) rồi chỉnh `challengeDifficulty`.
 
 ## Scraper không chạy JS: `middleware({ html: true })`
 
 ```js
-createBotServer({ …, onNoScriptTraffic: ({ siteId, ip, ua, pages, noCookie }) => save(…) })
+createBotServer({ …, onNoScriptTraffic: ({ siteId, ip, ua, pages, noAssets, noBeacon, noCookie }) => save(…) })
+app.get('/_s/site.css', h.asset)  // CSS mồi — mount trước middleware HTML; đổi đường dẫn bằng option `assetPath`
 app.use(bot.middleware({ siteId: 'demo', html: { cookie: true } }))  // mount trước route trả HTML; html: true nếu không cần cookie
+// Layout: in req.bot.assetTag (`<link rel="stylesheet" href="/_s/site.css?r=…">`, r ngẫu nhiên mỗi lần render) vào <head>
 ```
 
-- Chỉ xét `GET` có `Accept` chứa `text/html`, hoặc `Accept` trống / `*/*` mà không có `Sec-Fetch-Dest` (wget, curl, requests); còn lại → `type: 'skipped'`. Request có `_bds` hợp lệ (khách đã có beacon) không tính.
-- IP + UA có ≥ 20 trang trong 10 phút mà không có beacon `load` nào → `onNoScriptTraffic` tối đa 1 lần / IP + UA / 10 phút, và `req.bot.reasons` thêm `html.no-beacon` (trọng số 0).
+- Chỉ xét `GET` có `Accept` chứa `text/html`, hoặc `Accept` trống / `*/*` mà không có `Sec-Fetch-Dest` (wget, curl, requests); còn lại → `type: 'skipped'`. Request prefetch (`Sec-Purpose` / `Purpose: prefetch`) không tính.
+- IP + UA có ≥ 20 trang trong 10 phút mà không có beacon `load` nào → `req.bot.reasons` thêm `html.no-beacon` (trọng số 0). Request có `_bds` hợp lệ (khách đã có beacon) không tính vào luật này.
+- **CSS mồi** (MVP4, shadow): mọi trình duyệt đồ hoạ, kể cả khi tắt JS, tải stylesheet trong `<head>`; client HTTP (`curl_cffi`, `got-scraping`, Scrapy) chỉ lấy HTML. IP + UA có ≥ 20 trang trong 10 phút mà không tải `assetPath` lần nào → `html.no-assets` (trọng số 0, luôn nhóm môi trường: không bao giờ một mình thành `bot`). Xét **cả** request có `_bds` hợp lệ / IP + UA có beacon: beacon không ký nên một beacon giả không được miễn. `h.asset` trả `text/css`, `no-store`, không đọc store; IP không đáng tin / thiếu UA thì không đếm. Đường dẫn mặc định trung tính (không `bot` / `track` / `beacon`), đã dò với EasyList, EasyPrivacy và bộ lọc mặc định của uBlock (29/11/2026): không luật chung nào chặn. Khoá đếm là IP + UA, không có site: nhiều site chung một `bot-server` thì tải CSS ở một site miễn cả các site kia.
+- `assetTag` mang `?r=` ngẫu nhiên mỗi lần render (không kiểm) để cache trình duyệt không trả lại CSS mồi thay server. **Loại `assetPath` khỏi cache của service worker** (Workbox `CacheFirst` cho `style` bỏ qua `no-store` và cả query nếu đặt `ignoreSearch`) **và CDN**: request không tới server thì khách thật dính `html.no-assets`.
+- Có `html.no-beacon` hoặc `html.no-assets` → `onNoScriptTraffic` tối đa 1 lần / IP + UA / 10 phút, với `noAssets` / `noBeacon` (boolean) cho biết luật nào dính.
 - **Chỉ báo cáo, không ghi session, không chặn**: người tắt JS, chặn script, ad-blocker chặn endpoint beacon cũng dính. Lưu lại để báo cáo "crawler không chạy JS" cùng link bẫy.
-- `html: { cookie: true }` đặt cookie `_bdc` (ngẫu nhiên, cookie phiên, `HttpOnly`, `SameSite=Lax`, `Path=/`) và đếm request không mang nó: ≥ 90% không mang → hook có `noCookie: true` + reason `html.no-cookie`. Tách thư viện HTTP (curl, requests, `wget --no-cookies`) khỏi người tắt JS (vẫn giữ cookie → `noCookie: false`). `wget -r` mặc định **giữ** cookie trong một lượt chạy → `noCookie: false`.
+- `html: { cookie: true }` đặt cookie `_bdc` (ngẫu nhiên, cookie phiên, `HttpOnly`, `SameSite=Lax`, `Path=/`) và đếm request không mang nó: ≥ 90% không mang → hook có `noCookie: true` + reason `html.no-cookie` (chỉ xét cùng `html.no-beacon`). Tách thư viện HTTP (curl, requests, `wget --no-cookies`) khỏi người tắt JS (vẫn giữ cookie → `noCookie: false`). `wget -r` mặc định **giữ** cookie trong một lượt chạy → `noCookie: false`.
 - **Không bật `cookie` trên route có cache công khai ở CDN**: CDN cache response có `Set-Cookie` là phát cùng một cookie cho mọi người.
 - Chỉ thấy request trang đi qua backend có mount `bot-server`.
+
+## Chống cào nội dung
+
+`html.no-assets`, `nav.direct-entry`, `client.gpu-mismatch` bắt crawler để cấu hình mặc định, nhưng đều né được bằng cấu hình chung (tải mọi stylesheet, xoay IP / UA, `goto(url, { referer })`). Dữ liệu quý (giá, tồn kho) cần thêm công thức dưới. Ví dụ chạy được: `examples/express-demo` (`/api/price`, `/p/:n`).
+
+**(a) Dữ liệu quý chỉ qua API, chỉ nhận clearance gắn session** — lớp bảo vệ chính:
+
+```js
+// Id trong query, không trong path: api.burst-session đếm theo route = path
+app.get('/api/price', bot.middleware({ siteId: 'demo', anonymousClearance: false, apiRateLimit: { session: 60, ip: 300 } }), (req, res) => {
+  const { type, cleared, reasons } = req.bot
+  if (type === 'bot' || !cleared) return res.status(403).json({ challenge: true })
+  if (reasons.includes('api.burst-session')) return res.sendStatus(429)
+  res.json({ price: priceOf(req.query.id) })
+})
+```
+
+```js
+// Tab nền / prerender: bot-client chưa gửi beacon load (chưa có session) → chờ trang hiện rồi mới gọi API
+const shown = () => document.visibilityState == 'visible' && !document.prerendering
+await new Promise((r) => {
+  if (shown()) return r()
+  document.addEventListener('visibilitychange', () => shown() && r())
+  document.addEventListener('prerenderingchange', () => shown() && r())
+})
+// Thử lại ĐÚNG MỘT lần — bot.challenge() có thể trả true nhờ bài không session (session chưa ghi xong) mà route không nhận
+const get = () => fetch('/api/price?id=1', { headers: bot.headers() })
+let r = await get()
+if (r.status === 403 && (await bot.challenge())) r = await get()
+if (!r.ok) showMessage('Không tải được giá. Tắt chặn script của trang này rồi tải lại.')
+```
+
+- `anonymousClearance: false`: bài không session ai cũng giải được, kể cả client HTTP không chạy JS, nên route này chỉ nhận clearance của session đang dùng (cùng UA, cùng ASN). Crawler không có session (client HTTP không giả beacon, trình duyệt chặn `bot-client`) không lấy được dữ liệu.
+- **Không chặn được** crawler có session `human`: trình duyệt stealth / anti-detect chạy `bot-client` thật, hoặc client HTTP giả beacon `load` rồi tự giải PoW (SHA-256, dưới 1 giây). Chúng chỉ phải trả: giả beacon, một lời giải cho mỗi session × ASN, và `apiRateLimit` — đặt chặt cho route này. `challengeDifficulty` là option chung của `createBotServer`, tăng nó là tăng cho mọi route (đo trên điện thoại tầm thấp trước).
+- Người thật bị chặn ở route này: chặn script `bot-client` (không có session), và đổi Wi-Fi ↔ 4G giữa session (session lệch ASN; tải lại trang vẫn giữ `sessionId`, mở tab mới mới hết). Chỉ đặt trên route dữ liệu quý, phần còn lại của trang vẫn hiển thị, và hiện thông báo rõ thay vì lặp.
+
+**(b) Route HTML: client không tải CSS mồi nhận trang xác minh** (sau khi đã cài [CSS mồi](#scraper-không-chạy-js-middleware-html-true)):
+
+```js
+app.get('/p/:id', (req, res) => {
+  if (req.bot.reasons.includes('html.no-assets')) {
+    // Chỉ có thẻ CSS mồi + tự tải lại: trình duyệt (kể cả tắt JS) tải CSS nên lần sau qua. Không đặt PoW ở đây
+    return res.status(403).set('Cache-Control', 'no-store').type('html')
+      .send(`<!doctype html><meta http-equiv="refresh" content="1">${req.bot.assetTag}<p>Đang kiểm tra trình duyệt…</p>`)
+  }
+  res.send(render(req.params.id, req.bot.assetTag))
+})
+```
+
+**(c) Fingerprint TLS (JA4)** — package không tự tính. Proxy TLS phía trước (nginx có module JA4, HAProxy + Lua) ghi JA4 vào một header do proxy đặt (luôn ghi đè header cùng tên client gửi lên), site tự so với danh sách của mình rồi nạp qua `extraSignals`:
+
+```js
+const bot = createBotServer({ …, extraSignals: { 'tls.ja4-library': { weight: 60, group: 'direct', family: 'tls' } } })
+const LIBRARY_JA4 = new Set([/* JA4 của python-requests, Go net/http, curl… bạn tự thu */])
+
+app.use('/api', bot.middleware({ siteId: 'demo' }), async (req, res, next) => {
+  if (!LIBRARY_JA4.has(req.get('x-ja4'))) return next()
+  // Chỉ ghi vào session middleware đã nhận (cùng UA / ASN); không session thì chấm riêng request này
+  const sid = req.get('x-bot-session')
+  const v = sid && !req.bot.reasons.includes('api.no-session')
+    ? await bot.addSignals({ siteId: 'demo', sessionId: sid, signals: ['tls.ja4-library'] })
+    : await bot.checkRequest({ siteId: 'demo', ip: req.ip, headers: req.headers, signals: ['tls.ja4-library'] })
+  if (v) req.bot = { ...req.bot, type: v.type, score: v.score, reasons: v.reasons }
+  next()
+})
+```
+
+- `curl_cffi` / `got-scraping` giả được JA4 của Chrome: JA4 chỉ bắt thư viện không giả TLS.
+- Tarpit / dữ liệu mồi trả cho bot là quyết định của site: đọc `req.bot` rồi tự xử lý, package không đụng vào nội dung.
 
 ## Bẫy trong form: `bot.protectForms()`
 
@@ -215,7 +308,7 @@ Disallow: /bd/t/site_123/r
 
 Dòng đầu để bot tốt tuân thủ không vào bẫy. Dòng thứ hai là bẫy robots.txt: không trang nào trỏ tới, ai vào là đã đọc `robots.txt` rồi cố tình vào đường bị cấm (`source = 'robots'`).
 
-**4. Speculation Rules / prefetch:** loại `<trapPath>` khỏi rule prefetch của site. Adapter đã bỏ qua request có `Sec-Purpose` / `Purpose: prefetch`, `X-Purpose: preview`, `X-Moz: prefetch` và `Sec-Fetch-Site: cross-site`; tự gọi `bot.trapHit({ siteId, ip, ua, token })` thì phải tự lọc như vậy.
+**4. Speculation Rules / prefetch:** loại `<trapPath>` khỏi rule prefetch của site. Adapter đã bỏ qua request có `Sec-Purpose` / `Purpose: prefetch`, `X-Purpose: preview`, `X-Moz: prefetch`, `Sec-Fetch-Site: cross-site` và `Sec-Fetch-Dest` khác `document` (fetch / XHR: Quicklink trên Safari prefetch link trong màn hình bằng XHR); tự gọi `bot.trapHit({ siteId, ip, ua, token })` thì phải tự lọc như vậy.
 
 **5. Kết quả:** `onTrapHit({ siteId, ip, ua, source, verified, verifiedBot })`, `source` ∈ `js` · `static` · `robots`. Bot tốt đã xác thực DNS có `verified: true` và không bị gắn cờ. Lưu lại để báo cáo crawler (số lượt, IP / UA hàng đầu). Session bấm link JS của chính nó có `honeypot.link`; session khác cùng IP + UA có `honeypot.ip-ua`.
 
@@ -291,7 +384,33 @@ await db.sessions.updateOne({ _id }, { $set: { featuresLoggedAt: new Date() } })
 ```
 
 - Hàm thuần, không ghi gì. **Không trả IP, `visitorId`, `path`, `referrer`.** Gồm: định danh (`siteId`, `sessionId`, `createdAt`, `scriptVersion`, `featureVersion`), UA đã tách (`browser` — `brave` khi `sec-ch-ua` khai Brave, chỉ có qua HTTPS; `major`, `os`, `mobile`, `inApp`), `asn` / `asnKind` / `country`, `privateRelay` (boolean), giá trị thô của client (chỉ số / boolean), `behavior` (bộ đếm C5a + `pageviews`, `leaves`, `visibleMs`), `headerBits` / `headerSig`, `signals`, `score`, `type`.
-- `featureVersion` 2 (mvp2.1): thêm `ua.browser = 'brave'`, `privateRelay`, `client.brave`, `client.mtp` / `sw` / `sh` / `dpr`.
+- `featureVersion` 2 (mvp2.1): thêm `ua.browser = 'brave'`, `privateRelay`, `client.brave`, `client.mtp` / `sw` / `sh` / `dpr`. `featureVersion` 3 (mvp3): thêm `bx` (mảng, tối đa 10 page view đầu có `bx`). `featureVersion` 4 (mvp4): thêm `behavior.navLoads`, `behavior.directLoads`.
 - Đo gắn nhầm theo nhóm (mvp2.1): chọn một **tín hiệu đối chứng** — bằng chứng người thật của site (đăng nhập thành công, đã có đơn), khai trong `extraSignals` (trọng số 0, `env`) và gọi `addSignals()` khi sự việc xảy ra; ghi 100% bản ghi đặc trưng của session có tín hiệu đó. `examples/express-demo/weekly-stats.js --control <id>` in tần suất tín hiệu trên nhóm đối chứng theo trình duyệt / hệ điều hành / in-app / hosting / Private Relay / ASN, cảnh báo khi > 1% và ≥ 5 session trong một nhóm ≥ 200 bản ghi.
 - Lấy mẫu, lưu, TTL (13 tháng), xoá theo yêu cầu GDPR là việc của bạn — xem `examples/express-demo/features.js`. Cập nhật privacy policy: dữ liệu ẩn danh dùng để cải thiện phát hiện.
 - `session.headerSig`: thứ tự header của beacon `load` đầu tiên, chỉ header do trình duyệt sinh ra (bỏ `x-forwarded-*`, `via`, `cf-*`…). Adapter Express tự truyền `req.rawHeaders`; gọi `collect()` trực tiếp thì truyền `rawHeaders` (không có → theo thứ tự của object `headers`). Chỉ làm dữ liệu, không phải luật.
+
+## Cấu trúc mã nguồn
+
+```
+src/
+  index.js          API công khai (chỉ re-export)
+  bot-server.js     createBotServer(): dựng các module core/ trên một ngữ cảnh chung
+  adapters/
+    express.js      subpath `@phanthanhtungg/bot-server/express`
+  core/             mỗi file một nhóm phương thức của bot (có trạng thái, nhận ngữ cảnh từ bot-server.js)
+    beacons.js      collect, trapHit, close, stats — hàng đợi beacon và bẫy
+    requests.js     checkRequest, middleware, reportOutcome
+    sessions.js     getVerdict, addSignals — đọc / ghi / chấm lại session
+    challenge.js    issueChallenge, redeemChallenge — PoW + clearance
+    auth-attack.js  bộ đếm dò mật khẩu (dùng trong requests.js)
+    proxy-trust.js  tự kiểm `trust proxy`
+    net.js          hàm thuần: chuẩn hoá IP / UA / cookie, khoá bộ đếm
+    payload.js      schema Ajv + kiểm phiên bản beacon
+  signals/          luật sinh tín hiệu (hàm thuần): client, server, uy tín IP, Web Bot Auth, bx
+  scoring.js        score(): tín hiệu → điểm, nhãn
+  features.js       toFeatures(): bản ghi đặc trưng không PII
+  store/
+    memory.js       memoryStore (store session mẫu)
+    shared-state.js bộ đếm / cờ / limiter dùng chung (RAM hoặc Redis)
+data/               danh sách sinh sẵn (scripts/): dải ASN hosting, múi giờ theo nước, AI crawler, agent ký
+```

@@ -77,7 +77,7 @@ Stealth plugin (`puppeteer-extra-plugin-stealth`, script init của bot) xoá d�
 
 - Chỉ một phép thử `toString` là không đủ: stealth plugin vá luôn `Function.prototype.toString` để che. Bộ phép thử phải gồm nhiều cách độc lập.
 - **Không** xét `userAgent`, `appVersion`, `platform`, `userAgentData` trong `tampered-api`: extension đổi UA ghi đè đúng các thuộc tính này. Lệch UA giữa window và Worker cũng do extension đổi UA (chỉ vá window) → `worker-ua-mismatch` thuộc **họ `ua`**, tối đa `suspicious` như các tín hiệu UA khác.
-- `tampered-render` trọng số 0: Brave, JShelter, Canvas Blocker và các extension chống fingerprint sửa đúng các hàm này. Giữ làm đầu vào ML (MVP5).
+- `tampered-render` trọng số 0: Brave, JShelter, Canvas Blocker và các extension chống fingerprint sửa đúng các hàm này. Giữ làm đầu vào ML (MVP11).
 - `tampered-api` và `worker-mismatch` cùng sinh ra từ một sự việc (script vá `navigator`) → **họ `tamper`** ([06](06-scoring.md#họ-tín-hiệu)), chỉ tính tín hiệu nặng nhất. Cả hai **trực tiếp**: trình duyệt thật và extension phổ biến không vá các thuộc tính này. Trọng số 60 (< 70) có chủ đích: một mình chỉ `suspicious`, cần thêm bằng chứng trực tiếp họ khác.
 - Brave làm nhiễu `hardwareConcurrency` / `plugins` bằng mã native: getter vẫn native, nhưng **phải kiểm chứng giá trị trong Worker có khớp window không**. Brave, Firefox `resistFingerprinting`, Safari có Advanced Fingerprinting Protection nằm trong ma trận người thật ([00 §9](00-scope.md#9-kiểm-thử--definition-of-done)); lệch thì loại thuộc tính đó khỏi danh sách so sánh, không hạ cả tín hiệu.
 - CSP của site chặn `worker-src blob:` hoặc tạo Worker lỗi → không có giá trị, không tín hiệu (fail open). Worker chạy trong `requestIdleCallback` cùng phần WebGL, timeout 500 ms, huỷ ngay sau khi trả lời.
@@ -96,7 +96,7 @@ Script **chỉ đếm**, không lưu toạ độ hay nội dung phím.
 
 | id | Server kết luận khi | Trọng số |
 |---|---|---|
-| `behavior.untrusted-events` | Số event giả ở trên > 0 **và** page view không có tương tác trusted nào | 80 |
+| `behavior.untrusted-events` | Số event giả ở trên > 0 **và** page view không có tương tác trusted nào | 60 |
 | `behavior.click-without-pointer` | Page view có `click` không trusted mà **cả page view** không có tương tác nào | 50 |
 | `behavior.no-interaction` | **Ở cấp session:** ≥ 3 page view, mỗi trang hiển thị ≥ 2 giây, mà tổng tương tác = 0 | 40 |
 | `behavior.no-leave` | **Ở cấp session:** ≥ 3 beacon `load` mà 0 beacon `leave` / `load-leave`, **và** beacon `load` cuối đã cũ ≥ 60 giây. Trình duyệt thật gần như luôn bắn `pagehide` / `visibilitychange` khi rời trang; bot đóng context thẳng thì không. Điều kiện 60 giây vì Chrome và Firefox sao chép `sessionStorage` sang tab mở bằng Ctrl+click: khách mở 3 tab sản phẩm từ trang collection là 3 `load` cùng `sessionId` và 0 `leave` ngay lúc đó (kiểm chứng thêm trên Safari). Xét lại ở beacon kế tiếp và ở `getVerdict()` ([06](06-scoring.md#tổng-hợp-điểm)) | 40 |
@@ -113,7 +113,7 @@ Ca còn hở: người thật **không** tương tác trên trang có thư việ
 
 ## Không làm ở MVP1
 
-- Fingerprint canvas / audio / font (C4) — cần cho so sánh xuyên site, có ràng buộc quyền riêng tư → MVP4.
+- Fingerprint canvas / audio / font (C4) — cần cho so sánh xuyên site, có ràng buộc quyền riêng tư → MVP10.
 - Quỹ đạo chuột, nhịp phím (C5b) → MVP3.
 - Timezone so với quốc gia của IP (C3c) → MVP2 (cần DB GeoIP).
 
@@ -137,7 +137,7 @@ Ca còn hở: người thật **không** tương tác trên trang có thư việ
 | Script bắn `dispatchEvent(new MouseEvent('mousemove'))` để giả tương tác | `behavior.untrusted-events` |
 | Theme tự gọi `el.click()` / jQuery `.trigger('click')` / bắn `scroll` lúc tải, người thật có di chuột | Không tín hiệu hành vi |
 | Site có thư viện tự `dispatchEvent` `mousemove` / `keydown`, người thật có di chuột / chạm | Không `behavior.untrusted-events` |
-| Trang có accessibility overlay tự bắn `mousemove` / `keydown` lúc tải, người thật chỉ đọc, không tương tác | Ghi lại kết quả thực tế; có `behavior.untrusted-events` thì hạ trọng số xuống 60 trước pilot |
+| Trang có accessibility overlay tự bắn `mousemove` / `keydown` lúc tải, người thật chỉ đọc, không tương tác | Ghi lại kết quả thực tế; Có `behavior.untrusted-events` → `suspicious`, không `bot` (đã hạ trọng số xuống 60) |
 | Screen reader (NVDA browse mode, VoiceOver iOS) đi ≥ 3 trang, kích hoạt link | Không tín hiệu hành vi |
 | Puppeteer `page.click()` (di chuột trusted trước khi click) | Không `click-without-pointer` — ghi lại để không kỳ vọng sai |
 | Bot cuộn bằng `window.scrollTo`, không chuột / phím, ≥ 3 trang | `behavior.no-interaction` |

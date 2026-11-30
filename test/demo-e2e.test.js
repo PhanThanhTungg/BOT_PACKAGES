@@ -123,6 +123,48 @@ describe('express-demo e2e', () => {
     assert.equal((await login()).status, 429)
   })
 
+  // mvp4/00 T4.7 (a): giá sau middleware({ anonymousClearance: false })
+  const solve = async (sid) => {
+    const ch = JSON.parse((await req('GET', `/bd/c?site=demo${sid ? `&s=${sid}` : ''}`, { headers: CHROME })).body)
+    let n = 0
+    while (createHash('sha256').update(ch.salt + n).digest('hex') !== ch.challenge) n++
+    const body = JSON.stringify({ siteId: 'demo', ...(sid && { sessionId: sid }), salt: ch.salt, number: n, signature: ch.signature, exp: ch.exp })
+    return JSON.parse((await req('POST', '/bd/c', { headers: { ...CHROME, 'content-type': 'application/json' }, body })).body).token
+  }
+
+  test('T4.7 (a): client HTTP không session, kể cả đã giải bài không session → /api/price 403', async () => {
+    assert.equal((await req('GET', '/api/price?n=1', { headers: CHROME })).status, 403)
+    const token = await solve()
+    assert.ok(token)
+    assert.equal((await req('GET', '/api/price?n=1', { headers: { ...CHROME, 'x-bot-clearance': token } })).status, 403)
+    // Cùng token vẫn qua /api/login (route mặc định anonymousClearance: true)
+    const login = await req('POST', '/api/login', { headers: { ...CHROME, ...FORM, 'x-bot-clearance': token }, body: LOGIN })
+    assert.doesNotMatch(login.body, /challenge/)
+  })
+
+  test('T4.7 (a) giới hạn đã biết: beacon giả + tự giải PoW theo session → lấy được giá', async () => {
+    const sid = randomUUID()
+    await beacon(sid, 'load', {}, CHROME)
+    await sleep(300)
+    const r = await req('GET', '/api/price?n=2', { headers: { ...CHROME, 'x-bot-session': sid, 'x-bot-clearance': await solve(sid) } })
+    assert.equal(r.status, 200)
+    assert.deepEqual(JSON.parse(r.body), { price: 110_000 })
+  })
+
+  test('T4.7 (b): client HTTP không tải CSS mồi → từ trang 20 nhận trang xác minh; tải CSS mồi một lần → qua', async () => {
+    const headers = { ...CHROME, 'user-agent': CHROME_UA.replace('130.0', '130.1'), accept: 'text/html', 'sec-fetch-dest': 'document', 'sec-fetch-mode': 'navigate' }
+    const pages = []
+    for (let i = 1; i <= 20; i++) pages.push(await req('GET', `/p/${i}`, { headers }))
+    assert.deepEqual(pages.slice(0, 19).map((p) => p.status), Array(19).fill(200))
+    assert.equal(pages[19].status, 403)
+    assert.match(pages[19].body, /<link rel="stylesheet" href="\/_s\/site\.css\?r=[\w-]{8}">/)
+    assert.match(pages[19].body, /http-equiv="refresh"/)
+    const css = await req('GET', '/_s/site.css?r=AbCd-_12', { headers: { ...headers, accept: 'text/css,*/*;q=0.1', 'sec-fetch-dest': 'style' } })
+    assert.equal(css.status, 200)
+    assert.equal(css.headers['cache-control'], 'no-store')
+    assert.equal((await req('GET', '/p/1', { headers })).status, 200)
+  })
+
   test('form POST có ô bẫy bd_* mang giá trị (bot gọi form.submit() / điền mọi ô) → 204, không xử lý; ô bẫy rỗng → 200', async () => {
     const signup = (trap) => req('POST', '/signup', { headers: FORM, body: `name=A&email=a%40b.vn&password=x&bd_a1b2c3=${trap}` })
     assert.equal((await signup('')).status, 200)

@@ -1,8 +1,8 @@
-# 06 — Thu nhãn & dữ liệu đặc trưng (chuẩn bị cho MVP4–5)
+# 06 — Thu nhãn & dữ liệu đặc trưng (chuẩn bị cho MVP10–11)
 
 ## Mục đích
 
-MVP4 (hiệu chỉnh trọng số) và MVP5 (ML) cần **dữ liệu thật đã gắn nhãn**. Dữ liệu này cần thời gian để tích luỹ, nên thu ngay từ giai đoạn 2.0 ([00 §7](00-scope.md#7-kế-hoạch-triển-khai)).
+MVP10 (hiệu chỉnh trọng số) và MVP11 (ML) cần **dữ liệu thật đã gắn nhãn**. Dữ liệu này cần thời gian để tích luỹ, nên thu ngay từ giai đoạn 2.0 ([00 §7](00-scope.md#7-kế-hoạch-triển-khai)).
 
 Hai thứ cần có: **nhãn** (session này đúng là bot / người) và **đặc trưng** (các giá trị thô của session, lưu lâu hơn TTL 30 ngày của `sessions`).
 
@@ -21,8 +21,8 @@ Collection `labels` (của bên dùng): `{ siteId, sessionId, orderId?, label: "
 | `cancel-fraud` | fraud | Thấp | Đơn bị huỷ với lý do gian lận (bên dùng có hệ thống đơn hàng). Gian lận không đồng nghĩa với bot nên để nhãn riêng |
 | `completed-order` | human | **Yếu** | Đơn sau 30 ngày không bị huỷ / hoàn tiền / tranh chấp. Bot gom hàng vẫn trả tiền thật → `weight = 0.3` và loại các site có dấu hiệu bị gom hàng |
 
-**Lưu ý thiên lệch:** nhãn `honeypot` là sản phẩm của luật hiện tại. Mô hình học từ đó sẽ học lại luật. MVP5 xử lý bằng cách **không** cho tín hiệu dùng làm nhãn vào làm đầu vào ([MVP5 01](../mvp5/01-ml-model.md)).
-**Lưu ý rò nhãn qua môi trường chạy:** nếu ma trận bot chạy từ một dải IP cố định và QA ngồi một văn phòng, thì `asn`, `country`, `tzo`, kích thước cửa sổ… gắn chặt với nguồn nhãn. Mô hình sẽ học "ASN máy test = bot, ASN văn phòng = người" thay vì học bot. Vì vậy ma trận phải chạy qua nhiều mạng / cấu hình như bảng trên, và MVP5 không đưa đặc trưng mạng vào mô hình ([MVP5 01 §1](../mvp5/01-ml-model.md#1-dữ-liệu)).
+**Lưu ý thiên lệch:** nhãn `honeypot` là sản phẩm của luật hiện tại. Mô hình học từ đó sẽ học lại luật. MVP11 xử lý bằng cách **không** cho tín hiệu dùng làm nhãn vào làm đầu vào ([MVP11 01](../mvp11/01-ml-model.md)).
+**Lưu ý rò nhãn qua môi trường chạy:** nếu ma trận bot chạy từ một dải IP cố định và QA ngồi một văn phòng, thì `asn`, `country`, `tzo`, kích thước cửa sổ… gắn chặt với nguồn nhãn. Mô hình sẽ học "ASN máy test = bot, ASN văn phòng = người" thay vì học bot. Vì vậy ma trận phải chạy qua nhiều mạng / cấu hình như bảng trên, và MVP11 không đưa đặc trưng mạng vào mô hình ([MVP11 01 §1](../mvp11/01-ml-model.md#1-dữ-liệu)).
 
 ## 2. Phản hồi của chủ site
 
@@ -81,7 +81,7 @@ Script của bên dùng chạy các truy vấn aggregate trên DB của mình r�
 | Tỷ lệ "Không phải bot" / đơn bị gắn cờ, chia theo mức rủi ro | Thước đo gắn nhầm chính |
 | Tần suất từng tín hiệu trên session `human` có tương tác thật | Phát hiện luật gắn nhầm |
 | Tỷ lệ `human` theo họ trình duyệt / hệ điều hành / in-app browser | Phát hiện nhóm người dùng bị đối xử sai |
-| Số nhãn theo `source` và theo tuần | Theo dõi điều kiện bắt đầu hiệu chỉnh trọng số ([MVP4 00 §2](../mvp4/00-scope.md#2-điều-kiện-bắt-đầu)) |
+| Số nhãn theo `source` và theo tuần | Theo dõi điều kiện bắt đầu hiệu chỉnh trọng số ([MVP10 00 §2](../mvp10/00-scope.md#2-điều-kiện-bắt-đầu)) |
 
 ## Test case
 

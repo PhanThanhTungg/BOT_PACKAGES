@@ -7,5 +7,6 @@ const HIDE = [
   (a) => `<div style="position:absolute;width:0;height:0;overflow:hidden"><a ${a}>&#8203;</a></div>`,
 ]
 
-export const trapHtml = (href, r = Math.random()) =>
-  HIDE[Math.floor(r * HIDE.length)](`href="${href.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}" ${A}`)
+const escapeAttr = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+
+export const trapHtml = (href, r = Math.random()) => HIDE[Math.floor(r * HIDE.length)](`href="${escapeAttr(href)}" ${A}`)

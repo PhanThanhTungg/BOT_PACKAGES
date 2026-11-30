@@ -144,7 +144,7 @@ test('express trap: 404 rỗng no-store; prefetch / preview / cross-site không 
     assert.equal(r.headers.get('cache-control'), 'no-store')
     assert.equal(r.headers.get('set-cookie'), null)
   }
-  assert.equal(hits.length, 5) // <img> / <iframe> cùng site (review của khách) không tính
+  assert.equal(hits.length, 4) // <img> / <iframe> cùng site (review của khách), fetch / XHR (prefetch của site) không tính
 })
 
 test('trapHit không UA → cờ chỉ theo IP áp cho mọi UA cùng IP', async () => {

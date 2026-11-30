@@ -32,7 +32,7 @@ Proxy dân cư giữ cố định IP (sticky) vượt qua uy tín IP ([MVP2 01](
 | Mạng di động (CGNAT), `srflx` cùng nhà mạng | Cùng ASN, không dính |
 | Safari bật iCloud Private Relay | IP beacon có `ip.private-relay` → không xét |
 | VPN toàn hệ thống chuyển cả UDP (Cloudflare WARP, WireGuard, hầu hết VPN thương mại) | `srflx` cũng ra qua VPN, cùng ASN, không dính |
-| Proxy / VPN tích hợp trong trình duyệt chỉ chuyển HTTP (Opera VPN, Edge Secure Network, Chrome IP Protection) | Có thể dính → môi trường, tối đa `suspicious` như VPN chia luồng. **Kiểm khi làm T4.3**; ghi tỷ lệ theo họ trình duyệt trong shadow, > 1% trên nhóm nào thì bỏ qua nhóm đó như Private Relay |
+| Proxy / VPN tích hợp trong trình duyệt chỉ chuyển HTTP (Opera VPN, Edge Secure Network, Chrome IP Protection) | Có thể dính → môi trường, tối đa `suspicious` như VPN chia luồng. **Kiểm khi làm T10.3**; ghi tỷ lệ theo họ trình duyệt trong shadow, > 1% trên nhóm nào thì bỏ qua nhóm đó như Private Relay |
 | Anti-detect browser giả / tắt WebRTC | Không thấy — giới hạn đã biết |
 | Proxy dân cư có chuyển UDP (SOCKS5 UDP) | Không thấy |
 | Bot đóng context không gửi `leave`; page view gửi thẳng `load-leave` (script WebRTC chưa kịp chạy) | Không có `rtc` — giới hạn đã biết. Bot đóng context đã có `behavior.no-leave` |

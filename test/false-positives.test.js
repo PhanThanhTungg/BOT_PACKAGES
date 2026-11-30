@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate as tick } from 'node:timers/promises'
 import { createBotServer, memoryStore, toFeatures } from '@phanthanhtungg/bot-server'
-import { ipReputation, rangeSet } from '../packages/bot-server/src/ip-reputation.js'
+import { ipReputation, rangeSet } from '../packages/bot-server/src/signals/ip-reputation.js'
 
 // mvp2.1/01 — Private Relay, PoW theo IP, toFeatures
 const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
@@ -325,7 +325,7 @@ test('toFeatures: Brave qua HTTPS → ua.browser brave; Chrome không client.bra
   assert.equal(brave.ua.browser, 'brave')
   assert.equal(brave.client.brave, true)
   assert.equal(brave.privateRelay, false)
-  assert.equal(brave.featureVersion, 2)
+  assert.equal(brave.featureVersion, 4) // mvp4: navLoads / directLoads
   const chrome = await send('"Chromium";v="130", "Google Chrome";v="130"', RELAY_A)
   assert.equal(chrome.ua.browser, 'chrome')
   assert.ok(!('brave' in chrome.client))

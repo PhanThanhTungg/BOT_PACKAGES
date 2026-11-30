@@ -26,7 +26,7 @@ Khi `bot-server` không thấy request trang (site tĩnh trên CDN, nền tảng
 ## Xử lý ở server (`trapHit({ siteId, ip, ua, token })`)
 
 1. Adapter Express lấy `siteId`, `token` từ route, IP từ `req.ip` (cần `trust proxy` đúng như [03](03-ingest-api.md#lấy-ip)), UA từ header `User-Agent`. Không cần chữ ký: request đi thẳng vào backend của site.
-2. Request có header `Sec-Purpose` / `Purpose` chứa `prefetch` (trình duyệt prefetch / prerender theo Speculation Rules), `X-Purpose: preview` (Safari Top Hit) hoặc `X-Moz: prefetch` (Firefox) → adapter trả `404`, không gọi `trapHit`. Làm y như vậy với request có `Sec-Fetch-Site: cross-site`: URL bẫy bị nhúng hoặc điều hướng tới từ site khác ([§Rủi ro](#rủi-ro-dương-tính-giả)). Crawler đi theo link trong trang gửi `same-origin`, mở thẳng URL gửi `none`, thư viện HTTP không gửi header này → vẫn tính. Bên dùng tự gọi `trapHit` thì tự làm bước này.
+2. Request có header `Sec-Purpose` / `Purpose` chứa `prefetch` (trình duyệt prefetch / prerender theo Speculation Rules), `X-Purpose: preview` (Safari Top Hit) hoặc `X-Moz: prefetch` (Firefox) → adapter trả `404`, không gọi `trapHit`. Làm y như vậy với request có `Sec-Fetch-Dest` khác `document` (thiếu header thì vẫn tính): fetch / XHR (`empty`) là script prefetch của site — Quicklink trên Safari (không có `rel=prefetch`) prefetch link trong màn hình bằng XHR, không có `Sec-Purpose`; bấm link thật luôn là `document`. Và với request có `Sec-Fetch-Site: cross-site`: URL bẫy bị nhúng hoặc điều hướng tới từ site khác ([§Rủi ro](#rủi-ro-dương-tính-giả)). Crawler đi theo link trong trang gửi `same-origin`, mở thẳng URL gửi `none`, thư viện HTTP không gửi header này → vẫn tính. Bên dùng tự gọi `trapHit` thì tự làm bước này.
 3. `resolveSite(siteId)` trả `null` → trả `404`, không ghi.
 4. UA tự nhận bot tốt → xác thực như [04 §3](04-server-signals.md#3-xác-thực-bot-tốt-bằng-dns). Đã xác thực → gọi `onTrapHit` với `verified = true`, **không** gắn cờ.
 5. Còn lại: ghi cờ rồi gọi `onTrapHit({ siteId, ip, ua, source, verified: false })`. `source`: `js` (token là UUID), `robots` (token `r`, [§Bẫy robots.txt](#bẫy-robotstxt)), `static` (còn lại).
@@ -38,7 +38,7 @@ Khi `bot-server` không thấy request trang (site tĩnh trên CDN, nền tảng
 
 6. Trả `404` với body rỗng (như trang không tồn tại), `Cache-Control: no-store`, không đặt cookie.
 
-Cờ chỉ có hiệu lực **trong cùng site**. Dùng cờ bẫy của site này cho site khác là chuyện xuyên site (MVP4, C4).
+Cờ chỉ có hiệu lực **trong cùng site**. Dùng cờ bẫy của site này cho site khác là chuyện xuyên site (MVP10, C4).
 
 **Vì sao cờ IP + UA chỉ 40:** scraper luôn dùng UA phổ biến nhất (Chrome Windows bản mới). Người thật chung IP với nó (CGNAT di động, văn phòng, máy đang bị dùng làm proxy dân cư) và chung UA đó sẽ dính. Để 100 thì kẻ xấu chỉ cần gọi link bẫy từ một IP CGNAT là biến cả dải người dùng thành `bot` trong 24 giờ.
 
