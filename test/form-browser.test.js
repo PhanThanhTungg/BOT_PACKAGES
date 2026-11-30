@@ -25,7 +25,15 @@ const LOGIN = `<form data-bot-form="login" method="post" action="/submit">
 const OUTSIDE = `<form name="checkout" method="post" action="/submit">
   <input name="name" value="An"><input name="email" value="an@x.vn"><input name="address" value="1 Lê Lợi"></form>
   <button id="pay" onclick="document.forms[0].requestSubmit()">Thanh toán</button>`
-const PAGES = { contact: page(CONTACT), block: page(CONTACT, 'block'), login: page(LOGIN), outside: page(OUTSIDE), empty: page('<p>Không có form</p>') }
+// Form sản phẩm Shopify: <input name="id"> che thuộc tính form.id (LegacyOverrideBuiltIns)
+const PRODUCT = `<form method="post" action="/submit"><input type="hidden" name="id" value="123"><input name="quantity" value="1"><button>Thêm vào giỏ</button></form>`
+// Form login Shopify: không khai data-bot-form, chỉ có id
+const SHOP_LOGIN = `<form id="customer_login" method="post" action="/submit">
+  <input name="email"><input name="password" type="password"><button>Đăng nhập</button></form>`
+const PAGES = {
+  contact: page(CONTACT), block: page(CONTACT, 'block'), login: page(LOGIN), outside: page(OUTSIDE), empty: page('<p>Không có form</p>'),
+  product: page(PRODUCT + CONTACT), 'shop-login': page(SHOP_LOGIN),
+}
 
 // Client CDP tối thiểu qua WebSocket có sẵn của Node 22
 async function launch() {
@@ -265,5 +273,20 @@ describe('protectForms() trong Chrome thật', { skip: !CHROME && 'không tìm t
     await sleep(300)
     assert.deepEqual(b.errors, [])
     assert.equal(await b.evaluate('typeof __bd.protectForms'), 'function')
+  })
+
+  test('form có <input name="id"> (form sản phẩm Shopify) không làm dừng: form phía sau vẫn có ô bẫy', async () => {
+    await b.goto(base + '/product')
+    await b.waitFor(`document.querySelectorAll('input[name^="bd_"]').length == 2`)
+    assert.deepEqual(b.errors, [])
+  })
+
+  test('trình quản lý mật khẩu tự đăng nhập trên form có ô mật khẩu, không khai data-bot-form → formType login', async () => {
+    reset()
+    await b.goto(base + '/shop-login')
+    await b.evaluate(`document.querySelector('[name=email]').value = 'an@x.vn'; document.querySelector('[name=password]').value = 'p@ss'; document.querySelector('button').click()`)
+    const f = await waitBeacon()
+    await waitPost()
+    assert.equal(f.formType, 'login')
   })
 })

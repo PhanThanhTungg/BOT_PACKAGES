@@ -221,6 +221,33 @@ test('tự kiểm trust proxy: đủ 1000 beacon mà IP public chiếm đa số 
   assert.deepEqual(errors.filter((e) => /trust proxy/.test(e)), [])
 })
 
+// Cloudflare / Fastly / Akamai không nằm trong ip.datacenter: nhận ra qua X-Forwarded-For mà IP đang dùng không phải khách
+test('> 50% beacon có X-Forwarded-For mà IP không phải mục đầu (CDN trước, thiếu trust proxy) → onError 1 lần', async () => {
+  const send = (bot, ip, xff) => bot.collect({ body: beacon(), headers: { 'user-agent': 'UA', origin: ORIGIN, 'x-forwarded-for': xff }, ip })
+  const errors = []
+  const bot = make({ maxQueue: 1e6, onError: (e) => errors.push(e.message) })
+  for (let i = 0; i < 120; i++) await send(bot, '104.16.0.1', `14.0.0.${i}`)
+  assert.equal(errors.filter((e) => /trust proxy/.test(e)).length, 1)
+
+  // trust proxy đúng: IP = khách = mục đầu của XFF
+  const ok = []
+  const good = make({ maxQueue: 1e6, onError: (e) => ok.push(e.message) })
+  for (let i = 0; i < 120; i++) await send(good, `14.0.0.${i}`, `14.0.0.${i}, 104.16.0.1`)
+  assert.deepEqual(ok.filter((e) => /trust proxy/.test(e)), [])
+})
+
+// Endpoint khác domain: www / domain phụ chưa khai trong origins → mọi khách ở đó dính server.origin-mismatch mà không ai biết
+test('≥ 20 beacon / 10 phút từ một Origin chưa khai → onError 1 lần nêu origin đó', async () => {
+  const errors = []
+  const bot = make({ maxQueue: 1e6, onError: (e) => errors.push(e.message) })
+  const headers = { 'user-agent': 'UA', origin: 'https://www.shop.example', host: 'collector.example' }
+  for (let i = 0; i < 19; i++) await bot.collect({ body: beacon(), headers, ip: `14.0.1.${i}` })
+  assert.deepEqual(errors, [])
+  for (let i = 19; i < 30; i++) await bot.collect({ body: beacon(), headers, ip: `14.0.1.${i}` })
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /https:\/\/www\.shop\.example/)
+})
+
 test('> 50% beacon từ IP datacenter (CDN / LB trước mà thiếu trust proxy) → onError 1 lần, chỉ cảnh báo', async () => {
   const p = join(await mkdtemp(join(tmpdir(), 'srv-geo-')), 'x.mmdb')
   await writeFile(p, 'x')

@@ -17,7 +17,7 @@ test('build: bundle không chứa webdriver / cdc_ / __playwright…, ≤ 10 KB 
   }
 })
 
-test('bundle đã mã hoá vẫn phát hiện navigator.webdriver, cdc_, __playwright__binding__; khoá payload vẫn là webdriver', async () => {
+test('bundle đã mã hoá vẫn phát hiện navigator.webdriver, cdc_, __playwright__binding__; khoá payload vẫn là webdriver; biến cdc_ của site không tính', async () => {
   const g = globalThis, sent = [], idle = []
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible', prerendering: false, referrer: '', body: { insertAdjacentHTML() {} } })
   const win = new EventTarget()
@@ -25,6 +25,7 @@ test('bundle đã mã hoá vẫn phát hiện navigator.webdriver, cdc_, __playw
     self: g, window: g, document: doc, location: { pathname: '/' }, sessionStorage: {}, localStorage: {},
     addEventListener: win.addEventListener.bind(win), requestIdleCallback: (f) => idle.push(f),
     __playwright__binding__: () => {}, cdc_adoQpoasnfa76pfcZLmcfl_Array: [],
+    cdc_config: {}, // biến của site (trung tâm CDC, "change data capture"), không phải ChromeDriver
   })
   Object.defineProperty(g, 'navigator', { configurable: true, value: { userAgent: 'UA', webdriver: true, languages: ['vi'], sendBeacon: (_, b) => sent.push(JSON.parse(b)) } })
   console.debug = () => {}
@@ -35,4 +36,5 @@ test('bundle đã mã hoá vẫn phát hiện navigator.webdriver, cdc_, __playw
   assert.equal(load.signals.webdriver, true)
   assert.ok(load.signals.globals.includes('__playwright__binding__'))
   assert.ok(load.signals.globals.includes('cdc_adoQpoasnfa76pfcZLmcfl_Array'))
+  assert.ok(!load.signals.globals.includes('cdc_config'))
 })

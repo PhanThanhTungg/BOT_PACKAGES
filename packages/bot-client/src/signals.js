@@ -13,7 +13,9 @@ const GLOBALS = [
   S('__webdriver_evaluate'),
 ]
 const WD = S('webdriver')
-const CDC = new RegExp('^\\$?' + S('cdc_'))
+// Đúng mẫu ChromeDriver (`cdc_` + 22 ký tự + `_`, vd cdc_adoQpoasnfa76pfcZLmcfl_Array): biến / form `name` của site
+// bắt đầu bằng cdc_ (trung tâm CDC, "change data capture") không thành client.automation-globals (100)
+const CDC = new RegExp('^\\$?' + S('cdc_') + '[a-zA-Z0-9]{22}_')
 const API = [WD, 'plugins', 'mimeTypes', 'languages', 'hardwareConcurrency', 'deviceMemory']
 const RENDER = [
   ['HTMLCanvasElement', 'toDataURL'],

@@ -67,6 +67,10 @@ export function beacons(ctx) {
   const flooded = shared.flags('flood', { max: 100_000, ttl: 3_600_000 }) // ip + hash(ua) từng bị giới hạn → rate.ip-flood
   const notified = new LRUCache({ max: 100_000, ttl: 60_000 }) // onRateLimit tối đa 1 lần / IP / phút (mỗi instance)
   const httpWarned = new LRUCache({ max: 10_000 }) // cảnh báo Origin http://<Host> chưa khai: 1 lần / site (mỗi instance)
+  // Origin chưa khai (www, domain phụ khi endpoint khác domain): ≥ 20 beacon / 10 phút mới cảnh báo — site khác bắn hộ
+  // vài beacon không làm ngập onError. 1 lần / site + origin (mỗi instance)
+  const mismatchPerOrigin = counter('origin-x', 600)
+  const originWarned = new LRUCache({ max: 10_000 })
 
   // 05: cờ bẫy. siteId + sessionId → hash(ua) của lượt bấm; ipKey → token của lượt bấm
   const trapSessions = shared.flags('trap-s', { max: 100_000, ttl: DAY })
@@ -116,6 +120,15 @@ export function beacons(ctx) {
       ids.push('honeypot.ip-ua')
     }
     return ids
+  }
+
+  async function warnOrigin(siteId, origin) {
+    const k = siteId + '\n' + origin
+    if (originWarned.has(k) || (await count(mismatchPerOrigin, k)) < 20) return
+    originWarned.set(k, true)
+    report(new Error(`bot-server: site '${siteId}' nhận nhiều beacon từ Origin ${origin.slice(0, 200)} `
+      + 'chưa khai trong `origins` — khách ở đó bị gắn server.origin-mismatch; '
+      + 'khai vào `origins` nếu đó là domain của site'))
   }
 
   // mvp4/02 §2 chốt chặn theo site: Referrer-Policy: no-referrer làm mọi khách đều "vào thẳng"
@@ -289,7 +302,7 @@ export function beacons(ctx) {
           if (byIp) await countBad(ip, ipb)
           return
         }
-        trust.track(ip) // chỉ beacon hợp lệ: POST rác không đẩy được tỷ lệ IP private
+        trust.track(ip, headers['x-forwarded-for']) // chỉ beacon hợp lệ: POST rác không đẩy được tỷ lệ IP private
 
         // --- Origin ---
         // Cùng host qua https luôn hợp lệ (site quên khai www / apex). http:// phải khai trong origins:
@@ -322,7 +335,10 @@ export function beacons(ctx) {
         }
 
         const extra = []
-        if (mismatch && !nullOrigin && !httpSelf) extra.push('server.origin-mismatch')
+        if (mismatch && !nullOrigin && !httpSelf) {
+          extra.push('server.origin-mismatch')
+          await warnOrigin(beacon.siteId, origin)
+        }
         if (httpSelf && !httpWarned.has(beacon.siteId)) {
           httpWarned.set(beacon.siteId, true)
           report(new Error(`bot-server: site '${beacon.siteId}' nhận beacon từ ${origin} nhưng \`origins\` chưa khai — `

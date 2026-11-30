@@ -148,6 +148,22 @@ test('Googlebot đã xác thực crawl 25 trang → không onNoScriptTraffic, kh
 })
 
 // mvp4/01 — CSS mồi (A9)
+// coccocbot (máy tìm kiếm số 2 VN), bot xem trước link của Zalo / Facebook: tự khai tên, không tải CSS mồi.
+// html.no-assets tìm scraper giấu mặt — bot tự khai đã có nhãn declared-bot, site tự chọn chính sách
+test('bot tự khai tên (coccocbot, facebookexternalhit) 25 trang, không tải CSS mồi → không html.no-assets', async () => {
+  const { bot, run } = make()
+  const mw = bot.middleware({ siteId: 'demo', html: true })
+  const bots = [
+    'Mozilla/5.0 (compatible; coccocbot-web/1.0; +http://help.coccoc.com/searchengine)',
+    'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+  ]
+  for (const ua of bots) {
+    let r
+    for (let i = 1; i <= 25; i++) r = (await run(mw, { headers: { ...NAV, 'user-agent': ua }, path: `/p/${i}` })).bot
+    assert.ok(!r.reasons.includes('html.no-assets'), ua)
+  }
+})
+
 test('25 trang, có 1 lượt tải CSS mồi, không beacon → chỉ html.no-beacon', async () => {
   const { bot, run, hits } = make()
   const mw = bot.middleware({ siteId: 'demo', html: true })

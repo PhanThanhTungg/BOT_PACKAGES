@@ -279,3 +279,27 @@ test('/bd/c có hạn mức theo IP: vượt challengeRateLimitPerIp → false (
   assert.equal(reads, 12)
   assert.ok(await bot.issueChallenge({ siteId: 'demo', ua: CHROME, ip: '14.0.0.10' }))
 })
+
+// Bot proxy dân cư làm cạn hạn mức gốc của IP CGNAT → chỉ UA của nó bị 403, người cùng IP khác UA vẫn nhận bài
+test('/bd/c: hạn mức gốc theo IP + UA — bot vượt mức không làm người cùng IP khác UA bị 403', async () => {
+  const { bot } = make({ challengeRateLimitPerIp: 3 })
+  const ask = (ua) => bot.issueChallenge({ siteId: 'demo', ua, ip: '14.0.0.12' })
+  for (let i = 0; i < 3; i++) assert.ok((await ask(CHROME)).challenge)
+  assert.equal(await ask(CHROME), false)
+  assert.ok((await ask(FIREFOX)).challenge)
+})
+
+test('resolveSite / store lỗi → issueChallenge / redeemChallenge trả false (403), checkRequest vẫn chấm; lỗi qua onError, không ném', async () => {
+  const errors = []
+  const boom = async () => { throw new Error('db down') }
+  const ok = make()
+  const sid = await ok.session({ age: 10_000 })
+  const c = await ok.bot.issueChallenge({ siteId: 'demo', sessionId: sid, ua: CHROME, ip: '14.0.0.13' })
+
+  const { bot } = make({ resolveSite: boom, store: { ...memoryStore(), getSession: boom }, onError: (e) => errors.push(e.message) })
+  assert.equal(await bot.issueChallenge({ siteId: 'demo', ua: CHROME, ip: '14.0.0.13' }), false)
+  const redeem = { siteId: 'demo', sessionId: sid, salt: c.salt, number: solve(c), signature: c.signature, exp: c.exp }
+  assert.equal(await bot.redeemChallenge({ ...redeem, ua: CHROME, ip: '14.0.0.13' }), false)
+  assert.equal((await bot.checkRequest({ siteId: 'demo', ip: '14.0.0.13', headers: BROWSER })).type, 'human')
+  assert.deepEqual(errors, ['db down', 'db down', 'db down'])
+})

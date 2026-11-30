@@ -90,7 +90,8 @@ test('chốt chặn theo site: beacon lệch Origin (site khác bắn hộ) khô
   const { visit, errors } = make()
   for (let i = 0; i < 100; i++) await visit(direct(5), undefined, { ...HEADERS, origin: 'https://evil.example' })
   assert.equal(hit(await visit(direct(5))), true)
-  assert.deepEqual(errors, [])
+  // Cảnh báo Origin chưa khai vẫn có (500 beacon từ evil.example); luật nav không bị tắt
+  assert.deepEqual(errors.filter((m) => m.startsWith('nav.direct-entry')), [])
 })
 
 test('chốt chặn theo site: đã tắt thì giữ tắt 24 giờ, kể cả khi bộ đếm của site vừa đặt lại', async (t) => {

@@ -4,7 +4,7 @@ import { sha256 } from './net.js'
 const hasKey = (key) => key != null && key !== ''
 
 // mvp2/05: bộ đếm kết quả login do site báo.
-// Chỉ giữ sha256(siteId + key viết thường), TTL ≤ 15 phút, không ghi vào store.
+// Chỉ giữ sha256(siteId + key đã chuẩn hoá), TTL ≤ 15 phút, không ghi vào store.
 export function authAttack({ opts, store, report, shared, counter, sessions }) {
   const { onAuthAttack } = opts
   const AUTH = {
@@ -23,7 +23,8 @@ export function authAttack({ opts, store, report, shared, counter, sessions }) {
   const routeFails = counter('af-rf', 900)
   const attackNotified = shared.flags('af-attack', { max: 10_000, ttl: 900_000 }) // onAuthAttack 1 lần / route / 15 phút
 
-  const keyHash = (site, key) => sha256(site + String(key).toLowerCase())
+  // Dấu cách thừa (bàn phím iOS sau email gợi ý), NFC / NFD (bộ gõ tiếng Việt) → cùng một tài khoản
+  const keyHash = (site, key) => sha256(site + String(key).trim().normalize('NFC').toLowerCase())
   const isAttack = (attempts, fails) => attempts >= AUTH.routeAttempts && fails / attempts >= AUTH.routeFailRatio
 
   return {

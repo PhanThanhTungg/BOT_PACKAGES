@@ -34,7 +34,8 @@ export function requests(ctx) {
   // packages §5, 00 §4 bước 1: luật UA + header + uy tín IP trên một request — dùng chung cho checkRequest() và middleware().
   // waitDns = false: middleware không chờ DNS xác thực bot tốt (chỉ dùng kết quả đã cache).
   async function requestSignals({ siteId, ip, ua, headers, method, url, waitDns = true }) {
-    const site = typeof siteId == 'string' ? await sites.fetch(siteId) : undefined
+    // resolveSite lỗi: báo onError, chấm tiếp như site chưa khai origins (checkRequest không ném)
+    const site = typeof siteId == 'string' ? await sites.fetch(siteId).catch(report) : undefined
     const origins = Array.isArray(site?.origins) ? site.origins : undefined
     const verifyIp = !trust.off
     const s = await signalsOf({ ip, ua, headers, beacon: false, verifyIp, method, url, waitDns, origins, siteId })
@@ -75,8 +76,10 @@ export function requests(ctx) {
   // beacon và _bds: một beacon giả không miễn được. Chỉ báo cáo qua hook + reason trọng số 0: không ghi session, không chặn.
   async function htmlCheck(req, res, withCookie) {
     const c = reqCtx.get(req)
-    // skip / lỗi / IP không đáng tin / bot tốt đã xác thực (Googlebot… không phải scraper ẩn)
-    if (!c || !c.ip || c.verified) return
+    // skip / lỗi / IP không đáng tin / bot tốt đã xác thực / bot tự khai tên (coccocbot, bot xem trước link):
+    // luật tìm scraper giấu mặt, bot tự khai đã có nhãn declared-bot
+    const declared = req.bot.reasons.some((r) => r === 'ua.known-bot' || r === 'ua.ai-crawler')
+    if (!c || !c.ip || c.verified || declared) return
     // Trình duyệt prefetch HTML mà chưa tải CSS
     const h = req.headers
     if (/prefetch|prerender/i.test(`${h['sec-purpose'] ?? ''} ${h.purpose ?? ''}`)) return
@@ -176,9 +179,9 @@ export function requests(ctx) {
         }
         if (!s) ids.push('api.no-session')
 
-        // Route = baseUrl + path, không query.
+        // Route = baseUrl + path, không query; 256 ký tự đầu: path dài ngẫu nhiên không giữ được RAM qua khoá bộ đếm.
         // shortcut: path có id (/items/123) đếm riêng từng id — gom theo req.route nếu cần
-        const route = (req.baseUrl ?? '') + (req.path ?? url.split('?')[0])
+        const route = ((req.baseUrl ?? '') + (req.path ?? url.split('?')[0])).slice(0, 256)
         const ipb = ipBucket(ip)
         const relay = isRelay(ip, !trust.off)
         ids.push(...(await rateSignals(req, { site, session: s, route, ipb, relay, apiRateLimit, authKey })))

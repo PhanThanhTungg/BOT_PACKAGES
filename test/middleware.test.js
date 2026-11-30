@@ -122,6 +122,16 @@ test('apiRateLimit theo route: login 3 / phút / session, IP 5; null = không đ
   assert.ok(!r.reasons.some((x) => x.startsWith('api.burst')))
 })
 
+// Khoá bộ đếm chứa route: path 8 KB ngẫu nhiên mỗi request không được giữ hàng trăm MB RAM
+test('route dài chỉ lấy 256 ký tự đầu làm khoá bộ đếm: hai path chỉ khác phần sau vẫn chung hạn mức', async () => {
+  const { bot, session, run } = make()
+  const mw = bot.middleware({ siteId: 'demo', apiRateLimit: { session: 1, ip: 100 } })
+  const h = { ...BROWSER, 'x-bot-session': await session() }
+  const long = '/x' + 'a'.repeat(300)
+  await run(mw, { headers: h, path: long + '1' })
+  assert.ok((await run(mw, { headers: h, path: long + '2' })).reasons.includes('api.burst-session'))
+})
+
 test('store lỗi → req.bot vẫn có giá trị (unknown), onError', async () => {
   const store = { ...memoryStore(), getSession: async () => { throw new Error('db down') } }
   const { bot, run, errors } = make({ store })

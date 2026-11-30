@@ -7,7 +7,13 @@ const LISTEN = { capture: true, passive: true }
 const isText = (el) => el.tagName == 'TEXTAREA' || (el.tagName == 'INPUT' && !NOT_TEXT.test(el.type))
 const countFilled = (form, trap) =>
   [...form.elements].filter((el) => el !== trap && el.value && isText(el) && el.getClientRects().length).length
-const formType = (f) => (f.dataset.botForm || f.getAttribute('name') || f.id || '').slice(0, 32)
+// getAttribute: <input name="id"> (form sản phẩm Shopify) che f.id.
+// Có ô mật khẩu → login: trình quản lý mật khẩu tự điền và tự gửi (form.untrusted-fill), cả khi site không khai
+// data-bot-form. Form đăng ký muốn xét đủ thì khai data-bot-form="signup"
+const formType = (f) => {
+  const login = f.querySelector('input[type=password]') && 'login'
+  return (f.dataset.botForm || login || f.getAttribute('name') || f.getAttribute('id') || '').slice(0, 32)
+}
 
 // Cùng cách ẩn với link bẫy: đẩy ra ngoài màn hình, không opacity / display:none
 function addTrap(form) {
@@ -78,9 +84,12 @@ export function formTraps(send, clicks) {
     (self.requestIdleCallback || setTimeout)(() => {
       try {
         for (const f of doc.querySelectorAll(selector)) {
-          if (f.tagName != 'FORM' || forms.has(f)) continue
-          const trap = addTrap(f)
-          forms.set(f, { trap, mode, type: formType(f), first: null, trusted: 0 })
+          // Từng form: ô tên lạ (name="getAttribute"…) che thuộc tính của form này không bỏ các form sau
+          try {
+            if (f.tagName != 'FORM' || forms.has(f)) continue
+            const type = formType(f)
+            forms.set(f, { trap: addTrap(f), mode, type, first: null, trusted: 0 })
+          } catch {}
         }
       } catch {}
     })

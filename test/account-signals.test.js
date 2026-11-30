@@ -58,6 +58,18 @@ test('người thật thử 3 email khác nhau → không auth.multi-key-session
   assert.ok(!(await login({ sid })).reasons.includes('auth.multi-key-session'))
 })
 
+// Bàn phím iOS thêm dấu cách sau email gợi ý; bộ gõ tiếng Việt có thể ra dạng dựng sẵn hoặc tổ hợp (NFC / NFD)
+test('một email gõ 5 kiểu (dấu cách đầu / cuối, NFC / NFD) → một tài khoản, không auth.multi-key-session', async () => {
+  const { session, login } = make()
+  const sid = await session()
+  const nfc = 'tiến@x.vn'
+  const nfd = nfc.normalize('NFD')
+  for (const email of [nfc, nfc + ' ', ' ' + nfc, nfd, nfd + ' ']) await login({ sid, email, ok: false })
+  const r = await login({ sid })
+  assert.equal(r.type, 'human')
+  assert.ok(!r.reasons.includes('auth.multi-key-session'))
+})
+
 test('một session thử 10 tài khoản → auth.multi-key-session → bot ở request kế tiếp, ghi vào session', async () => {
   const { store, session, login, changes } = make()
   const sid = await session()

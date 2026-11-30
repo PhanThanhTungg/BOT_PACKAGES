@@ -27,7 +27,8 @@ const ipTag = (ip) => sha256('ip\n' + ipBucket(ip)).slice(0, 22)
 const mac = (key, s) => createHmac('sha256', key).update(s).digest('base64url')
 
 /** mvp2/03: PoW + clearance. Không có clearanceSecret → tắt hẳn (`enabled` = false). */
-export function challenges({ opts, store, sites, shared, limiters, counter, ipInfo, isRelay, trust, sessions }) {
+export function challenges(ctx) {
+  const { opts, store, report, sites, shared, limiters, counter, ipInfo, isRelay, trust, sessions } = ctx
   const { challengeRateLimitPerIp = 120 } = opts
   // Phần tử đầu dùng để ký, mọi phần tử dùng để kiểm (xoay khoá).
   const secrets = [opts.clearanceSecret].flat().filter((k) => typeof k == 'string' && k)
@@ -39,9 +40,13 @@ export function challenges({ opts, store, sites, shared, limiters, counter, ipIn
   // (một bot.challenge() ≤ 6 request), còn đây là trần số clearance một IP mua được.
   // mvp2.1/01 §2: hai lớp — chung (×5, mọi lượt, trước khi đọc store) và gốc (lượt không phải
   // session human cùng UA, xét sau khi đã đọc session). CGNAT người thật tới ~300 lượt mới 403. Relay: cả hai ×10.
+  // Gốc khoá theo IP + UA: bot proxy dân cư làm cạn hạn mức của một IP CGNAT thì chỉ UA của nó bị 403
   const chAll = limiters('rl-ch-all', challengeRateLimitPerIp * 5, 600)
   const chBase = limiters('rl-ch', challengeRateLimitPerIp, 600)
-  const over = (lim, ip) => !trust.off && limited(lim(isRelay(ip, true)), ipBucket(ip))
+  const over = (lim, ip, ua) => {
+    const key = ipBucket(ip) + (ua ? '\n' + uaHash(ua) : '')
+    return !trust.off && limited(lim(isRelay(ip, true)), key)
+  }
 
   const solvedPerIp = shared.limiter('ch-ok', 1, 600)
   const solvedHumanPerIp = shared.limiter('ch-ok-h', 1, 600)
@@ -64,6 +69,16 @@ export function challenges({ opts, store, sites, shared, limiters, counter, ipIn
     const [a, b] = await Promise.all([points(solvedPerIp, k), points(solvedHumanPerIp, k)])
     const scaled = base * 2 ** (Math.floor(a / CH_STEP) + Math.floor(b / CH_STEP_HUMAN))
     return Math.min(scaled, Math.max(base, CH_MAX))
+  }
+
+  // Lỗi store / resolveSite → onError rồi 403; không ném ra adapter (adapter chỉ thấy 403, không ai biết vì sao)
+  const safe = (f) => async (a) => {
+    try {
+      return await f(a)
+    } catch (e) {
+      report(e)
+      return false
+    }
   }
 
   return {
@@ -94,7 +109,7 @@ export function challenges({ opts, store, sites, shared, limiters, counter, ipIn
      * 03 §1 bước 2. null = tắt (không clearanceSecret → 404); false = 403; { retryAfter } khi session chưa được ghi.
      * Session khác UA / đã là bot vẫn nhận bài bình thường, chỉ không bao giờ được cấp clearance (không lộ lý do).
      */
-    async issueChallenge({ siteId, sessionId, ua, ip } = {}) {
+    issueChallenge: safe(async ({ siteId, sessionId, ua, ip } = {}) => {
       if (!secrets.length) return null
       ip = normIp(ip)
       if (await over(chAll, ip)) return false
@@ -108,7 +123,7 @@ export function challenges({ opts, store, sites, shared, limiters, counter, ipIn
       // retryAfter trước hạn mức gốc: login.html xin bài trước khi beacon load tới,
       // không phát bài nên chỉ cần chAll (mvp2.1/01 §2)
       if (sessionId && !s) return { retryAfter: 1 }
-      if (!human && (await over(chBase, ip))) return false
+      if (!human && (await over(chBase, ip, ua))) return false
 
       // Một beacon giả là có session human → bài human chỉ cho session đủ tuổi
       const mature = human && Date.now() - s.firstSeen >= MATURE_MS
@@ -120,10 +135,10 @@ export function challenges({ opts, store, sites, shared, limiters, counter, ipIn
       const exp = Date.now() + CHALLENGE_TTL
       const signature = mac(secrets[0], [challenge, siteId, sid, exp].join('\n'))
       return { algorithm: 'SHA-256', challenge, salt, maxNumber: max, signature, exp }
-    },
+    }),
 
     /** 03 §1 bước 4. null = tắt; false = 403 (sai / hết hạn / đã dùng / session không được cấp); { token, maxAge }. */
-    async redeemChallenge({ siteId, sessionId, salt, number, signature, exp, ua, ip } = {}) {
+    redeemChallenge: safe(async ({ siteId, sessionId, salt, number, signature, exp, ua, ip } = {}) => {
       if (!secrets.length) return null
       ip = normIp(ip)
       ua = uaOf(ua)
@@ -145,7 +160,7 @@ export function challenges({ opts, store, sites, shared, limiters, counter, ipIn
       const s = sid ? await store.getSession(siteId, sid) : null
       const ok = !sid || (s && sessions.usable(s, ua, ip) && s.type !== 'bot')
       const human = !!s && ok && s.typeRank === 0 // usable() đã so UA
-      if (!human && (await over(chBase, ip))) return false
+      if (!human && (await over(chBase, ip, ua))) return false
       if (!ok) return false
 
       const net = ipInfo(ip, !trust.off)
@@ -166,6 +181,6 @@ export function challenges({ opts, store, sites, shared, limiters, counter, ipIn
       }
       const payload = Buffer.from(JSON.stringify(claims)).toString('base64url')
       return { token: payload + '.' + mac(secrets[0], payload), maxAge }
-    },
+    }),
   }
 }
