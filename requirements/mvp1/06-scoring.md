@@ -45,12 +45,13 @@ Vài tín hiệu khác nhau thật ra sinh ra từ **một** sự việc; cộng
 | `tamper` | `client.tampered-api`, `client.worker-mismatch`, `client.state-changed` (MVP2.1) | Script của bot vá thuộc tính `navigator`: getter không còn native và Worker không được vá cùng lúc |
 | `pageviews` | `rate.pageviews-high`, `rate.pageviews-very-high` | Cùng một session lướt nhanh; vượt ngưỡng sau thay ngưỡng trước |
 | `tz` (MVP2) | `client.tz-utc`, `client.tz-mismatch` | Máy để múi giờ khác nơi truy cập |
-| `hdr` (MVP2.1) | `header.no-sec-fetch`, `header.no-client-hints` | Request thiếu header Chromium hiện đại: trang HTTP, proxy / CDN / antivirus bỏ header, trình duyệt Chromium cũ / của hãng điện thoại |
+| `hdr` (MVP2.1) | `header.no-sec-fetch`, `header.no-client-hints`, `header.no-accept-encoding` | Request thiếu header Chromium hiện đại: trang HTTP, proxy / CDN / antivirus bỏ header, trình duyệt Chromium cũ / của hãng điện thoại |
+| `untrusted` | `behavior.untrusted-events`, `behavior.click-without-pointer` | Script của trang / extension dispatch sự kiện giả khi khách chưa tương tác: app trì hoãn JS, theme gọi `el.click()`, trình quản lý mật khẩu tự gửi form |
 | `mouse` (MVP3) | `behavior.robotic-mouse`, `behavior.synthetic-input` | Cùng một luồng `pointermove` do máy tạo |
 | `xshop` (MVP10) | `xshop.fingerprint-bot`, `xshop.ip-bot` | Cùng một việc: thiết bị / IP đã bị bắt ở site khác |
 | `ml` (MVP11) | `ml.high`, `ml.very-high` | Cùng một dự đoán của mô hình |
 
-- Không gộp các tín hiệu header thiếu khác (`header.no-accept-language`, `header.no-accept-encoding`): mỗi header thiếu là một bằng chứng độc lập rằng request không do trình duyệt gửi. Ngoại lệ là họ `hdr` (MVP2.1): thiếu cả Sec-Fetch lẫn Client Hints là **một** sự việc, vì mọi nguyên nhân của người thật (trang HTTP, proxy bỏ header, trình duyệt cũ) đều làm mất cả hai cùng lúc. Trước MVP2.1 hai tín hiệu này là hai họ, nên người thật gặp một trong các nguyên nhân trên ra `bot` (80) ngay request đầu. Đánh đổi: script mang UA Chrome tự thêm `Accept-Language` / `Accept-Encoding` chỉ còn `suspicious` (40) → challenge.
+- Không gộp `header.no-accept-language`: thiếu header này là bằng chứng độc lập rằng request không do trình duyệt gửi. `header.no-accept-encoding` thì vào họ `hdr`: proxy / antivirus chặn HTTPS bỏ nó cùng lúc với Sec-Fetch / Client Hints; script UA Chrome thiếu Accept-Language vẫn đủ hai họ. Ngoại lệ là họ `hdr` (MVP2.1): thiếu cả Sec-Fetch lẫn Client Hints là **một** sự việc, vì mọi nguyên nhân của người thật (trang HTTP, proxy bỏ header, trình duyệt cũ) đều làm mất cả hai cùng lúc. Trước MVP2.1 hai tín hiệu này là hai họ, nên người thật gặp một trong các nguyên nhân trên ra `bot` (80) ngay request đầu. Đánh đổi: script mang UA Chrome tự thêm `Accept-Language` / `Accept-Encoding` chỉ còn `suspicious` (40) → challenge.
 - Tín hiệu mới cùng nguồn với một họ đã có thì đưa vào họ đó.
 - Tín hiệu riêng của bên dùng (MVP2, `extraSignals`) tự khai họ của mình ([../mvp2/08 §2](../mvp2/08-scoring.md#2-quy-tắc-mới)).
 

@@ -93,7 +93,7 @@ Mọi bộ đếm, cờ và ràng buộc theo IP (ở đây, [03](03-ingest-api.
 | id | Điều kiện | Trọng số |
 |---|---|---|
 | `rate.pageviews-high` | Session có > 30 page view / phút | 40 |
-| `rate.pageviews-very-high` | > 90 page view / phút (thay cho dòng trên) | 80 |
+| `rate.pageviews-very-high` | > 90 page view / phút (thay cho dòng trên), chỉ gắn ở beacon load có `nav` (load của document). Đổi route SPA vẫn đếm nhưng chỉ tới dòng trên: người lật gallery bằng phím không thành `bot` | 80 |
 | `rate.sessions-per-ip` | Một IP có > 50 session mới / 10 phút trên cùng site | 40 |
 | `rate.single-page-sessions` | Một IP + UA có > 20 session mới / 10 phút trên cùng site **và** 0 beacon `leave` / `load-leave` từ IP + UA đó trong cửa sổ | 40, **trực tiếp** |
 | `rate.ip-flood` | IP + UA của beacon từng bị giới hạn tần suất ở ingest trong 1 giờ qua ([03](03-ingest-api.md)) | 40 |

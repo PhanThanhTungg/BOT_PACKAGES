@@ -121,7 +121,7 @@ Chưa có bản ghi nào. Cần chạy tay trên thiết bị thật, ở **cả
 
 ### `express-demo` còn thiếu trang
 
-- [ ] **Trang SPA** đổi route bằng `pushState`: người thật đi ≥ 5 route ra `human`; Playwright đi > 90 route / phút ra `bot` (`rate.pageviews-very-high`). Hiện `public/` không có trang nào dùng `pushState`.
+- [ ] **Trang SPA** đổi route bằng `pushState`: người thật đi ≥ 5 route ra `human`; Playwright đi > 90 route / phút có `rate.pageviews-high` (đổi route SPA không gắn `rate.pageviews-very-high`). Hiện `public/` không có trang nào dùng `pushState`.
 - [ ] **1–2 trang có thư viện tự `dispatchEvent`** (kiểu app trì hoãn JS, accessibility overlay), gồm cả ca người thật chỉ đọc, không tương tác. Hiện chưa có.
 - [ ] Link bẫy tĩnh mới có ở `index.html`; các trang `/p/:n` (dùng để thử `wget -r`) chưa có.
 
