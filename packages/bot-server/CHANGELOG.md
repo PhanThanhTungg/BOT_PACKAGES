@@ -38,6 +38,7 @@ Bản shadow đầu tiên của MVP3 cũng là bản npm đầu tiên chứa cod
   - Trần độ khó PoW theo IP 5.000.000 → **1.000.000**: khách trên IP CGNAT không phải giải ~30 giây trên Android tầm trung.
   - Beacon lệch phiên bản bị bỏ nhưng không còn tính vào hạn mức beacon hỏng theo IP (trước: client cache cũ làm rơi cả beacon hợp lệ của người cùng IP).
   - UA Android WebView bỏ `; wv` nhưng còn `Version/4.0 Chrome/` (app ghi đè UA) không còn bị xét `header.no-sec-fetch` / `header.no-client-hints`: WebView đó không gửi `sec-ch-ua` → khách in-app dính `suspicious`, thêm một họ trực tiếp là `bot`.
+  - `bot-client`: UA đổi trong cùng tab (Chrome cập nhật rồi khôi phục tab, bật "trang cho máy tính") → tạo `sessionId` mới. Trước: session gắn UA cũ nên server bỏ mọi beacon của tab, không cấp clearance theo session → route `anonymousClearance: false` không bao giờ qua.
 - **Chữ ký Web Bot Auth sai / hết hạn không còn là `bot`.** Trước: `ua.fake-good-bot` (100, trực tiếp) → `bot`. Nay: `agent.signature-invalid` (0, môi trường) rồi xét tiếp như request không ký. `Signature-Agent` của agent đã biết mà thiếu `Signature` / `Signature-Input` cũng là `agent.signature-invalid`.
 - **Site không khai `origins` → không xét Web Bot Auth** (không `good-bot`, không `agent.signature-invalid`); `onError` nhắc một lần / site. `@authority` / `@target-uri` chỉ lấy từ host + scheme trong `site.origins`, không còn từ header `Host`. Khai đủ mọi host (`www` và apex, kèm port).
 - Beacon tới endpoint khác domain có chữ ký không khớp `origins` → như không ký.

@@ -235,3 +235,20 @@ test('trang HTTP / trình duyệt cũ (không có crypto.randomUUID) vẫn gửi
   assert.deepEqual(types(), ['load'])
   for (const k of ['visitorId', 'sessionId', 'pageviewId']) assert.match(sent[0][k], /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
 })
+
+test('UA đổi trong cùng tab (Chrome cập nhật rồi khôi phục tab, "trang cho máy tính") → sessionId mới; cùng UA / tab cũ chưa ghi UA → giữ', () => {
+  g.sessionStorage = { _bd_s: 'old', _bd_u: 'UA' }
+  assert.equal(init(opts).sessionId, 'old')
+
+  g.__bd = undefined
+  g.sessionStorage = { _bd_s: 'old' } // tab mở từ bản client cũ
+  assert.equal(init(opts).sessionId, 'old')
+  assert.equal(g.sessionStorage._bd_u, 'UA')
+
+  g.__bd = undefined
+  g.sessionStorage = { _bd_s: 'old', _bd_u: 'UA cũ' }
+  const bot = init(opts)
+  assert.notEqual(bot.sessionId, 'old')
+  assert.equal(g.sessionStorage._bd_s, bot.sessionId)
+  assert.equal(g.sessionStorage._bd_u, 'UA')
+})

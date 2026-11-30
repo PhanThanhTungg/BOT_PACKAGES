@@ -20,6 +20,17 @@ const id = (store, k) => {
   }
 }
 
+// Server gắn session với UA tạo ra nó. UA đổi trong cùng tab (Chrome cập nhật rồi khôi phục tab, bật "trang cho máy tính")
+// → session cũ bỏ mọi beacon, không cấp clearance → tab mắc kẹt. Tạo session mới. Tab chưa ghi UA (client cũ) thì giữ
+const sessionFor = (ua) => {
+  try {
+    const s = sessionStorage
+    if (s._bd_u != null && s._bd_u !== ua) delete s._bd_s
+    s._bd_u = ua
+  } catch {}
+  return id('sessionStorage', 's')
+}
+
 const consented = (consent) => {
   try {
     return (consent ?? (() => true))() !== false
@@ -60,7 +71,7 @@ export function init(opts = {}) {
 
     const doc = document
     const bot = (self.__bd = {
-      sessionId: id('sessionStorage', 's'),
+      sessionId: sessionFor(navigator.userAgent),
       visitorId: ok ? id('localStorage', 'v') : uuid(),
     })
 
