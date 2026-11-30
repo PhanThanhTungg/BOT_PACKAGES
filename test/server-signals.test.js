@@ -169,6 +169,21 @@ test('Origin http:// lạ không né được luật thiếu Sec-Fetch / Client 
   assert.deepEqual((await reasons(bot, sid)).sort(), ['header.no-client-hints', 'header.no-sec-fetch', 'server.origin-mismatch'])
 })
 
+test('Origin http://<Host> chưa khai (site còn chạy HTTP) → không server.origin-mismatch, luật header vẫn chạy, onError một lần', async () => {
+  const errors = []
+  const bot = make({ onError: (e) => errors.push(e.message) })
+  const sid = randomUUID()
+  // Trang HTTP: trình duyệt không gửi Sec-Fetch / Client Hints
+  const h = { accept: '*/*', 'accept-encoding': 'gzip', 'accept-language': 'vi', 'user-agent': UA.chrome, origin: 'http://shop.example', host: 'shop.example' }
+  await bot.collect({ body: beacon({ sessionId: sid }), headers: h, ip: '8.8.4.4' })
+  await bot.collect({ body: beacon({ sessionId: sid }), headers: h, ip: '8.8.4.4' })
+  await flush()
+  const v = await bot.getVerdict({ siteId: SITE, sessionId: sid })
+  assert.deepEqual([v.type, v.reasons.sort()], ['suspicious', ['header.no-client-hints', 'header.no-sec-fetch']])
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /http:\/\/shop\.example/)
+})
+
 test('DNS timeout → verify.unknown (cache 1 phút, không 24 giờ)', async (t) => {
   fakeDns(t, { ptr: () => { throw dnsErr('ETIMEOUT') }, forward: () => [] })
   const bot = make()
@@ -201,10 +216,17 @@ test('beacon giả: curl → ua.http-library; GPTBot chưa có dải IP → ua.a
 test('100 page view / phút trong một session → rate.pageviews-very-high', async () => {
   const bot = make()
   const sid = randomUUID()
-  for (let i = 0; i < 100; i++) await bot.collect({ body: beacon({ sessionId: sid }), headers: chromeHeaders, ip: '2.2.2.2' })
+  for (let i = 0; i < 100; i++) await bot.collect({ body: beacon({ sessionId: sid, nav: 'navigate' }), headers: chromeHeaders, ip: '2.2.2.2' })
   await flush()
   const r = await reasons(bot, sid)
   assert.ok(r.includes('rate.pageviews-very-high'), r.join())
+
+  // Đổi route SPA (load không có nav): gallery lật ảnh bằng phím → tối đa pageviews-high (suspicious), không bot
+  const spa = randomUUID()
+  for (let i = 0; i < 100; i++) await bot.collect({ body: beacon({ sessionId: spa }), headers: chromeHeaders, ip: '2.2.2.4' })
+  await flush()
+  const s = await bot.getVerdict({ siteId: SITE, sessionId: spa })
+  assert.deepEqual([s.type, s.reasons], ['suspicious', ['rate.pageviews-high']])
 
   const sid2 = randomUUID()
   for (let i = 0; i < 30; i++) await bot.collect({ body: beacon({ sessionId: sid2 }), headers: chromeHeaders, ip: '2.2.2.3' })

@@ -66,6 +66,7 @@ export function beacons(ctx) {
 
   const flooded = shared.flags('flood', { max: 100_000, ttl: 3_600_000 }) // ip + hash(ua) từng bị giới hạn → rate.ip-flood
   const notified = new LRUCache({ max: 100_000, ttl: 60_000 }) // onRateLimit tối đa 1 lần / IP / phút (mỗi instance)
+  const httpWarned = new LRUCache({ max: 10_000 }) // cảnh báo Origin http://<Host> chưa khai: 1 lần / site (mỗi instance)
 
   // 05: cờ bẫy. siteId + sessionId → hash(ua) của lượt bấm; ipKey → token của lượt bấm
   const trapSessions = shared.flags('trap-s', { max: 100_000, ttl: DAY })
@@ -188,7 +189,8 @@ export function beacons(ctx) {
     if (isLoad) {
       // UA khác không đẩy bộ đếm của session gốc
       const pv = await count(pvPerSession, siteId + '\n' + sessionId + '\n' + uaHash(ua))
-      if (pv > 90) ids.push('rate.pageviews-very-high')
+      // Một mình đủ thành bot → chỉ load của document (có nav): người lật gallery SPA bằng phím chỉ tới pageviews-high
+      if (pv > 90 && nav) ids.push('rate.pageviews-very-high')
       else if (pv > 30) ids.push('rate.pageviews-high')
     }
 
@@ -299,6 +301,10 @@ export function beacons(ctx) {
         // khách thật gửi được, nên không gắn tín hiệu; site khác cũng tạo được nên vẫn không tin để đếm /
         // ghi cờ theo IP (như Origin lệch)
         const nullOrigin = origin === 'null'
+        // `http://<Host>` chưa khai: trang HTTP của chính site mà quên khai → không gắn tín hiệu (không thì mọi khách trên
+        // trang đó là bot: origin-mismatch + thiếu Sec-Fetch), cảnh báo bên dùng. Còn lại vẫn như Origin lệch: client tự
+        // gửi được header này nên không được miễn luật "thiếu Sec-Fetch", không đếm theo IP
+        const httpSelf = mismatch && origin === 'http://' + headers.host
 
         // --- Bước 5: hạn mức theo IP ---
         const ua = uaOf(headers['user-agent'])
@@ -316,7 +322,12 @@ export function beacons(ctx) {
         }
 
         const extra = []
-        if (mismatch && !nullOrigin) extra.push('server.origin-mismatch')
+        if (mismatch && !nullOrigin && !httpSelf) extra.push('server.origin-mismatch')
+        if (httpSelf && !httpWarned.has(beacon.siteId)) {
+          httpWarned.set(beacon.siteId, true)
+          report(new Error(`bot-server: site '${beacon.siteId}' nhận beacon từ ${origin} nhưng \`origins\` chưa khai — `
+            + 'khai vào `origins` nếu site còn chạy HTTP, không thì khách trên trang HTTP bị xét như HTTPS (suspicious)'))
+        }
         if (byIp && !relay && (await flooded.get(ipUa)) !== undefined) extra.push('rate.ip-flood')
 
         // --- Bước 6: vào hàng đợi ---

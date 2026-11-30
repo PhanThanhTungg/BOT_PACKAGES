@@ -116,6 +116,12 @@ const FAMILY = {
   // Cùng một nguyên nhân: trang HTTP, proxy / CDN / antivirus bỏ header, trình duyệt Chromium cũ / OEM → một mình không thành bot
   'header.no-sec-fetch': 'hdr',
   'header.no-client-hints': 'hdr',
+  'header.no-accept-encoding': 'hdr',
+
+  // Cùng một nguyên nhân: script của trang / extension dispatch sự kiện giả khi khách chưa tương tác
+  // (app trì hoãn JS, theme gọi el.click(), trình quản lý mật khẩu tự gửi form)
+  'behavior.untrusted-events': 'untrusted',
+  'behavior.click-without-pointer': 'untrusted',
 }
 
 const DECLARED = ['ua.known-bot', 'ua.ai-crawler', 'verify.unknown']

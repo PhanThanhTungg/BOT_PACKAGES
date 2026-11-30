@@ -57,6 +57,16 @@ test('họ: chỉ tính tín hiệu nặng nhất', () => {
   const pv = v(['rate.pageviews-high', 'rate.pageviews-very-high'])
   assert.deepEqual([pv.score, pv.type], [80, 'bot'])
   assert.equal(score({ signals: { 'client.cdp': 5 } }).score, 60)
+
+  // Trang tự dispatch sự kiện giả + gọi el.click(), khách rời tab trước khi chạm: một sự việc, không thành bot
+  const synthetic = v(['behavior.untrusted-events', 'behavior.click-without-pointer'])
+  assert.deepEqual([synthetic.score, synthetic.type], [60, 'suspicious'])
+  // Proxy / antivirus chặn HTTPS bỏ cả Accept-Encoding lẫn Sec-Fetch / Client Hints: họ hdr
+  const proxy = v(['header.no-accept-encoding', 'header.no-sec-fetch', 'header.no-client-hints'])
+  assert.deepEqual([proxy.score, proxy.type], [40, 'suspicious'])
+  // curl / requests UA Chrome (thiếu Accept-Language) vẫn bot
+  const curl = v(['header.no-accept-language', 'header.no-accept-encoding', 'header.no-sec-fetch'])
+  assert.deepEqual([curl.score, curl.type], [70, 'bot'])
 })
 
 test('nhóm: môi trường không mở khoá bot', () => {
@@ -153,12 +163,15 @@ test('checkRequest dùng cùng luật chấm', async () => {
   assert.deepEqual([r.type, r.score], ['bot', 100])
 })
 
-test('Origin https:// trùng Host được chấp nhận dù origins không liệt kê; http:// trùng Host thì không', async () => {
+// http:// trùng Host vẫn không được miễn luật header: server-signals.test.js
+test('Origin https:// trùng Host được chấp nhận dù origins không liệt kê; http:// trùng Host không gắn origin-mismatch', async () => {
   const { bot, send } = setup()
   await send({ ...BROWSER, host: 'shop.example', origin: 'https://shop.example' })
   assert.ok(!(await bot.getVerdict({ siteId: 'demo', sessionId: SID })).reasons.includes('server.origin-mismatch'))
   const b = setup()
   await b.send({ ...BROWSER, host: 'shop.example', origin: 'http://shop.example' })
+  assert.ok(!(await b.verdict()).reasons.includes('server.origin-mismatch'))
+  await b.send({ ...BROWSER, host: 'shop.example', origin: 'http://evil.example' })
   assert.ok((await b.verdict()).reasons.includes('server.origin-mismatch'))
 })
 
