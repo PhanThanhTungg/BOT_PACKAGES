@@ -66,9 +66,9 @@ Package chỉ trả `reasons` dạng id. Câu mô tả do bên dùng giữ, ví 
 | Puppeteer headless trên AWS | `client.webdriver`, `client.headless-renderer`, `ip.datacenter`, `client.tz-utc` | 100 | `bot` |
 | `patchright` trên AWS, chỉ xem trang | `ip.datacenter`, `client.tz-utc` | 60 | `suspicious` |
 | Bot điền mọi ô của form liên hệ | `form.honeypot` | 100 | `bot` |
-| `curl` gửi beacon đúng schema, UA Chrome | `header.no-accept-language`, `header.no-sec-fetch`, `header.no-client-hints` | 100 | `bot` |
+| `curl` gửi beacon đúng schema, UA Chrome | `header.no-accept-language`, `header.no-sec-fetch`, `header.no-client-hints` | 70 (MVP2.1: họ `hdr`) | `bot` |
 | Nhân viên dùng VDI trên Azure | `ip.datacenter`, `client.headless-renderer` | 80 | `suspicious` (chỉ có tín hiệu môi trường) |
-| `middleware()`: `python-requests` gọi `/api/login`, UA Chrome, không có session | `header.no-accept-language`, `header.no-sec-fetch`, `header.no-client-hints`, `api.no-session` | 100 | `bot` |
+| `middleware()`: `python-requests` gọi `/api/login`, UA Chrome, không có session | `header.no-accept-language`, `header.no-sec-fetch`, `header.no-client-hints`, `api.no-session` | 70 (MVP2.1: họ `hdr`) | `bot` |
 | `middleware()`: `curl_cffi` giả đủ header Chrome, không có session | `api.no-session` | 0 | `unknown` |
 | `middleware()`: một session gọi `/api/login` 50 lần / phút | `api.burst-session` | 40 | `suspicious` |
 | `middleware()`: IP văn phòng gọi một route 700 lần / phút, có session `human` | `api.burst-ip` | 40 | `suspicious` (chỉ có tín hiệu môi trường) |

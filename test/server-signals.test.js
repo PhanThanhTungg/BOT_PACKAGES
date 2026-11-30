@@ -93,12 +93,14 @@ test('middleware: Chrome thật gọi API từ trang HTTP đã khai báo (không
   assert.deepEqual(req.bot.reasons, ['api.no-session'])
 })
 
-test('middleware: python-requests UA Chrome thêm Referer http:// lạ + Accept-Language → vẫn bot', async () => {
+// Đánh đổi của họ hdr: chỉ còn thiếu Sec-Fetch + Client Hints thì giống hệt người thật sau proxy bỏ header → suspicious (challenge)
+test('middleware: python-requests UA Chrome thêm Referer http:// lạ + Accept-Language → suspicious, không bot', async () => {
   const bot = createBotServer({ store: memoryStore(), resolveSite: async () => ({ origins: ['https://shop.example'] }), lists: false })
   const req = { method: 'POST', url: '/api/login', path: '/login', baseUrl: '/api', ip: '14.161.0.1',
     headers: { 'user-agent': UA.chrome, accept: '*/*', 'accept-language': 'en', 'accept-encoding': 'gzip', referer: 'http://x/' } }
   await new Promise((r) => bot.middleware({ siteId: 'demo' })(req, {}, r))
-  assert.equal(req.bot.type, 'bot')
+  assert.equal(req.bot.type, 'unknown') // không session: suspicious hiện thành unknown
+  assert.ok(req.bot.reasons.includes('header.no-sec-fetch'))
 })
 
 test('header mâu thuẫn: ch-mismatch, ch-on-non-chromium, sec-fetch-invalid, thiếu accept-encoding', () => {
@@ -268,4 +270,45 @@ test('DNS chậm: bot UA Googlebot gửi dồn không chặn worker — beacon n
   await bot.collect({ body: beacon(), headers: chromeHeaders, ip: '8.8.4.4' })
   await bot.close()
   assert.ok(humanAt - t0 < 500, `${(humanAt - t0).toFixed(0)} ms`)
+})
+
+test('trang HTTP đã khai origin: request không Origin / Referer (gõ URL, từ Google HTTPS → HTTP) và beacon Origin null → không tính là thiếu', () => {
+  const h = { accept: 'text/html', 'accept-encoding': 'gzip', 'accept-language': 'vi', host: 'shop.vn' }
+  assert.deepEqual(headerSignals(UA.chrome, h, false, ['http://shop.vn']), [])
+  assert.deepEqual(headerSignals(UA.chrome, { ...h, host: '192.168.1.5:3000' }, false, ['http://192.168.1.5:3000']), [])
+  assert.deepEqual(headerSignals(UA.chrome, h, true, ['http://shop.vn']), []) // beacon Origin null / lệch đã bị bỏ Origin
+  // Link từ site HTTP khác: Referer mang origin site đó (không phải downgrade nên trình duyệt vẫn gửi)
+  assert.deepEqual(headerSignals(UA.chrome, { ...h, referer: 'http://forum.vn/t/1' }, false, ['http://shop.vn']), [])
+  assert.deepEqual(headerSignals(UA.chrome, { ...h, referer: 'http://forum.vn/t/1' }, false, ['http://shop.vn', 'https://shop.vn']).sort(), ['header.no-client-hints', 'header.no-sec-fetch'])
+  // Host có cả https:// → không miễn: script bỏ Origin / Referer trên site HTTPS không né được luật
+  assert.deepEqual(headerSignals(UA.chrome, h, false, ['http://shop.vn', 'https://shop.vn']).sort(), ['header.no-client-hints', 'header.no-sec-fetch'])
+  assert.deepEqual(headerSignals(UA.chrome, h, false, ['https://shop.vn']).sort(), ['header.no-client-hints', 'header.no-sec-fetch'])
+  assert.deepEqual(headerSignals(UA.chrome, h, false).sort(), ['header.no-client-hints', 'header.no-sec-fetch'])
+})
+
+test('middleware: Chrome thật mở trang HTTP đã khai báo bằng cách gõ URL (không Referer) → không bot', async () => {
+  const bot = createBotServer({ store: memoryStore(), resolveSite: async () => ({ origins: ['http://192.168.1.10'] }), lists: false })
+  const req = { method: 'GET', url: '/', path: '/', baseUrl: '', ip: '14.161.0.1',
+    headers: { host: '192.168.1.10', 'user-agent': UA.chrome, accept: 'text/html', 'accept-language': 'vi', 'accept-encoding': 'gzip' } }
+  await new Promise((r) => bot.middleware({ siteId: 'demo' })(req, {}, r))
+  assert.equal(req.bot.type, 'unknown')
+  assert.deepEqual(req.bot.reasons, ['api.no-session'])
+})
+
+test('isbot trên UA in-app browser: tên app trùng mẫu chung chung (grab, news…) → không declared-bot; tự nhận bot / spider vẫn declared-bot', () => {
+  const wv = 'Mozilla/5.0 (Linux; Android 13; SM-A135F; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/127.0.0.0 Mobile Safari/537.36 '
+  const ios = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 '
+  // iPad: WKWebView mang UA máy tính (không `Mobile/`); Android WebView app bỏ `; wv` (còn `Version/4.0 Chrome/`); máy Cubot
+  const ipad = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) '
+  const noWv = 'Mozilla/5.0 (Linux; Android 13; SM-A135F Build/TP1A) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/127.0.0.0 Mobile Safari/537.36 '
+  const cubot = wv.replace('SM-A135F', 'CUBOT X30')
+  for (const ua of [wv + 'Grab/5.320.0', ios + 'Grab/5.320.0', wv + 'SmartNews/24.6', ios + 'GoogleNews/5.1', wv + 'NewsBreak/24.1', wv + 'Downloader/1.0',
+    wv + '[FB_IAB/FB4A;FBAV/470.0.0.43.108;] AliApp(LA/7.40.0) TTID/600000@lazada_android_7.40.0', ipad + 'Grab/5.320.0', noWv + 'SmartNews/24.6', cubot + 'Grab/5.320.0'])
+    assert.deepEqual(uaInfo(ua), {}, ua)
+  assert.deepEqual(uaInfo(wv + 'SemrushBot'), { signal: 'ua.known-bot' })
+  assert.deepEqual(uaInfo(noWv + 'MJ12bot/v1.4'), { signal: 'ua.known-bot' })
+  assert.deepEqual(uaInfo(wv + '(compatible; AhrefsBot/7.0)'), { signal: 'ua.known-bot' })
+  assert.deepEqual(uaInfo(ios + 'YisouSpider/5.0'), { signal: 'ua.known-bot' })
+  // Ngoài in-app: giữ nguyên isbot
+  assert.deepEqual(uaInfo('Mozilla/5.0 (compatible; SmartNews/1.0)'), { signal: 'ua.known-bot' })
 })

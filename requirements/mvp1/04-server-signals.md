@@ -19,7 +19,7 @@ Xét theo thứ tự, dừng ở dòng đầu tiên khớp; mỗi beacon có t�
 | 3 | `tool` | Thư viện HTTP: `curl`, `python-requests`, `aiohttp`, `axios`, `node-fetch`, `undici`, `Go-http-client`, `okhttp`, `Java/`, `Scrapy`… | `ua.http-library` | 100 |
 | 4 | `claimed-good-bot` | Token bot tốt (bảng ở mục 3) | — (chờ xác thực DNS) | — |
 | 5 | `declared-bot` | Token AI crawler / AI agent: `GPTBot`, `OAI-SearchBot`, `ChatGPT-User`, `ClaudeBot`, `Claude-User`, `PerplexityBot`, `Perplexity-User`, `Amazonbot`, `Meta-ExternalAgent`, `Bytespider`, `CCBot`… (sinh lúc build từ `robots.json` của dự án `ai.robots.txt`, MIT; cập nhật theo bản phát hành package) | `ua.ai-crawler` | 0 — để dashboard tách riêng nhóm AI. MVP2 xác thực theo dải IP công bố ([../mvp2/01 §5](../mvp2/01-ip-reputation.md#5-dải-ip-bot-công-bố-mở-rộng-a5)) |
-| 6 | `declared-bot` | `isbot(ua)` trả `true` | `ua.known-bot` | 0 — chỉ để gắn nhãn `declared-bot` ([06](06-scoring.md)) |
+| 6 | `declared-bot` | `isbot(ua)` trả `true`. UA in-app browser (Android WebView: `; wv)` hoặc `Version/4.0 Chrome/` khi app bỏ `wv`; WKWebView iPhone / iPad: `AppleWebKit/… (KHTML, like Gecko)` không có `Safari/`, iPad mang UA máy tính) thì phải tự nhận `…bot` cuối token (`AhrefsBot/`, không tính tên máy `CUBOT X30`) / `spider` / `crawl` (MVP2.1): isbot có mẫu chuỗi con chung chung (`grab`, `news`, `google`, `download`…) trùng tên app (Grab, SmartNews…). Không mất gì vì `declared-bot` là bot tự khai | `ua.known-bot` | 0 — chỉ để gắn nhãn `declared-bot` ([06](06-scoring.md)) |
 | 7 | `browser` | Còn lại | — | — |
 
 - Dùng package `isbot` (cộng đồng cập nhật) thay vì tự giữ danh sách crawler. Regex compile một lần.
@@ -31,7 +31,7 @@ Xét theo thứ tự, dừng ở dòng đầu tiên khớp; mỗi beacon có t�
 
 Beacon `sendBeacon` / `fetch` từ trình duyệt thật luôn mang các header dưới đây, qua HTTPS.
 
-Trang HTTP (không phải localhost) không có `Sec-Fetch-*` / Client Hints → bỏ `no-sec-fetch` và `no-client-hints` khi `Origin` (request API không có `Origin` thì `Referer`) là origin `http://` **có trong `origins` của site**. Hai header này do client tự gửi: không đòi khai báo thì `python-requests` chỉ cần thêm `Referer: http://x/` là né được.
+Trang HTTP (không phải localhost) không có `Sec-Fetch-*` / Client Hints → bỏ `no-sec-fetch` và `no-client-hints` khi `Origin` (request API không có `Origin` thì `Referer`) là origin `http://` **có trong `origins` của site**. Hai header này do client tự gửi: không đòi khai báo thì `python-requests` chỉ cần thêm `Referer: http://x/` là né được. Request **không có cả `Origin` lẫn `Referer`** (gõ URL, bookmark, từ trang HTTPS sang bị bỏ Referer, beacon `Origin: null`) hoặc có `Referer` `http://` của site khác (link từ site HTTP khác: không phải downgrade nên trình duyệt vẫn gửi) xét theo `Host`: `origins` có `http://<Host>` mà **không** có `https://<Host>` → coi là trang HTTP (MVP2.1). Host có cả hai scheme thì không miễn, để script bỏ Origin / Referer trên site HTTPS không né được luật.
 
 | id | Điều kiện | Trọng số |
 |---|---|---|

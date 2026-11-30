@@ -83,6 +83,8 @@ const FAMILY = {
   'client.tampered-api': 'tamper', 'client.worker-mismatch': 'tamper', 'client.state-changed': 'tamper',
   'rate.pageviews-high': 'pageviews', 'rate.pageviews-very-high': 'pageviews',
   'client.tz-utc': 'tz', 'client.tz-mismatch': 'tz',
+  // Cùng một nguyên nhân: trang HTTP, proxy / CDN / antivirus bỏ header, trình duyệt Chromium cũ / OEM → một mình không thành bot
+  'header.no-sec-fetch': 'hdr', 'header.no-client-hints': 'hdr',
 }
 const DECLARED = ['ua.known-bot', 'ua.ai-crawler', 'verify.unknown']
 const RANK = { human: 0, suspicious: 1, 'declared-bot': 2, bot: 3, 'good-bot': 4 }

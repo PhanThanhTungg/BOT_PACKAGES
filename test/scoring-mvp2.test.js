@@ -17,7 +17,7 @@ test('08 §5: ví dụ trên session (beacon)', () => {
     ['Puppeteer headless trên AWS', ['client.webdriver', 'client.headless-renderer', 'ip.datacenter', 'client.tz-utc'], 100, 'bot'],
     ['patchright trên AWS, chỉ xem trang', ['ip.datacenter', 'client.tz-utc'], 60, 'suspicious'],
     ['Bot điền mọi ô của form liên hệ', ['form.honeypot'], 100, 'bot'],
-    ['curl gửi beacon đúng schema, UA Chrome', HDR3, 100, 'bot'],
+    ['curl gửi beacon đúng schema, UA Chrome', HDR3, 70, 'bot'], // no-sec-fetch + no-client-hints cùng họ hdr
     ['Nhân viên dùng VDI trên Azure', ['ip.datacenter', 'client.headless-renderer'], 80, 'suspicious'],
   ]
   for (const [name, ids, sc, type] of rows) {
@@ -28,7 +28,7 @@ test('08 §5: ví dụ trên session (beacon)', () => {
 
 test('08 §5: ví dụ middleware() — tính điểm', () => {
   const rows = [
-    ['python-requests gọi /api/login, UA Chrome, không session', [...HDR3, 'api.no-session'], false, 100, 'bot'],
+    ['python-requests gọi /api/login, UA Chrome, không session', [...HDR3, 'api.no-session'], false, 70, 'bot'],
     ['curl_cffi giả đủ header Chrome, không session', ['api.no-session'], false, 0, 'unknown'],
     ['một session gọi /api/login 50 lần / phút', ['api.burst-session'], true, 40, 'suspicious'],
     ['IP văn phòng gọi một route 700 lần / phút, session human', ['api.burst-ip'], true, 40, 'suspicious'],
@@ -52,7 +52,7 @@ test('08 §5: ví dụ middleware() không session — chạy middleware thật'
   const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
   // python-requests với UA Chrome: header mặc định của requests
   const py = await run({ 'user-agent': CHROME, 'accept-encoding': 'gzip, deflate', accept: '*/*', connection: 'keep-alive' })
-  assert.deepEqual([py.type, py.score], ['bot', 100])
+  assert.deepEqual([py.type, py.score], ['bot', 70])
   assert.deepEqual([...py.reasons].sort(), [...HDR3, 'api.no-session'].sort())
   // curl_cffi impersonate="chrome": đủ header của Chrome
   const cffi = await run({

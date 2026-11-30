@@ -30,6 +30,13 @@ const SUFFIXES = Object.fromEntries(GOOD_BOTS.map(([name, , s]) => [name, s]))
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const AI = new RegExp(`(?:^|[\\s;(])(?:${createRequire(import.meta.url)('./ai-robots.json').map(esc).join('|')})(?=[/;)\\s]|$)`, 'i')
 
+// isbot có mẫu chuỗi con chung chung (grab, news, google, download…) trùng tên app trong UA in-app browser
+// (Android WebView: `; wv)`, hoặc `Version/4.0 Chrome/` khi app bỏ `wv`; WKWebView iOS / iPad UA máy tính: `(KHTML, like Gecko)`
+// không có `Safari/`) → ở đó chỉ tin khi UA tự nhận bot / spider / crawler
+const IN_APP = /; wv\)|Version\/4\.0 Chrome\/|AppleWebKit\/[\d.]+ \(KHTML, like Gecko\)(?!.*Safari\/)/
+// `bot` phải kết thúc token (`AhrefsBot/`, `SemrushBot;`): tên máy `CUBOT X30` không tính
+const SELF_BOT = /bot(?=[/;)]|$)|spider|crawl/i
+
 /** §1: `{ signal }` (tool / declared-bot), `{ bot }` (bot tốt tự nhận, chờ DNS) hoặc `{}` (browser). */
 export function uaInfo(ua) {
   if (!ua) return { signal: 'ua.empty' }
@@ -38,7 +45,7 @@ export function uaInfo(ua) {
   const good = GOOD_BOTS.find(([, re]) => re.test(ua))
   if (good) return { bot: good[0] }
   if (!/Electron\//.test(ua) && AI.test(ua)) return { signal: 'ua.ai-crawler' }
-  if (isbot(ua)) return { signal: 'ua.known-bot' }
+  if (isbot(ua) && (!IN_APP.test(ua) || SELF_BOT.test(ua))) return { signal: 'ua.known-bot' }
   return {}
 }
 
@@ -90,7 +97,11 @@ export function headerSignals(ua, h, beacon = true, origins) {
   // Request API: Origin / Referer do client tự gửi → `Referer: http://x/` chỉ miễn luật khi là origin HTTP site khai báo.
   // (Beacon lệch Origin đã bị bỏ Origin ở index.js trước khi tới đây.)
   const src = h.origin ?? (beacon ? '' : originOf(h.referer)) ?? ''
-  const secure = !(/^http:\/\/(?!(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$)/.test(src) && (beacon || !!origins?.includes(src)))
+  // Không Origin / Referer (gõ URL, HTTPS → HTTP bỏ Referer, beacon Origin null) hoặc Referer từ site HTTP khác:
+  // Host site chỉ khai http:// → trang HTTP. Host có cả https:// thì không miễn: script bỏ Origin / Referer trên site HTTPS không né được luật.
+  const host = str(h.host)?.toLowerCase()
+  const httpOnly = (!src || src.startsWith('http://')) && !!host && !!origins?.includes('http://' + host) && !origins.includes('https://' + host)
+  const secure = !httpOnly && !(/^http:\/\/(?!(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$)/.test(src) && (beacon || !!origins?.includes(src)))
   const hints = secure && !NO_HINTS.test(ua)
   const ch = h['sec-ch-ua']
   const dest = h['sec-fetch-dest'], mode = h['sec-fetch-mode']

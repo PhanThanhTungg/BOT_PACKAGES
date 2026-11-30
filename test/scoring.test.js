@@ -160,3 +160,10 @@ test('Origin https:// trùng Host được chấp nhận dù origins không li�
   await b.send({ ...BROWSER, host: 'shop.example', origin: 'http://shop.example' })
   assert.ok((await b.verdict()).reasons.includes('server.origin-mismatch'))
 })
+
+test('họ hdr: thiếu cả Sec-Fetch lẫn Client Hints chỉ là một sự việc (trang HTTP, proxy bỏ header, trình duyệt cũ) → suspicious, không bot', () => {
+  const h = v(['header.no-sec-fetch', 'header.no-client-hints'])
+  assert.deepEqual([h.score, h.type], [40, 'suspicious'])
+  // Thiếu Accept-Language là họ khác → python-requests mang UA Chrome vẫn bot
+  assert.equal(v(['header.no-accept-language', 'header.no-sec-fetch', 'header.no-client-hints']).type, 'bot')
+})
