@@ -55,7 +55,8 @@ export function uaInfo(ua) {
 }
 
 // UA không gửi Client Hints / Sec-Fetch đầy đủ dù là Chromium: iOS (WebKit) và Android WebView
-const NO_HINTS = /CriOS|EdgiOS|FxiOS|; wv\)/
+// (app ghi đè UA thường bỏ `; wv` nhưng còn `Version/4.0 Chrome/`, như IN_APP — WebView đó không gửi sec-ch-ua)
+const NO_HINTS = /CriOS|EdgiOS|FxiOS|; wv\)|Version\/4\.0 Chrome\//
 // UA → giá trị sec-ch-ua-platform.
 // Android trước Linux; Chrome Android "trang cho máy tính" có UA Linux, platform Android.
 const PLATFORM = [

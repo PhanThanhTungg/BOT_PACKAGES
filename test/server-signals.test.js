@@ -312,3 +312,12 @@ test('isbot trên UA in-app browser: tên app trùng mẫu chung chung (grab, ne
   // Ngoài in-app: giữ nguyên isbot
   assert.deepEqual(uaInfo('Mozilla/5.0 (compatible; SmartNews/1.0)'), { signal: 'ua.known-bot' })
 })
+
+test('Android WebView app bỏ `; wv` (còn `Version/4.0 Chrome/`) không gửi Client Hints → không header.no-client-hints / no-sec-fetch', () => {
+  const noWv = 'Mozilla/5.0 (Linux; Android 13; SM-A536E Build/TP1A) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 Zalo android/12'
+  const h = { 'accept-language': 'vi', 'accept-encoding': 'gzip', origin: 'https://shop.vn', host: 'shop.vn' }
+  assert.deepEqual(headerSignals(noWv, h, true, ['https://shop.vn']), [])
+  // Chrome Android thường (không `Version/4.0`) vẫn bị xét
+  const chrome = noWv.replace('Version/4.0 ', '').replace(' Zalo android/12', '')
+  assert.deepEqual(headerSignals(chrome, h, true, ['https://shop.vn']), ['header.no-sec-fetch', 'header.no-client-hints'])
+})
